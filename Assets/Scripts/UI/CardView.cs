@@ -109,6 +109,27 @@ namespace TienLen.UI
             }
         }
 
+        // ---- V15: real card-face artwork (Kenney boardgame pack, CC0) ----
+        // Faces live in Assets/Resources/Cards/card{Suit}{Rank}.png and are
+        // loaded as Texture2D (default import), then wrapped in Sprites.
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> faceCache =
+            new System.Collections.Generic.Dictionary<string, Sprite>();
+
+        public static Sprite FaceSprite(Card card)
+        {
+            // Settings > Choose card type: 0 = classic deck (Cards), 1 = cartoon deck (Cards2).
+            string folder = PlayerPrefs.GetInt("tienlen_cards", 0) == 1 ? "Cards2" : "Cards";
+            string name = "card" + card.Suit + card.RankText; // cardSpades3, cardHeartsA, cardClubs2...
+            string key = folder + "/" + name;
+            Sprite sp;
+            if (faceCache.TryGetValue(key, out sp)) return sp;
+            var tex = Resources.Load<Texture2D>(key);
+            sp = tex != null ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f) : null;
+            if (sp != null) sp.name = name;
+            faceCache[key] = sp;
+            return sp;
+        }
+
         public static CardView Create(Transform parent, Card card, bool clickable)
         {
             var go = new GameObject("Card_" + card.ToString());
@@ -118,6 +139,12 @@ namespace TienLen.UI
             var layout = go.AddComponent<LayoutElement>(); layout.preferredWidth = 56; layout.preferredHeight = 78;
             Color ink = card.IsRed ? new Color(0.82f, 0.08f, 0.12f) : new Color(0.08f, 0.08f, 0.1f);
 
+            // V15: if the real face artwork exists, it replaces the drawn card.
+            var face = FaceSprite(card);
+            if (face != null) view.bg.sprite = face;
+
+            if (face == null)
+            {
             // Corner rank (letters/digits render fine in the built-in font)
             var txtGo = new GameObject("Text"); txtGo.transform.SetParent(go.transform, false);
             view.label = txtGo.AddComponent<Text>();
@@ -140,6 +167,7 @@ namespace TienLen.UI
             var cen = cenGo.AddComponent<Image>();
             cen.sprite = SuitSprite(card.Suit); cen.color = ink; cen.raycastTarget = false; cen.preserveAspect = true;
             var crt = cenGo.GetComponent<RectTransform>(); crt.anchorMin = new Vector2(0.22f, 0.08f); crt.anchorMax = new Vector2(0.78f, 0.52f); crt.offsetMin = Vector2.zero; crt.offsetMax = Vector2.zero;
+            }
 
             if (clickable)
             {
@@ -150,7 +178,13 @@ namespace TienLen.UI
         }
         public void Refresh()
         {
-            if (bg != null) bg.color = Selected ? new Color(1f, 0.93f, 0.55f) : Color.white;
+            if (bg != null)
+            {
+                // Re-apply the face so Settings > Choose card type swaps decks live.
+                var face = FaceSprite(Card);
+                if (face != null) bg.sprite = face;
+                bg.color = Selected ? new Color(1f, 0.93f, 0.55f) : Color.white;
+            }
             transform.localPosition = new Vector3(transform.localPosition.x, Selected ? 16 : 0, 0);
         }
     }

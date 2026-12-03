@@ -42,7 +42,7 @@ namespace TienLen.Game
             // Player holding 3 of Spades starts. On the first turn of the first game, 3 of Spades MUST be played.
             CurrentPlayerIndex = Players.FindIndex(p => p.Hand.Any(c => c.IsThreeOfSpades));
             LastPlayerWhoPlayed = CurrentPlayerIndex;
-            UI.ShowMessage(Players[CurrentPlayerIndex].Name + " starts (has 3\u2660)");
+            UI.ShowMessage(Players[CurrentPlayerIndex].Name + " starts (has the 3 of Spades)");
             UI.RefreshAll();
             AdvanceTurn();
         }
@@ -60,7 +60,9 @@ namespace TienLen.Game
         IEnumerator AITurn()
         {
             yield return new WaitForSeconds(0.8f);
-            var ai = (AIPlayer)Current;
+            if (GameOver) yield break;
+            var ai = Current as AIPlayer;
+            if (ai == null) yield break; // stale turn left over from an abandoned game
             var play = ai.ChoosePlay(TableCombo, MustPlayThree());
             if (play == null) DoPass(); else DoPlay(play.Cards);
         }
@@ -85,7 +87,7 @@ namespace TienLen.Game
             }
             var combo = HandEvaluator.Evaluate(selected);
             if (!combo.IsValid) { UI.ShowMessage("Not a valid combo"); return; }
-            if (MustPlayThree() && !selected.Any(c => c.IsThreeOfSpades)) { UI.ShowMessage("First turn: you must play the 3\u2660"); return; }
+            if (MustPlayThree() && !selected.Any(c => c.IsThreeOfSpades)) { UI.ShowMessage("First turn: you must play the 3 of Spades"); return; }
             if (!HandEvaluator.CanBeat(combo, TableCombo)) { UI.ShowMessage("Too weak - cannot beat the table"); return; }
             waitingForHuman = false; UI.SetHumanTurn(false, false); DoPlay(selected);
         }

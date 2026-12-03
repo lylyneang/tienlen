@@ -1,27 +1,45 @@
-using System.Collections.Generic; using UnityEngine; using UnityEngine.UI;
+using System; using System.Collections.Generic; using System.Globalization;
+using UnityEngine; using UnityEngine.UI;
 using TienLen.Core; using TienLen.Game; using TienLen.Monetization;
 namespace TienLen.UI
 {
     // Builds ALL UI in code with uGUI, so the scene needs no manual setup.
-    // V2 look (original, in the style of classic phone card games):
-    // blue gradient background, dark-green felt oval table in the centre,
-    // player seats around the table (human at the bottom, 3 AI bots with
-    // avatar circles + card counts), gold Play button on the main menu.
+    // V16 look (Neang's design, from his 3 reference screens, drawn our way):
+    // LOBBY - wood background, big teal diamond, top bar (player avatar +
+    // level, Store / Check-in / No Ads, coins + "+"), a row of room CARDS
+    // (FUN / PRO / VIP with entry, card faces and a chip, PLAY on the
+    // selected card), Friend / Inbox bottom-left, Free Coins + Settings
+    // bottom-right.
+    // JOIN TABLE panel - cream card: Variant arrows, "4 players", one
+    // TIEN LEN mode card, big QUICK PLAY button, red X.
+    // TABLE - wood background, diamond felt table (Khmer-pattern felt art),
+    // seats with avatar + name + coin balance + card count, the human's own
+    // seat bottom-left, Settings + Exit buttons top-right.
     public class UIManager : MonoBehaviour
     {
         public GameManager Game;
-        private Text messageText, coinText, menuCoinText, opponentsText, turnText;
+        private Text messageText, coinText, menuCoinText, opponentsText, turnText, levelText;
         private Transform tableArea, handArea;
         private Button playButton, passButton;
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
-        private Button[] roomButtons; private Text roomLabel, menuMessageText; private int selectedRoom;
+        private Button storeButton, checkinButton, plusButton, noAdsButton, friendButton, inboxButton;
+        private Button tableSettingsButton, tableExitButton;
+        private Button energyToggleButton, cardTypeButton, languageButton;
+        private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
+        private Image musicStateImg, soundStateImg, energyStateImg, cardTypeValueImg, langValueImg;
+        private Image roomLabelImg, turnImg, gameOverImg, menuCoinChip;
+        private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
+        private Text roomLabel, menuMessageText; private int selectedRoom;
         private GameObject settingsPanel;
         private float lastManualTap = -10f;
-        private int tapCount; // V11 tap test: counts touches seen by Update()
-        private GameObject menuPanel, gameOverPanel;
-        private Text gameOverText;
+        private int tapCount; // tap test: counts touches seen by Update()
+        private GameObject menuPanel, gameOverPanel, joinPanel;
+        private Text gameOverText, joinVariantText;
+        private Button joinQuickButton, joinCloseButton, joinLeftButton, joinRightButton;
         private readonly Text[] seatCountTexts = new Text[3];
+        private readonly Text[] seatCoinTexts = new Text[3];
+        private readonly int[] botCoins = { 8400, 25300, 103000 }; // display balances (flavour)
         private readonly List<Card> lastPlayed = new List<Card>();
 
         // ---------- small texture/sprite helpers (all drawn in code) ----------
@@ -64,11 +82,62 @@ namespace TienLen.UI
         private static Sprite Rounded { get { if (roundedSprite == null) roundedSprite = RoundedSprite(); return roundedSprite; } }
         private static Sprite BlueGradient { get { return GradientSprite(new Color(0.35f, 0.65f, 0.98f), new Color(0.04f, 0.16f, 0.48f)); } }
 
+        // ---------- V15/V16 artwork from Resources (CC0 deck + generated art) ----------
+        private static readonly Dictionary<string, Sprite> artCache = new Dictionary<string, Sprite>();
+        private static Sprite LoadSprite(string folder, string name)
+        {
+            string key = folder + "/" + name;
+            Sprite sp;
+            if (artCache.TryGetValue(key, out sp)) return sp;
+            var tex = Resources.Load<Texture2D>(key);
+            sp = tex != null ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f) : null;
+            if (sp != null) sp.name = name;
+            artCache[key] = sp;
+            return sp;
+        }
+        private static Sprite ArtSprite(string name) { return LoadSprite("Art", name); }
+        private static Sprite AvatarSprite(string name) { return LoadSprite("Avatars", name); }
+        private static string FmtCoins(int v) { return string.Format(CultureInfo.InvariantCulture, "{0:N0}", v); }
+
+        // ---------- Khmer language ----------
+        // Unity's text cannot shape Khmer (the subscript letters break), so at
+        // Neang's choice every FIXED Khmer label is a correctly-shaped picture
+        // (Resources/Labels/kh_*.png, Noto Sans Khmer). Dynamic text (numbers,
+        // names, short messages) uses the bundled Khmer font instead.
+        private static bool Kh { get { return PlayerPrefs.GetInt("tienlen_lang", 0) == 1; } }
+        private static Font khFont;
+        private static Font KhFont { get { if (khFont == null) khFont = Resources.Load<Font>("Fonts/NotoSansKhmer-Regular"); return khFont; } }
+        private static Sprite LabelSprite(string key) { return LoadSprite("Labels", "kh_" + key); }
+        private Font UiFont { get { return Kh && KhFont != null ? KhFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } }
+
+        // A fixed UI label: English -> normal bold Text; Khmer -> label picture.
+        private GameObject MakeLabel(Transform parent, string key, string en, int size, TextAnchor anchor)
+        {
+            if (Kh && key != null)
+            {
+                var sp = LabelSprite(key);
+                if (sp != null)
+                {
+                    var img = MakePanel(parent, Color.white, sp);
+                    img.preserveAspect = true; img.raycastTarget = false;
+                    return img.gameObject;
+                }
+            }
+            var t = MakeText(parent, en, size, anchor); t.fontStyle = FontStyle.Bold;
+            return t.gameObject;
+        }
+        private void SetLabelColor(GameObject go, Color c)
+        {
+            if (go == null) return;
+            var t = go.GetComponent<Text>(); if (t != null) { t.color = c; return; }
+            var im = go.GetComponent<Image>(); if (im != null) im.color = c;
+        }
+
         // ---------- widget helpers ----------
         private Text MakeText(Transform parent, string text, int size, TextAnchor anchor)
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = UiFont;
             t.text = text; t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
         }
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
@@ -87,32 +156,74 @@ namespace TienLen.UI
             var le = go.AddComponent<LayoutElement>(); le.preferredWidth = width; le.preferredHeight = height;
             return b;
         }
+        // Button whose caption becomes a Khmer label picture in Khmer mode.
+        private Button MakeButton(Transform parent, string key, string text, float width, float height, int fontSize, Color color)
+        {
+            var b = MakeButton(parent, text, width, height, fontSize, color);
+            if (Kh && key != null)
+            {
+                var sp = LabelSprite(key);
+                if (sp != null)
+                {
+                    var t = b.GetComponentInChildren<Text>(); if (t != null) t.gameObject.SetActive(false);
+                    var img = MakePanel(b.transform, Color.white, sp); img.preserveAspect = true; img.raycastTarget = false;
+                    Place(img.transform, new Vector2(0.07f, 0.16f), new Vector2(0.93f, 0.84f));
+                }
+            }
+            return b;
+        }
         private void Stretch(RectTransform rt, Vector2 min, Vector2 max) { rt.anchorMin = min; rt.anchorMax = max; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
         private void Place(Transform t, Vector2 min, Vector2 max) { Stretch(t.GetComponent<RectTransform>(), min, max); }
 
-        // One AI seat: dark pill + avatar circle with initials + name/count text.
-        private Text MakeSeat(Transform parent, string name, string initials, Color avatarColor, Vector2 min, Vector2 max)
+        // One AI seat: dark pill + avatar picture + name / coin balance / card count.
+        private Text MakeSeat(Transform parent, string name, string initials, Color avatarColor, Vector2 min, Vector2 max, int botIndex)
         {
             var panel = MakePanel(parent, new Color(0, 0, 0, 0.35f), Rounded); Place(panel.transform, min, max);
             var avatar = MakePanel(panel.transform, avatarColor, Circle);
             Place(avatar.transform, new Vector2(0.28f, 0.48f), new Vector2(0.72f, 0.97f));
             var ini = MakeText(avatar.transform, initials, 20, TextAnchor.MiddleCenter); ini.fontStyle = FontStyle.Bold; Place(ini.transform, Vector2.zero, Vector2.one);
-            var nm = MakeText(panel.transform, name, 17, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0, 0.24f), new Vector2(1, 0.5f));
-            var count = MakeText(panel.transform, "", 16, TextAnchor.MiddleCenter); Place(count.transform, new Vector2(0, 0.0f), new Vector2(1, 0.26f));
+            var avSp = AvatarSprite("bot" + botIndex);
+            if (avSp != null)
+            {
+                var avImg = avatar.GetComponent<Image>();
+                avImg.sprite = avSp; avImg.color = Color.white; avImg.preserveAspect = true;
+                ini.gameObject.SetActive(false);
+            }
+            var nm = MakeText(panel.transform, name, 16, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0, 0.33f), new Vector2(1, 0.50f));
+            var bal = MakeText(panel.transform, "", 15, TextAnchor.MiddleCenter); bal.color = new Color(1f, 0.85f, 0.4f); Place(bal.transform, new Vector2(0, 0.185f), new Vector2(1, 0.335f));
+            seatCoinTexts[botIndex - 1] = bal;
+            var count = MakeText(panel.transform, "", 15, TextAnchor.MiddleCenter); Place(count.transform, new Vector2(0, 0.0f), new Vector2(1, 0.19f));
             return count;
+        }
+
+        // The human's own seat on the table screen (bottom-left in the design).
+        private void MakeHumanSeat(Transform parent)
+        {
+            var panel = MakePanel(parent, new Color(0, 0, 0, 0.35f), Rounded); Place(panel.transform, new Vector2(0.005f, 0.03f), new Vector2(0.098f, 0.30f));
+            var avatar = MakePanel(panel.transform, new Color(0.15f, 0.6f, 0.3f), Circle);
+            Place(avatar.transform, new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.97f));
+            var ini = MakeText(avatar.transform, "Y", 20, TextAnchor.MiddleCenter); ini.fontStyle = FontStyle.Bold; Place(ini.transform, Vector2.zero, Vector2.one);
+            var youSp = AvatarSprite("you");
+            if (youSp != null)
+            {
+                var avImg = avatar.GetComponent<Image>();
+                avImg.sprite = youSp; avImg.color = Color.white; avImg.preserveAspect = true;
+                ini.gameObject.SetActive(false);
+            }
+            var nm = MakeLabel(panel.transform, "you", "You", 16, TextAnchor.MiddleCenter); Place(nm.transform, new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.50f));
+            coinText = MakeText(panel.transform, "", 15, TextAnchor.MiddleCenter); coinText.color = new Color(1f, 0.85f, 0.4f); Place(coinText.transform, new Vector2(0, 0.02f), new Vector2(1, 0.30f));
         }
 
         public void BuildUI()
         {
-            // V12: LANDSCAPE, as Neang asked (like the reference game).
-            // The UI below is now designed WIDE (1920x1080) - V5's stretched
-            // ovals came from forcing landscape on a portrait-designed UI.
+            // LANDSCAPE, as Neang asked (like the reference game).
             // Lock landscape at runtime too, not only in PlayerSettings.
             Screen.autorotateToPortrait = false;
             Screen.autorotateToPortraitUpsideDown = false;
             Screen.autorotateToLandscapeLeft = true;
             Screen.autorotateToLandscapeRight = true;
             Screen.orientation = ScreenOrientation.LandscapeLeft;
+            ApplyEnergy();
             if (SoundManager.Instance == null) { var smGo = new GameObject("SoundManager"); smGo.AddComponent<SoundManager>(); }
             var canvasGo = new GameObject("Canvas"); canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -121,26 +232,45 @@ namespace TienLen.UI
             if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
             { var es = new GameObject("EventSystem"); es.AddComponent<UnityEngine.EventSystems.EventSystem>(); es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>(); }
 
-            // Blue gradient background (whole game)
-            var bg = MakePanel(canvasGo.transform, Color.white, BlueGradient); Place(bg.transform, Vector2.zero, Vector2.one);
+            // Background: wood art (fallback: blue gradient)
+            var wood = ArtSprite("wood");
+            var bg = MakePanel(canvasGo.transform, Color.white, wood != null ? wood : BlueGradient); Place(bg.transform, Vector2.zero, Vector2.one);
 
-            // Dark-green felt oval table in the centre
-            var felt = MakePanel(canvasGo.transform, new Color(0.03f, 0.36f, 0.15f), Circle); Place(felt.transform, new Vector2(0.17f, 0.15f), new Vector2(0.83f, 0.87f));
-            var feltInner = MakePanel(canvasGo.transform, new Color(0.05f, 0.46f, 0.2f), Circle); Place(feltInner.transform, new Vector2(0.20f, 0.19f), new Vector2(0.80f, 0.83f));
+            // Table: diamond felt (a square panel rotated 45 degrees, Khmer-
+            // pattern felt art). Fallback: the old green ovals.
+            var feltSp = ArtSprite("felt");
+            if (feltSp != null)
+            {
+                var diamond = MakePanel(canvasGo.transform, Color.white, feltSp);
+                Place(diamond.transform, new Vector2(0.27f, 0.10f), new Vector2(0.73f, 0.92f));
+                diamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
+            }
+            else
+            {
+                var felt = MakePanel(canvasGo.transform, new Color(0.03f, 0.36f, 0.15f), Circle); Place(felt.transform, new Vector2(0.17f, 0.15f), new Vector2(0.83f, 0.87f));
+                var feltInner = MakePanel(canvasGo.transform, new Color(0.05f, 0.46f, 0.2f), Circle); Place(feltInner.transform, new Vector2(0.20f, 0.19f), new Vector2(0.80f, 0.83f));
+            }
 
-            // Coin pill, top-left
-            var coinPill = MakePanel(canvasGo.transform, new Color(0, 0, 0, 0.4f), Rounded); Place(coinPill.transform, new Vector2(0.01f, 0.90f), new Vector2(0.19f, 0.985f));
-            coinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); coinText.fontStyle = FontStyle.Bold; Place(coinText.transform, Vector2.zero, Vector2.one);
             opponentsText = MakeText(canvasGo.transform, "", 16, TextAnchor.UpperRight); Place(opponentsText.transform, new Vector2(0.68f, 0.915f), new Vector2(0.99f, 0.985f));
+            opponentsText.gameObject.SetActive(false); // seat badges carry this info now
 
             // AI seats around the table: left, top, right (human is at the bottom)
-            seatCountTexts[0] = MakeSeat(canvasGo.transform, "Bot 1", "B1", new Color(0.95f, 0.55f, 0.15f), new Vector2(0.005f, 0.36f), new Vector2(0.115f, 0.68f));
-            seatCountTexts[1] = MakeSeat(canvasGo.transform, "Bot 2", "B2", new Color(0.55f, 0.35f, 0.9f), new Vector2(0.435f, 0.86f), new Vector2(0.565f, 0.995f));
-            seatCountTexts[2] = MakeSeat(canvasGo.transform, "Bot 3", "B3", new Color(0.1f, 0.65f, 0.7f), new Vector2(0.885f, 0.36f), new Vector2(0.995f, 0.68f));
-            var youLabel = MakeText(canvasGo.transform, "YOU", 17, TextAnchor.MiddleLeft); youLabel.fontStyle = FontStyle.Bold; Place(youLabel.transform, new Vector2(0.015f, 0.27f), new Vector2(0.10f, 0.33f));
+            seatCountTexts[0] = MakeSeat(canvasGo.transform, "Bot 1", "B1", new Color(0.95f, 0.55f, 0.15f), new Vector2(0.005f, 0.36f), new Vector2(0.115f, 0.68f), 1);
+            seatCountTexts[1] = MakeSeat(canvasGo.transform, "Bot 2", "B2", new Color(0.55f, 0.35f, 0.9f), new Vector2(0.435f, 0.86f), new Vector2(0.565f, 0.995f), 2);
+            seatCountTexts[2] = MakeSeat(canvasGo.transform, "Bot 3", "B3", new Color(0.1f, 0.65f, 0.7f), new Vector2(0.885f, 0.36f), new Vector2(0.995f, 0.68f), 3);
+            MakeHumanSeat(canvasGo.transform);
+
+            // Table-screen corner buttons (design: gear + door, top-right)
+            tableSettingsButton = MakeButton(canvasGo.transform, "settings", "Settings", 120, 48, 15, new Color(0.30f, 0.32f, 0.38f));
+            Place(tableSettingsButton.transform, new Vector2(0.862f, 0.905f), new Vector2(0.938f, 0.98f));
+            tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
+            tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
+            Place(tableExitButton.transform, new Vector2(0.943f, 0.905f), new Vector2(0.995f, 0.98f));
+            tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; menuPanel.SetActive(true); RefreshAll(); });
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
             turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.265f), new Vector2(0.70f, 0.325f));
+            turnImg = MakePanel(canvasGo.transform, Color.white, null); turnImg.preserveAspect = true; turnImg.raycastTarget = false; Place(turnImg.transform, new Vector2(0.22f, 0.26f), new Vector2(0.78f, 0.33f)); turnImg.gameObject.SetActive(false);
 
             var tableGo = new GameObject("Table"); tableGo.transform.SetParent(canvasGo.transform, false);
             var tl = tableGo.AddComponent<HorizontalLayoutGroup>(); tl.spacing = 4; tl.childAlignment = TextAnchor.MiddleCenter;
@@ -153,59 +283,137 @@ namespace TienLen.UI
             var btnRow = new GameObject("Buttons"); btnRow.transform.SetParent(canvasGo.transform, false);
             btnRow.AddComponent<VerticalLayoutGroup>().spacing = 8;
             Place(btnRow.transform, new Vector2(0.75f, 0.02f), new Vector2(0.90f, 0.25f));
-            playButton = MakeButton(btnRow.transform, "Play", 150, 56, 22, new Color(0.85f, 0.6f, 0.05f));
-            passButton = MakeButton(btnRow.transform, "Pass", 150, 56, 22, new Color(0.25f, 0.3f, 0.4f));
+            playButton = MakeButton(btnRow.transform, "play", "Play", 150, 56, 22, new Color(0.85f, 0.6f, 0.05f));
+            passButton = MakeButton(btnRow.transform, "pass", "Pass", 150, 56, 22, new Color(0.25f, 0.3f, 0.4f));
             playButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPlay(SelectedCards()); });
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
-            BuildMenu(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform);
+            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform);
             RefreshAll();
         }
 
+        // ---------- LOBBY (Neang's opening-screen design) ----------
         void BuildMenu(Transform parent)
         {
-            // Main menu: blue gradient, big title, coin balance at top, big Play button.
             menuPanel = new GameObject("MainMenu"); menuPanel.transform.SetParent(parent, false);
-            var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = BlueGradient; menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
+            var wood = ArtSprite("wood");
+            var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = wood != null ? wood : BlueGradient; menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
 
-            var coinPill = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.4f), Rounded); Place(coinPill.transform, new Vector2(0.41f, 0.925f), new Vector2(0.59f, 0.99f));
+            // Big teal diamond behind the room cards (like the design)
+            var feltSp = ArtSprite("felt");
+            var decor = MakePanel(menuPanel.transform, new Color(0.05f, 0.45f, 0.42f), feltSp != null ? feltSp : Rounded);
+            if (feltSp != null) decor.color = Color.white;
+            Place(decor.transform, new Vector2(0.13f, -0.16f), new Vector2(0.87f, 1.16f));
+            decor.transform.localRotation = Quaternion.Euler(0, 0, 45);
+
+            // Top-left: player avatar + name + level badge
+            var avFrame = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Circle); Place(avFrame.transform, new Vector2(0.018f, 0.865f), new Vector2(0.082f, 0.995f));
+            var avImg = MakePanel(avFrame.transform, new Color(0.15f, 0.6f, 0.3f), Circle); Place(avImg.transform, new Vector2(0.07f, 0.07f), new Vector2(0.93f, 0.93f));
+            var youSp = AvatarSprite("you");
+            if (youSp != null) { var im = avImg.GetComponent<Image>(); im.sprite = youSp; im.color = Color.white; im.preserveAspect = true; }
+            var youName = MakeLabel(menuPanel.transform, "you", "You", 17, TextAnchor.MiddleCenter); Place(youName.transform, new Vector2(0.005f, 0.795f), new Vector2(0.10f, 0.86f));
+            var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.058f, 0.845f), new Vector2(0.112f, 0.895f));
+            levelText = MakeText(lvPill.transform, "Lv 1", 14, TextAnchor.MiddleCenter); levelText.fontStyle = FontStyle.Bold; levelText.color = new Color(0.25f, 0.15f, 0f); Place(levelText.transform, Vector2.zero, Vector2.one);
+
+            // Top-centre buttons: Store / Check-in / No Ads
+            storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.2f, 0.4f, 0.85f)); Place(storeButton.transform, new Vector2(0.20f, 0.905f), new Vector2(0.295f, 0.98f));
+            storeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
+            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.05f, 0.55f, 0.5f)); Place(checkinButton.transform, new Vector2(0.305f, 0.905f), new Vector2(0.42f, 0.98f));
+            checkinButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoCheckin(); });
+            noAdsButton = MakeButton(menuPanel.transform, "noads", "No Ads", 150, 52, 19, new Color(0.45f, 0.3f, 0.8f)); Place(noAdsButton.transform, new Vector2(0.43f, 0.905f), new Vector2(0.525f, 0.98f));
+            noAdsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoNoAds(); });
+
+            // Top-right: coins + "+" (opens the store)
+            var coinPill = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); Place(coinPill.transform, new Vector2(0.755f, 0.905f), new Vector2(0.935f, 0.98f));
             menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; Place(menuCoinText.transform, Vector2.zero, Vector2.one);
+            if (Kh)
+            {
+                var chipSp2 = ArtSprite("chip");
+                if (chipSp2 != null) { menuCoinChip = MakePanel(coinPill.transform, Color.white, chipSp2); menuCoinChip.preserveAspect = true; menuCoinChip.raycastTarget = false; Place(menuCoinChip.transform, new Vector2(0.05f, 0.14f), new Vector2(0.25f, 0.86f)); Place(menuCoinText.transform, new Vector2(0.26f, 0f), Vector2.one); }
+            }
+            plusButton = MakeButton(menuPanel.transform, "+", 60, 52, 26, new Color(0.1f, 0.6f, 0.25f)); Place(plusButton.transform, new Vector2(0.94f, 0.905f), new Vector2(0.99f, 0.98f));
+            plusButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
 
-            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.28f, 0.86f), new Vector2(0.72f, 0.92f));
-            var felt = MakePanel(menuPanel.transform, new Color(0.03f, 0.36f, 0.15f), Circle); Place(felt.transform, new Vector2(0.30f, 0.58f), new Vector2(0.70f, 0.85f));
-            var title = MakeText(menuPanel.transform, "TI\u1EBEN L\u00CAN", 68, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; Place(title.transform, new Vector2(0.31f, 0.61f), new Vector2(0.69f, 0.83f));
-            var sub = MakeText(menuPanel.transform, "Tien Len Mien Nam - Card Game", 22, TextAnchor.MiddleCenter); Place(sub.transform, new Vector2(0.31f, 0.52f), new Vector2(0.69f, 0.58f));
+            var title = MakeText(menuPanel.transform, "TI\u1EBEN L\u00CAN", 46, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; Place(title.transform, new Vector2(0.32f, 0.775f), new Vector2(0.68f, 0.865f));
+            var sub = MakeLabel(menuPanel.transform, "subtitle", "Tien Len Mien Nam - Card Game", 18, TextAnchor.MiddleCenter); Place(sub.transform, new Vector2(0.32f, 0.725f), new Vector2(0.68f, 0.775f));
+            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.28f, 0.665f), new Vector2(0.72f, 0.72f));
 
-            var col = new GameObject("MenuButtons"); col.transform.SetParent(menuPanel.transform, false);
-            var v = col.AddComponent<VerticalLayoutGroup>(); v.spacing = 8; v.childAlignment = TextAnchor.MiddleCenter;
-            Place(col.transform, new Vector2(0.415f, 0.04f), new Vector2(0.585f, 0.36f));
-            menuPlayButton = MakeButton(col.transform, "PLAY", 280, 64, 30, new Color(0.95f, 0.65f, 0.05f));
-            menuPlayButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Debug.Log("PLAY tapped - starting game"); TryStartGame(); });
-            MakeButton(col.transform, "Free Coins (Ad)", 240, 42, 18, new Color(0.1f, 0.55f, 0.3f)).onClick.AddListener(() => AdManager.Instance.ShowRewarded(ok => { if (ok) { CoinWallet.Add(200); RefreshAll(); ShowMessage("+200 coins"); } }));
-            MakeButton(col.transform, "Shop - Buy Coins", 240, 42, 18, new Color(0.2f, 0.4f, 0.85f)).onClick.AddListener(() => IAPManager.Instance.BuyProduct(IAPManager.CoinsSmall));
-            MakeButton(col.transform, "Remove Ads", 240, 42, 18, new Color(0.45f, 0.3f, 0.8f)).onClick.AddListener(() => IAPManager.Instance.BuyProduct(IAPManager.RemoveAds));
-            menuSettingsButton = MakeButton(col.transform, "Settings", 240, 42, 18, new Color(0.35f, 0.35f, 0.42f));
+            BuildRoomCards(menuPanel.transform);
+            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.115f), new Vector2(0.72f, 0.16f));
+            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.105f), new Vector2(0.76f, 0.165f)); roomLabel.gameObject.SetActive(false); }
+
+            // Bottom-left: Friend / Inbox (placeholders with an honest message)
+            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.025f), new Vector2(0.115f, 0.10f));
+            friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoFriend(); });
+            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.025f), new Vector2(0.22f, 0.10f));
+            inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
+
+            // Bottom-right: Free Coins (ad) + Settings
+            var freeCoinsButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsButton.transform, new Vector2(0.66f, 0.025f), new Vector2(0.83f, 0.10f));
+            freeCoinsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; AdManager.Instance.ShowRewarded(ok => { if (ok) { CoinWallet.Add(200); RefreshAll(); if (menuMessageText != null) menuMessageText.text = Kh ? "+200" : "+200 coins"; } }); });
+            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.35f, 0.35f, 0.42f)); Place(menuSettingsButton.transform, new Vector2(0.84f, 0.025f), new Vector2(0.98f, 0.10f));
             menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
-            BuildRooms(menuPanel.transform);
 
-            // V6: how to play, in plain words, so a new player is never stuck
-            // tapping Play with no card chosen.
-            var hint = MakeText(menuPanel.transform, "How to play: tap PLAY, then tap your 3 of Spades card, then tap Play", 18, TextAnchor.MiddleCenter);
-            Place(hint.transform, new Vector2(0.01f, 0.01f), new Vector2(0.40f, 0.08f));
-        }
-        // ---------- Rooms (added at Neang's request, like the reference game) ----------
-        void BuildRooms(Transform parent)
-        {
-            var roomRow = new GameObject("RoomRow"); roomRow.transform.SetParent(parent, false);
-            var hg = roomRow.AddComponent<HorizontalLayoutGroup>(); hg.spacing = 10; hg.childAlignment = TextAnchor.MiddleCenter;
-            Place(roomRow.transform, new Vector2(0.30f, 0.435f), new Vector2(0.70f, 0.50f));
-            roomButtons = new Button[3];
-            roomButtons[0] = MakeButton(roomRow.transform, "FUN", 200, 48, 20, new Color(0.95f, 0.65f, 0.05f));
-            roomButtons[1] = MakeButton(roomRow.transform, "PRO", 200, 48, 20, new Color(0.25f, 0.3f, 0.4f));
-            roomButtons[2] = MakeButton(roomRow.transform, "VIP", 200, 48, 20, new Color(0.25f, 0.3f, 0.4f));
-            for (int i = 0; i < 3; i++) { int idx = i; roomButtons[i].onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); }); }
-            roomLabel = MakeText(parent, "", 19, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.30f, 0.385f), new Vector2(0.70f, 0.43f));
+            var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
+            if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
+            Place(hint.transform, new Vector2(0.24f, 0.005f), new Vector2(0.65f, 0.05f));
+
             selectedRoom = 0; GameManager.SetRoom("Fun", 100, 300); RefreshRoomUI();
+        }
+
+        // Room CARDS (the design's centre row): name, entry, win/lose, two
+        // card faces and a chip; the selected card lights up and shows PLAY.
+        void BuildRoomCards(Transform parent)
+        {
+            roomButtons = new Button[3]; roomPlayButtons = new Button[3]; roomCardImages = new Image[3];
+            string[] names = { "FUN", "PRO", "VIP" };
+            string[] entries = { "Entry 100", "Entry 500", "Entry 2,000" };
+            string[] entryNums = { "100", "500", "2,000" };
+            string[] winLose = { "+300 / -100", "+1,500 / -500", "+6,000 / -2,000" };
+            Card[][] faces = {
+                new[] { new Card(Suit.Spades, 3), new Card(Suit.Clubs, 3) },
+                new[] { new Card(Suit.Diamonds, 7), new Card(Suit.Hearts, 7) },
+                new[] { new Card(Suit.Spades, 15), new Card(Suit.Hearts, 15) },
+            };
+            var chipSp = ArtSprite("chip");
+            for (int i = 0; i < 3; i++)
+            {
+                float x0 = 0.1425f + i * 0.245f;
+                var cardImg = MakePanel(parent, new Color(0.06f, 0.38f, 0.36f), Rounded);
+                Place(cardImg.transform, new Vector2(x0, 0.17f), new Vector2(x0 + 0.225f, 0.645f));
+                roomCardImages[i] = cardImg;
+                var btn = cardImg.gameObject.AddComponent<Button>(); btn.targetGraphic = cardImg;
+                int idx = i;
+                btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); });
+                roomButtons[i] = btn;
+
+                var nm = MakeText(cardImg.transform, names[i], 30, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.97f));
+                if (Kh)
+                {
+                    var el = MakeLabel(cardImg.transform, "entry", "Entry", 19, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.14f, 0.765f), new Vector2(0.50f, 0.86f));
+                    var num = MakeText(cardImg.transform, entryNums[i], 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; Place(num.transform, new Vector2(0.52f, 0.765f), new Vector2(0.92f, 0.86f));
+                }
+                else { var en = MakeText(cardImg.transform, entries[i], 19, TextAnchor.MiddleCenter); Place(en.transform, new Vector2(0.05f, 0.765f), new Vector2(0.95f, 0.86f)); }
+                var wl = MakeText(cardImg.transform, winLose[i], 15, TextAnchor.MiddleCenter); Place(wl.transform, new Vector2(0.05f, 0.685f), new Vector2(0.95f, 0.765f));
+                for (int f = 0; f < 2; f++)
+                {
+                    var fsp = CardView.FaceSprite(faces[i][f]);
+                    if (fsp != null)
+                    {
+                        var fim = MakePanel(cardImg.transform, Color.white, fsp); fim.preserveAspect = true;
+                        Place(fim.transform, f == 0 ? new Vector2(0.13f, 0.33f) : new Vector2(0.50f, 0.33f), f == 0 ? new Vector2(0.50f, 0.67f) : new Vector2(0.87f, 0.67f));
+                    }
+                }
+                if (chipSp != null)
+                {
+                    var cim = MakePanel(cardImg.transform, Color.white, chipSp); cim.preserveAspect = true;
+                    Place(cim.transform, new Vector2(0.35f, 0.155f), new Vector2(0.65f, 0.33f));
+                }
+                var play = MakeButton(cardImg.transform, "play", "PLAY", 170, 52, 22, new Color(0.95f, 0.65f, 0.05f));
+                Place(play.transform, new Vector2(0.16f, 0.025f), new Vector2(0.84f, 0.135f));
+                play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
+                roomPlayButtons[i] = play;
+            }
         }
         void SelectRoom(int i)
         {
@@ -218,17 +426,109 @@ namespace TienLen.UI
         }
         void RefreshRoomUI()
         {
-            for (int i = 0; i < 3; i++) if (roomButtons != null && roomButtons[i] != null)
-                roomButtons[i].GetComponent<Image>().color = i == selectedRoom ? new Color(0.95f, 0.65f, 0.05f) : new Color(0.25f, 0.3f, 0.4f);
-            if (roomLabel != null) roomLabel.text = "Room: " + GameManager.RoomName + "   -   Win +" + GameManager.WinReward + " / Lose -" + GameManager.EntryFee;
+            for (int i = 0; i < 3; i++)
+            {
+                if (roomCardImages != null && roomCardImages[i] != null)
+                    roomCardImages[i].color = i == selectedRoom ? new Color(0.10f, 0.55f, 0.50f) : new Color(0.06f, 0.38f, 0.36f);
+                if (roomPlayButtons != null && roomPlayButtons[i] != null)
+                    roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
+            }
+            menuPlayButton = roomPlayButtons != null ? roomPlayButtons[selectedRoom] : null;
+            if (roomLabel != null) roomLabel.text = "Room: " + GameManager.RoomName + "   -   Win +" + FmtCoins(GameManager.WinReward) + " / Lose -" + FmtCoins(GameManager.EntryFee);
+            if (roomLabelImg != null) roomLabelImg.sprite = LabelSprite("roomline" + selectedRoom);
+            if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
         }
+
+        // ---------- lobby button actions (shared by clicks + fallback taps) ----------
+        // The shop is not live yet (Unity Purchasing is not configured), so
+        // say so honestly instead of leaving a silent button.
+        void DoStore() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.CoinsSmall); }
+        void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
+        void DoFriend() { if (menuMessageText != null) menuMessageText.text = Kh ? "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ" : "Friend list: coming in a later version"; }
+        void DoInbox() { if (menuMessageText != null) menuMessageText.text = Kh ? "ប្រអប់សារទទេ" : "Inbox is empty"; }
+        void DoCheckin()
+        {
+            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            if (PlayerPrefs.GetString("tienlen_checkin", "") == today)
+            { if (menuMessageText != null) menuMessageText.text = Kh ? "ទទួលរួចហើយថ្ងៃនេះ — មកវិញថ្ងៃស្អែក" : "Already checked in today - come back tomorrow"; return; }
+            PlayerPrefs.SetString("tienlen_checkin", today); PlayerPrefs.Save();
+            CoinWallet.Add(200); RefreshAll();
+            if (menuMessageText != null) menuMessageText.text = Kh ? "ទទួលរង្វាន់៖ +200 កាក់!" : "Check-in: +200 coins. See you tomorrow!";
+        }
+
+        // ---------- JOIN TABLE panel (the design's second screen) ----------
+        void BuildJoinTable(Transform parent)
+        {
+            joinPanel = new GameObject("JoinTable"); joinPanel.transform.SetParent(parent, false);
+            var bgImg = joinPanel.AddComponent<Image>(); bgImg.sprite = Rounded; bgImg.color = new Color(0.94f, 0.91f, 0.85f); Place(joinPanel.transform, new Vector2(0.07f, 0.04f), new Vector2(0.93f, 0.96f));
+            Color brown = new Color(0.30f, 0.13f, 0.08f);
+
+            var title = MakeLabel(joinPanel.transform, "jointitle", "JOIN TABLE", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.30f, 0.85f), new Vector2(0.70f, 0.95f));
+            var div = MakePanel(joinPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.32f, 0.832f), new Vector2(0.68f, 0.85f));
+
+            var vLabel = MakeLabel(joinPanel.transform, "variant", "Variant:", 24, TextAnchor.MiddleLeft); SetLabelColor(vLabel, brown); Place(vLabel.transform, new Vector2(0.13f, 0.70f), new Vector2(0.28f, 0.79f));
+            joinLeftButton = MakeButton(joinPanel.transform, "<", 60, 60, 26, new Color(0.05f, 0.55f, 0.52f)); Place(joinLeftButton.transform, new Vector2(0.30f, 0.695f), new Vector2(0.365f, 0.795f));
+            joinLeftButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(-1); });
+            var vBox = MakePanel(joinPanel.transform, new Color(0.87f, 0.84f, 0.78f), Rounded); Place(vBox.transform, new Vector2(0.375f, 0.695f), new Vector2(0.625f, 0.795f));
+            joinVariantText = MakeText(vBox.transform, "Fun", 26, TextAnchor.MiddleCenter); joinVariantText.color = brown; joinVariantText.fontStyle = FontStyle.Bold; Place(joinVariantText.transform, Vector2.zero, Vector2.one);
+            joinRightButton = MakeButton(joinPanel.transform, ">", 60, 60, 26, new Color(0.05f, 0.55f, 0.52f)); Place(joinRightButton.transform, new Vector2(0.635f, 0.695f), new Vector2(0.70f, 0.795f));
+            joinRightButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(1); });
+
+            var pLabel = MakeLabel(joinPanel.transform, "players", "Number of player:", 22, TextAnchor.MiddleLeft); SetLabelColor(pLabel, brown); Place(pLabel.transform, new Vector2(0.13f, 0.55f), new Vector2(0.37f, 0.63f));
+            for (int k = 0; k < 4; k++)
+            {
+                var dot = MakePanel(joinPanel.transform, new Color(0.30f, 0.16f, 0.10f), Circle);
+                float dx = 0.135f + k * 0.062f;
+                Place(dot.transform, new Vector2(dx, 0.435f), new Vector2(dx + 0.055f, 0.533f));
+            }
+            var pCount = MakeLabel(joinPanel.transform, "players4", "4 players", 20, TextAnchor.MiddleLeft); SetLabelColor(pCount, brown); Place(pCount.transform, new Vector2(0.13f, 0.36f), new Vector2(0.36f, 0.43f));
+
+            var mLabel = MakeLabel(joinPanel.transform, "modelabel", "Choose a game mode:", 20, TextAnchor.MiddleLeft); SetLabelColor(mLabel, brown); Place(mLabel.transform, new Vector2(0.52f, 0.63f), new Vector2(0.88f, 0.70f));
+            var modeCard = MakePanel(joinPanel.transform, new Color(0.07f, 0.45f, 0.42f), Rounded); Place(modeCard.transform, new Vector2(0.54f, 0.33f), new Vector2(0.86f, 0.62f));
+            Card[] modeFaces = { new Card(Suit.Spades, 14), new Card(Suit.Hearts, 13), new Card(Suit.Diamonds, 12) };
+            for (int f = 0; f < 3; f++)
+            {
+                var fsp = CardView.FaceSprite(modeFaces[f]);
+                if (fsp != null)
+                {
+                    var fim = MakePanel(modeCard.transform, Color.white, fsp); fim.preserveAspect = true;
+                    float fx = 0.10f + f * 0.27f;
+                    Place(fim.transform, new Vector2(fx, 0.30f), new Vector2(fx + 0.24f, 0.80f));
+                }
+            }
+            var medal = MakePanel(modeCard.transform, new Color(1f, 0.78f, 0.15f), Circle); Place(medal.transform, new Vector2(0.40f, 0.58f), new Vector2(0.60f, 0.97f));
+            var medalT = MakeText(medal.transform, "1", 22, TextAnchor.MiddleCenter); medalT.fontStyle = FontStyle.Bold; medalT.color = new Color(0.35f, 0.22f, 0f); Place(medalT.transform, Vector2.zero, Vector2.one);
+            var modeName = MakeText(modeCard.transform, "TIEN LEN", 20, TextAnchor.MiddleCenter); modeName.fontStyle = FontStyle.Bold; Place(modeName.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.28f));
+
+            joinQuickButton = MakeButton(joinPanel.transform, "quickplay", "QUICK PLAY", 320, 64, 27, new Color(0.05f, 0.55f, 0.52f)); Place(joinQuickButton.transform, new Vector2(0.365f, 0.07f), new Vector2(0.635f, 0.185f));
+            joinQuickButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; joinPanel.SetActive(false); TryStartGame(); });
+
+            var xPanel = MakePanel(joinPanel.transform, new Color(0.78f, 0.16f, 0.12f), Circle); Place(xPanel.transform, new Vector2(0.895f, 0.875f), new Vector2(0.945f, 0.955f));
+            joinCloseButton = xPanel.gameObject.AddComponent<Button>(); joinCloseButton.targetGraphic = xPanel;
+            joinCloseButton.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; joinPanel.SetActive(false); });
+            var xText = MakeText(xPanel.transform, "X", 24, TextAnchor.MiddleCenter); xText.fontStyle = FontStyle.Bold; Place(xText.transform, Vector2.zero, Vector2.one);
+
+            joinPanel.SetActive(false);
+        }
+        void OpenJoinTable()
+        {
+            if (CoinWallet.Balance < GameManager.EntryFee)
+            {
+                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — ត្រូវការ " + FmtCoins(GameManager.EntryFee) + "។ រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - need " + FmtCoins(GameManager.EntryFee) + ". Pick a smaller room.";
+                return;
+            }
+            if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
+            joinPanel.SetActive(true);
+        }
+        void CycleVariant(int dir) { SelectRoom((selectedRoom + dir + 3) % 3); }
+
         // A room can only be entered with at least its entry fee in the wallet,
         // so nobody can play VIP for free (the fee is only taken on a loss).
         void TryStartGame()
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
-                if (menuMessageText != null) menuMessageText.text = "Not enough coins for " + GameManager.RoomName + " - need " + GameManager.EntryFee + ". Pick a smaller room.";
+                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — ត្រូវការ " + FmtCoins(GameManager.EntryFee) + "។ រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - need " + FmtCoins(GameManager.EntryFee) + ". Pick a smaller room.";
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
@@ -240,59 +540,127 @@ namespace TienLen.UI
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
                 menuPanel.SetActive(true);
-                if (menuMessageText != null) menuMessageText.text = "Not enough coins for " + GameManager.RoomName + " - pick a smaller room.";
+                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - pick a smaller room.";
                 return;
             }
             Game.StartNewGame();
         }
+        // ---------- SETTINGS (cream panel, Neang's reference design) ----------
+        // All coordinates inside the panel are fractions of the PANEL
+        // (the panel itself covers the right ~71% of the screen).
+        Button SettingsRow(Transform parent, string key, string en, float y, Color brown, out Text stateText, out Image stateImg)
+        {
+            var lab = MakeLabel(parent, key, en, 26, TextAnchor.MiddleLeft); SetLabelColor(lab, brown); Place(lab.transform, new Vector2(0.05f, y), new Vector2(0.68f, y + 0.11f));
+            var b = MakeButton(parent, "ON", 130, 56, 20, new Color(0.05f, 0.55f, 0.52f));
+            Place(b.transform, new Vector2(0.72f, y), new Vector2(0.96f, y + 0.11f));
+            stateText = b.GetComponentInChildren<Text>();
+            stateImg = MakePanel(b.transform, Color.white, null); stateImg.preserveAspect = true; stateImg.raycastTarget = false;
+            Place(stateImg.transform, new Vector2(0.10f, 0.18f), new Vector2(0.90f, 0.82f)); stateImg.gameObject.SetActive(false);
+            return b;
+        }
+        Button SettingsWideRow(Transform parent, string key, string en, float y, Color brown, out Text valueText, out Image valueImg)
+        {
+            var b = MakeButton(parent, en, 600, 62, 22, new Color(0.87f, 0.84f, 0.78f));
+            Place(b.transform, new Vector2(0.035f, y), new Vector2(0.965f, y + 0.115f));
+            var t = b.GetComponentInChildren<Text>();
+            if (t != null) { t.color = brown; t.alignment = TextAnchor.MiddleLeft; var rt = t.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0.03f, 0f); rt.anchorMax = new Vector2(0.62f, 1f); rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
+            if (Kh)
+            {
+                var sp = LabelSprite(key);
+                if (sp != null && t != null)
+                {
+                    t.gameObject.SetActive(false);
+                    var li = MakePanel(b.transform, Color.white, sp); li.color = brown; li.preserveAspect = true; li.raycastTarget = false;
+                    Place(li.transform, new Vector2(0.03f, 0.14f), new Vector2(0.62f, 0.86f));
+                }
+            }
+            valueText = MakeText(b.transform, "", 20, TextAnchor.MiddleCenter); valueText.fontStyle = FontStyle.Bold; valueText.color = brown; Place(valueText.transform, new Vector2(0.66f, 0.05f), new Vector2(0.97f, 0.95f));
+            valueImg = MakePanel(b.transform, Color.white, null); valueImg.color = brown; valueImg.preserveAspect = true; valueImg.raycastTarget = false;
+            Place(valueImg.transform, new Vector2(0.68f, 0.16f), new Vector2(0.95f, 0.84f)); valueImg.gameObject.SetActive(false);
+            return b;
+        }
         void BuildSettings(Transform parent)
         {
+            Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            settingsPanel.AddComponent<Image>().color = new Color(0.02f, 0.08f, 0.25f, 0.96f); Place(settingsPanel.transform, Vector2.zero, Vector2.one);
-            var title = MakeText(settingsPanel.transform, "SETTINGS", 40, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; Place(title.transform, new Vector2(0.1f, 0.78f), new Vector2(0.9f, 0.9f));
-            var col = new GameObject("SettingsButtons"); col.transform.SetParent(settingsPanel.transform, false);
-            col.AddComponent<VerticalLayoutGroup>().spacing = 12; Place(col.transform, new Vector2(0.40f, 0.22f), new Vector2(0.60f, 0.74f));
-            musicToggleButton = MakeButton(col.transform, "Music: ON", 260, 64, 24, new Color(0.1f, 0.55f, 0.3f));
-            musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = MakeButton(col.transform, "Sound: ON", 260, 64, 24, new Color(0.2f, 0.4f, 0.85f));
-            soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            settingsCloseButton = MakeButton(col.transform, "Close", 260, 64, 24, new Color(0.95f, 0.65f, 0.05f));
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.29f, 0f), Vector2.one);
+            var title = MakeLabel(settingsPanel.transform, "settings", "SETTING", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.86f), new Vector2(0.90f, 0.96f));
+            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.845f), new Vector2(0.90f, 0.858f));
+            settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
+            Place(settingsCloseButton.transform, new Vector2(0.90f, 0.90f), new Vector2(0.975f, 0.975f));
             settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(false); });
+            var xT = settingsCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = brown;
+            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.735f), new Vector2(0.965f, 0.825f));
+            var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
+
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.615f, brown, out musicStateText, out musicStateImg);
+            musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.475f, brown, out soundStateText, out soundStateImg);
+            soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.335f, brown, out energyStateText, out energyStateImg);
+            energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
+
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.155f, brown, out cardTypeValueText, out cardTypeValueImg);
+            cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.03f, brown, out langValueText, out langValueImg);
+            languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SwitchLanguage(); });
             RefreshSettingsTexts();
             settingsPanel.SetActive(false);
         }
+        void SetStateVisual(Text txt, Image img, bool on)
+        {
+            if (Kh) { if (txt != null) txt.gameObject.SetActive(false); if (img != null) { img.sprite = LabelSprite(on ? "on" : "off"); img.gameObject.SetActive(img.sprite != null); } }
+            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = on ? "ON" : "OFF"; } }
+        }
+        void SetValueVisual(Text txt, Image img, string enValue, string khKey)
+        {
+            if (Kh) { if (txt != null) txt.gameObject.SetActive(false); if (img != null) { img.sprite = LabelSprite(khKey); img.gameObject.SetActive(img.sprite != null); } }
+            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = enValue; } }
+        }
         void RefreshSettingsTexts()
         {
-            if (musicToggleButton != null) { var t = musicToggleButton.GetComponentInChildren<Text>(); if (t != null) t.text = SoundManager.MusicOn ? "Music: ON" : "Music: OFF"; }
-            if (soundToggleButton != null) { var t = soundToggleButton.GetComponentInChildren<Text>(); if (t != null) t.text = SoundManager.SoundOn ? "Sound: ON" : "Sound: OFF"; }
+            SetStateVisual(musicStateText, musicStateImg, SoundManager.MusicOn);
+            SetStateVisual(soundStateText, soundStateImg, SoundManager.SoundOn);
+            SetStateVisual(energyStateText, energyStateImg, PlayerPrefs.GetInt("tienlen_energy", 0) == 1);
+            bool simple = PlayerPrefs.GetInt("tienlen_cards", 0) == 1;
+            SetValueVisual(cardTypeValueText, cardTypeValueImg, simple ? "Cartoon" : "Classic", simple ? "cardsimple" : "cardpic");
+            SetValueVisual(langValueText, langValueImg, "English", "langname");
+        }
+        void ApplyEnergy() { Application.targetFrameRate = PlayerPrefs.GetInt("tienlen_energy", 0) == 1 ? 30 : 60; }
+        void SetEnergy(bool on) { PlayerPrefs.SetInt("tienlen_energy", on ? 1 : 0); PlayerPrefs.Save(); ApplyEnergy(); }
+        void CycleCardType() { PlayerPrefs.SetInt("tienlen_cards", PlayerPrefs.GetInt("tienlen_cards", 0) == 0 ? 1 : 0); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll(); }
+        void SwitchLanguage() { PlayerPrefs.SetInt("tienlen_lang", Kh ? 0 : 1); PlayerPrefs.Save(); RebuildUI(); }
+        void RebuildUI()
+        {
+            foreach (Transform child in transform) Destroy(child.gameObject);
+            BuildUI();
+            settingsPanel.SetActive(true); RefreshSettingsTexts();
         }
         void BuildGameOver(Transform parent)
         {
             gameOverPanel = new GameObject("GameOver"); gameOverPanel.transform.SetParent(parent, false);
             gameOverPanel.AddComponent<Image>().color = new Color(0.02f, 0.08f, 0.25f, 0.92f); Place(gameOverPanel.transform, Vector2.zero, Vector2.one);
-            gameOverText = MakeText(gameOverPanel.transform, "", 36, TextAnchor.MiddleCenter); Place(gameOverText.transform, new Vector2(0.2f, 0.48f), new Vector2(0.8f, 0.92f));
+            gameOverText = MakeText(gameOverPanel.transform, "", 36, TextAnchor.MiddleCenter); Place(gameOverText.transform, Kh ? new Vector2(0.2f, 0.44f) : new Vector2(0.2f, 0.48f), Kh ? new Vector2(0.8f, 0.74f) : new Vector2(0.8f, 0.92f));
+            if (Kh) { gameOverImg = MakePanel(gameOverPanel.transform, Color.white, null); gameOverImg.preserveAspect = true; gameOverImg.raycastTarget = false; Place(gameOverImg.transform, new Vector2(0.25f, 0.78f), new Vector2(0.75f, 0.94f)); gameOverImg.gameObject.SetActive(false); }
             var col = new GameObject("OverButtons"); col.transform.SetParent(gameOverPanel.transform, false);
             col.AddComponent<VerticalLayoutGroup>().spacing = 10; Place(col.transform, new Vector2(0.43f, 0.14f), new Vector2(0.57f, 0.44f));
-            playAgainButton = MakeButton(col.transform, "Play Again", 220, 58, 22, new Color(0.95f, 0.65f, 0.05f));
+            playAgainButton = MakeButton(col.transform, "playagain", "Play Again", 220, 58, 22, new Color(0.95f, 0.65f, 0.05f));
             playAgainButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; TryPlayAgain(); });
-            mainMenuButton = MakeButton(col.transform, "Main Menu", 220, 58, 22, new Color(0.1f, 0.5f, 0.22f));
+            mainMenuButton = MakeButton(col.transform, "mainmenu", "Main Menu", 220, 58, 22, new Color(0.1f, 0.5f, 0.22f));
             mainMenuButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; gameOverPanel.SetActive(false); menuPanel.SetActive(true); });
             gameOverPanel.SetActive(false);
         }
 
-        // V8 safety net: a second, independent tap path.
-        // The V5 phone build rendered the buttons but their clicks never fired,
-        // and the exact cause cannot be proved from code alone. So the critical
-        // taps (menu PLAY, card selection, Play/Pass, game-over buttons) are
-        // ALSO checked here from the raw touch/mouse position each time the
-        // finger goes down. Whichever path works, the game responds; when this
-        // fallback acts it stamps the time, and the normal Button listeners
-        // ignore the duplicate click that follows.
+        // Safety net: a second, independent tap path.
+        // The V5 phone build rendered the buttons but their clicks never fired
+        // (root cause found in V13: the project's input handler was unset).
+        // The critical taps are ALSO checked here from the raw touch/mouse
+        // position each time the finger goes down. Whichever path works, the
+        // game responds; when this fallback acts it stamps the time, and the
+        // normal Button listeners ignore the duplicate click that follows.
         void Update()
         {
-            // V11: check real touch first, then mouse (Editor). V10 only used
-            // GetMouseButtonDown, so if a phone touch never became a mouse
-            // event, both tap paths stayed silent.
+            // Check real touch first, then mouse (Editor).
             Vector2 pos = Vector2.zero; bool pressed = false;
             if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began) { pos = Input.GetTouch(0).position; pressed = true; }
             else if (Input.GetMouseButtonDown(0)) { pos = Input.mousePosition; pressed = true; }
@@ -306,20 +674,50 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); }
                 else if (settingsCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(settingsCloseButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; settingsPanel.SetActive(false); }
+                else if (energyToggleButton != null && RectTransformUtility.RectangleContainsScreenPoint(energyToggleButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); }
+                else if (cardTypeButton != null && RectTransformUtility.RectangleContainsScreenPoint(cardTypeButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; CycleCardType(); }
+                else if (languageButton != null && RectTransformUtility.RectangleContainsScreenPoint(languageButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; SwitchLanguage(); }
+                return;
+            }
+
+            if (joinPanel != null && joinPanel.activeSelf)
+            {
+                if (joinQuickButton != null && RectTransformUtility.RectangleContainsScreenPoint(joinQuickButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; joinPanel.SetActive(false); TryStartGame(); }
+                else if (joinCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(joinCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; joinPanel.SetActive(false); }
+                else if (joinLeftButton != null && RectTransformUtility.RectangleContainsScreenPoint(joinLeftButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; CycleVariant(-1); }
+                else if (joinRightButton != null && RectTransformUtility.RectangleContainsScreenPoint(joinRightButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; CycleVariant(1); }
                 return;
             }
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
-                // V11 tap test: any touch on the menu shows "Tap 1", "Tap 2"...
-                // in the gold text at the top, so Neang can see whether the
-                // phone's touch reaches the game at all.
+                // Tap test: any touch on the menu shows "Tap 1", "Tap 2"... in
+                // the gold text, so Neang can see touches reach the game.
                 tapCount++;
                 if (menuMessageText != null) menuMessageText.text = "Tap " + tapCount;
-                if (menuPlayButton != null && RectTransformUtility.RectangleContainsScreenPoint(menuPlayButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; TryStartGame(); }
+                if (menuPlayButton != null && menuPlayButton.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(menuPlayButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; OpenJoinTable(); }
                 else if (menuSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(menuSettingsButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); }
+                else if (storeButton != null && RectTransformUtility.RectangleContainsScreenPoint(storeButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoStore(); }
+                else if (checkinButton != null && RectTransformUtility.RectangleContainsScreenPoint(checkinButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoCheckin(); }
+                else if (plusButton != null && RectTransformUtility.RectangleContainsScreenPoint(plusButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoStore(); }
+                else if (noAdsButton != null && RectTransformUtility.RectangleContainsScreenPoint(noAdsButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoNoAds(); }
+                else if (friendButton != null && RectTransformUtility.RectangleContainsScreenPoint(friendButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoFriend(); }
+                else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoInbox(); }
                 else if (roomButtons != null)
                 {
                     for (int i = 0; i < 3; i++)
@@ -337,6 +735,13 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; gameOverPanel.SetActive(false); menuPanel.SetActive(true); }
                 return;
             }
+
+            // Table-screen corner buttons work on every tap, not only on the
+            // human's turn.
+            if (tableExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableExitButton.GetComponent<RectTransform>(), pos, null))
+            { lastManualTap = Time.time; menuPanel.SetActive(true); RefreshAll(); return; }
+            if (tableSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableSettingsButton.GetComponent<RectTransform>(), pos, null))
+            { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); return; }
 
             if (Game == null || !Game.WaitingForHuman) return;
 
@@ -364,15 +769,17 @@ namespace TienLen.UI
         public void RefreshAll()
         {
             if (coinText == null) return;
-            coinText.text = "Coins: " + CoinWallet.Balance;
-            if (menuCoinText != null) menuCoinText.text = "Coins: " + CoinWallet.Balance;
+            coinText.text = FmtCoins(CoinWallet.Balance);
+            if (menuCoinText != null) menuCoinText.text = Kh ? FmtCoins(CoinWallet.Balance) : "Coins: " + FmtCoins(CoinWallet.Balance);
+            if (levelText != null) levelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
+            for (int i = 0; i < 3; i++) if (seatCoinTexts[i] != null) seatCoinTexts[i].text = FmtCoins(botCoins[i]);
             if (Game != null && Game.Players.Count == 4)
             {
-                opponentsText.text = "Bot 1: " + Game.Players[1].Hand.Count + "   Bot 2: " + Game.Players[2].Hand.Count + "   Bot 3: " + Game.Players[3].Hand.Count;
-                for (int i = 0; i < 3; i++) if (seatCountTexts[i] != null) seatCountTexts[i].text = Game.Players[i + 1].Hand.Count + " cards";
+                if (opponentsText != null) opponentsText.text = "Bot 1: " + Game.Players[1].Hand.Count + "   Bot 2: " + Game.Players[2].Hand.Count + "   Bot 3: " + Game.Players[3].Hand.Count;
+                for (int i = 0; i < 3; i++) if (seatCountTexts[i] != null) seatCountTexts[i].text = Kh ? Game.Players[i + 1].Hand.Count.ToString() : Game.Players[i + 1].Hand.Count + " cards";
                 foreach (Transform child in handArea) Destroy(child.gameObject);
                 foreach (var card in Game.Human.Hand) CardView.Create(handArea, card, clickable: true);
-                // V6: if the human must open with the 3 of Spades, pre-select it
+                // If the human must open with the 3 of Spades, pre-select it
                 // (gold) so one tap on Play starts the game.
                 if (Game.Current.IsHuman && Game.MustPlayThreeNow())
                 {
@@ -385,11 +792,38 @@ namespace TienLen.UI
             }
         }
         public void SetHumanTurn(bool active, bool mustPlayThree)
-        { turnText.text = active ? (mustPlayThree ? "Your turn - you MUST play the 3\u2660" : "Your turn") : ""; if (playButton) playButton.interactable = active; if (passButton) passButton.interactable = active; }
-        public void ShowMessage(string msg) { if (messageText) messageText.text = msg; }
+        {
+            if (Kh && turnImg != null)
+            {
+                turnText.text = "";
+                turnImg.sprite = active ? LabelSprite(mustPlayThree ? "turn3" : "turn") : null;
+                turnImg.gameObject.SetActive(active && turnImg.sprite != null);
+            }
+            else
+            {
+                if (turnImg != null) turnImg.gameObject.SetActive(false);
+                turnText.text = active ? (mustPlayThree ? "Your turn - you MUST play the 3 of Spades" : "Your turn") : "";
+            }
+            if (playButton) playButton.interactable = active; if (passButton) passButton.interactable = active;
+        }
+        public void ShowMessage(string msg) { if (messageText) messageText.text = Kh ? TranslateMsg(msg) : msg; }
+        // Khmer versions of GameManager's (English) message templates. These
+        // transient lines use the Khmer font; fixed labels use pictures.
+        string TranslateMsg(string msg)
+        {
+            if (msg == "Tap a card first, then tap Play") return "ចុចជ្រើសបៀរសិន រួចចុចលេង";
+            if (msg == "Not a valid combo") return "បៀរនេះលេងមិនបានទេ";
+            if (msg.StartsWith("First turn:")) return "វេនដំបូង៖ ត្រូវលេងលេខ 3 មុនគេ";
+            if (msg.StartsWith("Too weak")) return "ខ្សោយពេក — ឈ្នះលើតុមិនបាន";
+            if (msg.StartsWith("You are leading")) return "អ្នកដឹកនាំ — រំលងមិនបាន";
+            if (msg.EndsWith(" passes")) return msg.Substring(0, msg.Length - 7) + " រំលង";
+            if (msg.Contains(" starts (has the 3")) { var n = msg.Substring(0, msg.IndexOf(" starts")); return n + " ចាប់ផ្តើមមុន (មាន 3)"; }
+            if (msg.StartsWith("New round - ") && msg.EndsWith(" leads")) { var n = msg.Substring(12, msg.Length - 18); return "ជុំថ្មី — " + n + " ដឹកនាំ"; }
+            return msg;
+        }
         public void ShowPlayed(Player player, List<Card> cards)
         {
-            ShowMessage(player.Name + " played " + cards.Count + " card(s)");
+            ShowMessage(Kh ? player.Name + " លេងបៀរ " + cards.Count : player.Name + " played " + cards.Count + " card(s)");
             foreach (Transform child in tableArea) Destroy(child.gameObject);
             foreach (var c in cards) CardView.Create(tableArea, c, clickable: false);
             RefreshAll();
@@ -397,7 +831,28 @@ namespace TienLen.UI
         public void ClearTable() { if (tableArea) foreach (Transform child in tableArea) Destroy(child.gameObject); }
         public void ShowGameOver(int winnerIndex, string winnerName, bool humanWon, bool instant)
         {
-            gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins (Ad)' in the menu." : "");
+            // Flavour: bot display balances follow the result, and the
+            // player's win count (for the lobby level badge) is remembered.
+            if (humanWon)
+            {
+                PlayerPrefs.SetInt("tienlen_wins", PlayerPrefs.GetInt("tienlen_wins", 0) + 1); PlayerPrefs.Save();
+                for (int i = 0; i < 3; i++) botCoins[i] = Math.Max(0, botCoins[i] - GameManager.EntryFee);
+            }
+            else
+            {
+                for (int i = 0; i < 3; i++) botCoins[i] = Math.Max(0, botCoins[i] - GameManager.EntryFee);
+                if (winnerIndex >= 1 && winnerIndex <= 3) botCoins[winnerIndex - 1] += GameManager.WinReward + GameManager.EntryFee;
+            }
+            if (Kh && gameOverImg != null)
+            {
+                gameOverImg.sprite = LabelSprite(humanWon ? "winyou" : "winbot" + winnerIndex);
+                gameOverImg.gameObject.SetActive(gameOverImg.sprite != null);
+                gameOverText.text = (humanWon ? "+" + FmtCoins(GameManager.WinReward) : "-" + FmtCoins(GameManager.EntryFee)) + " កាក់\nសរុប " + FmtCoins(CoinWallet.Balance) + (CoinWallet.Balance <= 0 ? "\n" : "");
+            }
+            else
+            {
+                gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins' in the menu." : "");
+            }
             gameOverPanel.SetActive(true); RefreshAll();
         }
     }
