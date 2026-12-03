@@ -1,0 +1,22 @@
+name: Build Android APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-v1
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          unityVersion: 2022.3.21f1
+          targetPlatform: Android
+          buildMethod: TienLen.EditorTools.BatchBuild.BuildApkCI
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TienLen-APK
+          path: build
