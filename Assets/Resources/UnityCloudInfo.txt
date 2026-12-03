@@ -1,0 +1,31 @@
+Tien Len - Unity Cloud Info (Neang's own project)
+==================================================
+
+Unity Project ID : f2ce6199-7131-43e1-ae07-9e5ef1ae5b56
+Organization ID  : 18968494773813
+Organization     : samneang030508mto1zvs5
+Unity account    : samneang030508@gmail.com
+Project name     : Tien Len
+Company name     : Sam Neang
+Product name     : Tien Len
+Bundle version   : 1.0
+Android package  : com.samneang.tienlen
+
+Unity Ads
+  Android Game ID : 800456027
+  iOS Game ID     : 800456028
+
+Unity Ads Placements (dashboard auto-added the BP_ prefix - use exactly these)
+  Android : BP_Rewarded_Android / BP_Interstitial_Android / BP_Banner_Android
+  iOS     : BP_Rewarded_iOS / BP_Interstitial_iOS / BP_Banner_iOS
+
+Notes
+- These IDs are also set in ProjectSettings/ProjectSettings.asset
+  (cloudProjectId + organizationId) and in
+  Assets/Scripts/Monetization/AdManager.cs.
+- On first open, Unity may still ask to link the project:
+  Edit > Project Settings > Services > General > Link your Unity project,
+  then pick organization "samneang030508mto1zvs5" and project "Tien Len"
+  (ID f2ce6199-7131-43e1-ae07-9e5ef1ae5b56).
+- AdManager TestMode is TRUE for testing. Set it to FALSE before publishing,
+  otherwise only test ads show and no money is earned.
