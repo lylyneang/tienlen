@@ -121,5 +121,62 @@ namespace TienLen.EditorTools
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 EditorApplication.Exit(1);
         }
+        // CI build for iOS (GitHub Actions macOS runner / GameCI): produces
+        // the Xcode project under <project>/build/iOS/TienLenXcode. Signing
+        // and installing on an iPhone still need a Mac + an Apple ID (and
+        // the $99/yr Apple Developer Program for TestFlight / App Store) -
+        // this step only proves the game compiles for iPhone and keeps the
+        // pipeline ready. iOS requires IL2CPP (Mono is not allowed there).
+        public static void BuildIosCI()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var go = new GameObject("Bootstrap");
+            go.AddComponent<TienLen.Bootstrap>();
+            EditorSceneManager.SaveScene(scene, "Assets/Scenes/Main.unity");
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene("Assets/Scenes/Main.unity", true) };
+
+            try
+            {
+                var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/AppIcon/icon_512.png");
+                if (icon != null) PlayerSettings.SetIcons(NamedBuildTarget.iOS, new[] { icon }, IconKind.Application);
+            }
+            catch (System.Exception ex) { Debug.LogWarning("icon: " + ex.Message); }
+
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.iOS, "com.samneang.tienlen");
+            PlayerSettings.productName = "Tien Len";
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            try { PlayerSettings.iOS.targetOSVersionString = "12.0"; } catch (System.Exception) { }
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.iOS, ScriptingImplementation.IL2CPP);
+            EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.iOS;
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.iOS, BuildTarget.iOS);
+
+            // Same V13 fix as Android: force the legacy input manager.
+            try
+            {
+                var psAsset = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0];
+                var so = new SerializedObject(psAsset);
+                var prop = so.FindProperty("activeInputHandler");
+                if (prop != null) { prop.intValue = 0; so.ApplyModifiedProperties(); }
+            }
+            catch (System.Exception ex) { Debug.LogWarning("activeInputHandler: " + ex.Message); }
+
+            var outDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "build", "iOS"));
+            System.IO.Directory.CreateDirectory(outDir);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { "Assets/Scenes/Main.unity" },
+                locationPathName = System.IO.Path.Combine(outDir, "TienLenXcode"),
+                target = BuildTarget.iOS,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log("BATCHBUILD_RESULT: " + report.summary.result + " errors=" + report.summary.totalErrors + " size=" + report.summary.totalSize);
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                EditorApplication.Exit(1);
+        }
     }
 }
