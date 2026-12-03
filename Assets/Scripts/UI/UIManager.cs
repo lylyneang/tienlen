@@ -53,29 +53,33 @@ namespace TienLen.UI
         }
         private static Sprite CircleSprite()
         {
-            int s = 128; var tex = new Texture2D(s, s, TextureFormat.RGBA32, false);
+            int s = 256; var tex = new Texture2D(s, s, TextureFormat.RGBA32, false);
             var px = new Color32[s * s]; float c = (s - 1) / 2f;
             for (int y = 0; y < s; y++) for (int x = 0; x < s; x++)
             {
                 float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
-                px[y * s + x] = d <= c ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+                float a = Mathf.Clamp(c - d + 1f, 0f, 2f) / 2f; // smooth 2px edge, no stair-steps
+                px[y * s + x] = new Color32(255, 255, 255, (byte)(a * 255f));
             }
             tex.SetPixels32(px); tex.Apply();
             return Sprite.Create(tex, new Rect(0, 0, s, s), new Vector2(0.5f, 0.5f));
         }
         private static Sprite RoundedSprite()
         {
-            int w = 96, h = 96, r = 22; var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            // 9-sliced rounded rect: the corner is always a clean 24-unit quarter
+            // circle, identical on every panel/button/card whatever its size,
+            // with a smooth anti-aliased edge (never stretched, never jagged).
+            int w = 256, h = 256, r = 112; var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             var px = new Color32[w * h];
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
             {
                 int cx = Mathf.Clamp(x, r, w - 1 - r), cy = Mathf.Clamp(y, r, h - 1 - r);
                 float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
-                bool inside = (x >= r && x <= w - 1 - r) || (y >= r && y <= h - 1 - r) || d <= r;
-                px[y * w + x] = inside ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+                float edge = (x >= r && x <= w - 1 - r) || (y >= r && y <= h - 1 - r) ? 2f : Mathf.Clamp(r - d + 1f, 0f, 2f);
+                px[y * w + x] = new Color32(255, 255, 255, (byte)(edge / 2f * 255f));
             }
             tex.SetPixels32(px); tex.Apply();
-            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(24, 24, 24, 24));
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 500f, 0, SpriteMeshType.FullRect, new Vector4(120, 120, 120, 120));
         }
         private static Sprite circleSprite, roundedSprite;
         private static Sprite Circle { get { if (circleSprite == null) circleSprite = CircleSprite(); return circleSprite; } }
@@ -143,13 +147,15 @@ namespace TienLen.UI
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
         {
             var go = new GameObject("Panel"); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.color = color; if (sprite != null) img.sprite = sprite; return img;
+            var img = go.AddComponent<Image>(); img.color = color; if (sprite != null) img.sprite = sprite;
+            if (sprite == Rounded) img.type = Image.Type.Sliced; // even corners at any size
+            return img;
         }
         private Button MakeButton(Transform parent, string text) { return MakeButton(parent, text, 170, 54, 22, new Color(0.1f, 0.5f, 0.22f)); }
         private Button MakeButton(Transform parent, string text, float width, float height, int fontSize, Color color)
         {
             var go = new GameObject("Btn_" + text); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.sprite = Rounded; img.color = color;
+            var img = go.AddComponent<Image>(); img.sprite = Rounded; img.color = color; img.type = Image.Type.Sliced;
             var b = go.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(() => SoundManager.Click());
             var t = MakeText(go.transform, text, fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
             var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
@@ -242,7 +248,7 @@ namespace TienLen.UI
             if (feltSp != null)
             {
                 var diamond = MakePanel(canvasGo.transform, Color.white, feltSp);
-                Place(diamond.transform, new Vector2(0.27f, 0.10f), new Vector2(0.73f, 0.92f));
+                Place(diamond.transform, new Vector2(0.33125f, 0.20f), new Vector2(0.66875f, 0.80f)); // centred square, fully on screen
                 diamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
             }
             else
@@ -274,11 +280,13 @@ namespace TienLen.UI
 
             var tableGo = new GameObject("Table"); tableGo.transform.SetParent(canvasGo.transform, false);
             var tl = tableGo.AddComponent<HorizontalLayoutGroup>(); tl.spacing = 4; tl.childAlignment = TextAnchor.MiddleCenter;
+            tl.childForceExpandWidth = false; tl.childForceExpandHeight = false; // played cards keep their own size (a single card must not stretch across the table)
             Place(tableGo.transform, new Vector2(0.32f, 0.32f), new Vector2(0.68f, 0.70f)); tableArea = tableGo.transform;
 
             var handGo = new GameObject("Hand"); handGo.transform.SetParent(canvasGo.transform, false);
             var hl = handGo.AddComponent<HorizontalLayoutGroup>(); hl.spacing = 4; hl.childAlignment = TextAnchor.MiddleCenter;
-            Place(handGo.transform, new Vector2(0.10f, 0.02f), new Vector2(0.72f, 0.25f)); handArea = handGo.transform;
+            hl.childForceExpandWidth = false; hl.childForceExpandHeight = false; // hand cards keep ONE fixed size, however many are left
+            Place(handGo.transform, new Vector2(0.16f, 0.02f), new Vector2(0.76f, 0.25f)); handArea = handGo.transform; // centred between the player seat and the buttons: the hand stays in the middle at any count
 
             var btnRow = new GameObject("Buttons"); btnRow.transform.SetParent(canvasGo.transform, false);
             btnRow.AddComponent<VerticalLayoutGroup>().spacing = 8;
@@ -378,9 +386,9 @@ namespace TienLen.UI
             var chipSp = ArtSprite("chip");
             for (int i = 0; i < 3; i++)
             {
-                float x0 = 0.1425f + i * 0.245f;
+                float x0 = 0.1475f + i * 0.245f;
                 var cardImg = MakePanel(parent, new Color(0.06f, 0.38f, 0.36f), Rounded);
-                Place(cardImg.transform, new Vector2(x0, 0.17f), new Vector2(x0 + 0.225f, 0.645f));
+                Place(cardImg.transform, new Vector2(x0, 0.155f), new Vector2(x0 + 0.205f, 0.665f)); // vertical rectangle, card-like proportions
                 roomCardImages[i] = cardImg;
                 var btn = cardImg.gameObject.AddComponent<Button>(); btn.targetGraphic = cardImg;
                 int idx = i;
@@ -460,7 +468,7 @@ namespace TienLen.UI
         void BuildJoinTable(Transform parent)
         {
             joinPanel = new GameObject("JoinTable"); joinPanel.transform.SetParent(parent, false);
-            var bgImg = joinPanel.AddComponent<Image>(); bgImg.sprite = Rounded; bgImg.color = new Color(0.94f, 0.91f, 0.85f); Place(joinPanel.transform, new Vector2(0.07f, 0.04f), new Vector2(0.93f, 0.96f));
+            var bgImg = joinPanel.AddComponent<Image>(); bgImg.sprite = Rounded; bgImg.color = new Color(0.94f, 0.91f, 0.85f); bgImg.type = Image.Type.Sliced; Place(joinPanel.transform, new Vector2(0.07f, 0.04f), new Vector2(0.93f, 0.96f));
             Color brown = new Color(0.30f, 0.13f, 0.08f);
 
             var title = MakeLabel(joinPanel.transform, "jointitle", "JOIN TABLE", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.30f, 0.85f), new Vector2(0.70f, 0.95f));
@@ -778,7 +786,12 @@ namespace TienLen.UI
                 if (opponentsText != null) opponentsText.text = "Bot 1: " + Game.Players[1].Hand.Count + "   Bot 2: " + Game.Players[2].Hand.Count + "   Bot 3: " + Game.Players[3].Hand.Count;
                 for (int i = 0; i < 3; i++) if (seatCountTexts[i] != null) seatCountTexts[i].text = Kh ? Game.Players[i + 1].Hand.Count.ToString() : Game.Players[i + 1].Hand.Count + " cards";
                 foreach (Transform child in handArea) Destroy(child.gameObject);
-                foreach (var card in Game.Human.Hand) CardView.Create(handArea, card, clickable: true);
+                foreach (var card in Game.Human.Hand)
+                {
+                    var hv = CardView.Create(handArea, card, clickable: true);
+                    var hle = hv.GetComponent<LayoutElement>();
+                    if (hle != null) { hle.preferredWidth = 80f; hle.preferredHeight = 80f / 0.72f; }
+                }
                 // If the human must open with the 3 of Spades, pre-select it
                 // (gold) so one tap on Play starts the game.
                 if (Game.Current.IsHuman && Game.MustPlayThreeNow())
@@ -825,7 +838,14 @@ namespace TienLen.UI
         {
             ShowMessage(Kh ? player.Name + " លេងបៀរ " + cards.Count : player.Name + " played " + cards.Count + " card(s)");
             foreach (Transform child in tableArea) Destroy(child.gameObject);
-            foreach (var c in cards) CardView.Create(tableArea, c, clickable: false);
+            int n = cards.Count;
+            float w = Mathf.Min(92f, (680f - (n - 1) * 4f) / Mathf.Max(1, n));
+            foreach (var c in cards)
+            {
+                var v = CardView.Create(tableArea, c, clickable: false);
+                var le = v.GetComponent<LayoutElement>();
+                if (le != null) { le.preferredWidth = w; le.preferredHeight = w / 0.72f; }
+            }
             RefreshAll();
         }
         public void ClearTable() { if (tableArea) foreach (Transform child in tableArea) Destroy(child.gameObject); }

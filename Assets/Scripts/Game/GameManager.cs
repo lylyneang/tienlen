@@ -11,6 +11,7 @@ namespace TienLen.Game
         public static string RoomName = "Fun";
         public static void SetRoom(string roomName, int fee, int reward) { RoomName = roomName; EntryFee = fee; WinReward = reward; }
         public List<Player> Players = new List<Player>();
+        public readonly HashSet<int> SeenCards = new HashSet<int>(); // Strength of every card played this game (public info)
         public int CurrentPlayerIndex;
         public Combo TableCombo;                 // combo to beat, null = free lead
         public int LastPlayerWhoPlayed = -1;
@@ -33,7 +34,7 @@ namespace TienLen.Game
             Players.Add(new AIPlayer("Bot 1")); Players.Add(new AIPlayer("Bot 2")); Players.Add(new AIPlayer("Bot 3"));
             var hands = Deck.Deal(rng);
             for (int i = 0; i < 4; i++) Players[i].Hand = hands[i];
-            TableCombo = null; PassCount = 0; GameOver = false; waitingForHuman = false;
+            TableCombo = null; PassCount = 0; GameOver = false; waitingForHuman = false; SeenCards.Clear();
 
             // Instant win check
             for (int i = 0; i < 4; i++)
@@ -42,6 +43,7 @@ namespace TienLen.Game
             // Player holding 3 of Spades starts. On the first turn of the first game, 3 of Spades MUST be played.
             CurrentPlayerIndex = Players.FindIndex(p => p.Hand.Any(c => c.IsThreeOfSpades));
             LastPlayerWhoPlayed = CurrentPlayerIndex;
+            SoundManager.Deal();
             UI.ShowMessage(Players[CurrentPlayerIndex].Name + " starts (has the 3 of Spades)");
             UI.RefreshAll();
             AdvanceTurn();
@@ -63,7 +65,8 @@ namespace TienLen.Game
             if (GameOver) yield break;
             var ai = Current as AIPlayer;
             if (ai == null) yield break; // stale turn left over from an abandoned game
-            var play = ai.ChoosePlay(TableCombo, MustPlayThree());
+            var counts = Players.Select(p => p.Hand.Count).ToArray();
+            var play = ai.ChoosePlayPro(TableCombo, MustPlayThree(), SeenCards, counts, CurrentPlayerIndex, TableCombo == null ? -1 : LastPlayerWhoPlayed, rng);
             if (play == null) DoPass(); else DoPlay(play.Cards);
         }
 
@@ -101,7 +104,7 @@ namespace TienLen.Game
         void DoPlay(List<Card> cards)
         {
             SoundManager.Played();
-            foreach (var c in cards) Current.Hand.Remove(c);
+            foreach (var c in cards) { Current.Hand.Remove(c); SeenCards.Add(c.Strength); }
             TableCombo = HandEvaluator.Evaluate(cards);
             LastPlayerWhoPlayed = CurrentPlayerIndex; PassCount = 0;
             if (IsFirstTurnOfFirstGame) IsFirstTurnOfFirstGame = false;
@@ -113,6 +116,7 @@ namespace TienLen.Game
 
         void DoPass()
         {
+            SoundManager.Pass();
             UI.ShowMessage(Current.Name + " passes");
             PassCount++;
             if (PassCount >= 3)
