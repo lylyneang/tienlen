@@ -1,0 +1,29 @@
+# Unity generated folders - never commit these
+/Library/
+/Temp/
+/Obj/
+/Build/
+/Builds/
+/Logs/
+/UserSettings/
+
+# Asset store / IDE files
+.vs/
+.idea/
+*.csproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity meta files are kept (they carry GUIDs); only system files are ignored
+.DS_Store
+Thumbs.db
