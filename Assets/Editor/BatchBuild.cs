@@ -93,6 +93,20 @@ namespace TienLen.EditorTools
             EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.Android;
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
 
+            // V13 FIX: force the LEGACY input manager. All game code uses
+            // UnityEngine.Input + StandaloneInputModule; if the project's
+            // Active Input Handling is not "Input Manager (Old)", every
+            // touch is dead on the phone while the game renders fine -
+            // the suspected root cause of the dead PLAY button since V5.
+            try
+            {
+                var psAsset = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0];
+                var so = new SerializedObject(psAsset);
+                var prop = so.FindProperty("activeInputHandler");
+                if (prop != null) { prop.intValue = 0; so.ApplyModifiedProperties(); }
+            }
+            catch (System.Exception ex) { Debug.LogWarning("activeInputHandler: " + ex.Message); }
+
             var outDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "build", "Android"));
             System.IO.Directory.CreateDirectory(outDir);
             var options = new BuildPlayerOptions

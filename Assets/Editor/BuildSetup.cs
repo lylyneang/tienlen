@@ -41,6 +41,16 @@ namespace TienLen.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            // V13 FIX: force the LEGACY input manager (see BatchBuild.cs) -
+            // otherwise every touch is dead on the phone.
+            try
+            {
+                var psAsset = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0];
+                var so = new SerializedObject(psAsset);
+                var prop = so.FindProperty("activeInputHandler");
+                if (prop != null) { prop.intValue = 0; so.ApplyModifiedProperties(); }
+            }
+            catch (System.Exception ex) { Debug.LogWarning("activeInputHandler: " + ex.Message); }
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             EditorUserBuildSettings.buildAppBundle = true; // .aab
             EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.Android;
