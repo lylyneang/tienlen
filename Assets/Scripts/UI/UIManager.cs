@@ -32,6 +32,23 @@ namespace TienLen.UI
         private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
         private Text roomLabel, menuMessageText; private int selectedRoom;
         private GameObject settingsPanel;
+        private GameObject profilePanel, checkinPanel;
+        private Button profileButton, profileCloseButton, checkinCloseButton, claimButton, checkinAdButton;
+        private Image lobbyAvatarImg, lobbyFrameImg, humanAvatarImg, humanFrameImg, profileAvatarImg, profileFrameImg;
+        private Text profileCoinText, profileWinsText, profileLevelText;
+        private readonly Button[] avatarPickButtons = new Button[9];
+        private readonly Button[] framePickButtons = new Button[9];
+        private readonly Image[] avatarSelRings = new Image[9];
+        private readonly Image[] frameSelRings = new Image[9];
+        private readonly Image[] framePickAvatars = new Image[9];
+        private readonly GameObject[] avatarChecks = new GameObject[9];
+        private readonly GameObject[] frameChecks = new GameObject[9];
+        private readonly Image[] dayCardImgs = new Image[7];
+        private readonly GameObject[] dayStamps = new GameObject[7];
+        private GameObject todayTag;
+        private static readonly string[] AvatarNames = { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
+        private static readonly int[] CheckinRewards = { 100, 150, 200, 300, 400, 500, 1000 };
+        private static Sprite FrameSprite(string name) { return LoadSprite("Frames", name); }
         private float lastManualTap = -10f;
         private int tapCount; // tap test: counts touches seen by Update()
         private GameObject menuPanel, gameOverPanel, joinPanel;
@@ -216,6 +233,9 @@ namespace TienLen.UI
                 avImg.sprite = youSp; avImg.color = Color.white; avImg.preserveAspect = true;
                 ini.gameObject.SetActive(false);
             }
+            humanAvatarImg = avatar.GetComponent<Image>();
+            var hFrame = MakePanel(panel.transform, Color.white, FrameSprite("frame1")); hFrame.preserveAspect = true; hFrame.raycastTarget = false;
+            Place(hFrame.transform, new Vector2(0.17f, 0.48f), new Vector2(0.83f, 0.99f)); humanFrameImg = hFrame;
             var nm = MakeLabel(panel.transform, "you", "You", 16, TextAnchor.MiddleCenter); Place(nm.transform, new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.50f));
             coinText = MakeText(panel.transform, "", 15, TextAnchor.MiddleCenter); coinText.color = new Color(1f, 0.85f, 0.4f); Place(coinText.transform, new Vector2(0, 0.02f), new Vector2(1, 0.30f));
         }
@@ -296,7 +316,7 @@ namespace TienLen.UI
             playButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPlay(SelectedCards()); });
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
-            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform);
+            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); ApplyProfileVisuals();
             RefreshAll();
         }
 
@@ -319,6 +339,14 @@ namespace TienLen.UI
             var avImg = MakePanel(avFrame.transform, new Color(0.15f, 0.6f, 0.3f), Circle); Place(avImg.transform, new Vector2(0.07f, 0.07f), new Vector2(0.93f, 0.93f));
             var youSp = AvatarSprite("you");
             if (youSp != null) { var im = avImg.GetComponent<Image>(); im.sprite = youSp; im.color = Color.white; im.preserveAspect = true; }
+            lobbyAvatarImg = avImg.GetComponent<Image>();
+            var lobbyFrame = MakePanel(menuPanel.transform, Color.white, FrameSprite("frame1")); lobbyFrame.preserveAspect = true; lobbyFrame.raycastTarget = false;
+            Place(lobbyFrame.transform, new Vector2(0.012f, 0.858f), new Vector2(0.088f, 1.002f)); lobbyFrameImg = lobbyFrame;
+            var profGo = new GameObject("ProfileBtn"); profGo.transform.SetParent(menuPanel.transform, false);
+            var profImg = profGo.AddComponent<Image>(); profImg.color = new Color(0, 0, 0, 0);
+            profileButton = profGo.AddComponent<Button>(); profileButton.targetGraphic = profImg;
+            Place(profGo.transform, new Vector2(0.002f, 0.79f), new Vector2(0.115f, 1.0f));
+            profileButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenProfile(); });
             var youName = MakeLabel(menuPanel.transform, "you", "You", 17, TextAnchor.MiddleCenter); Place(youName.transform, new Vector2(0.005f, 0.795f), new Vector2(0.10f, 0.86f));
             var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.058f, 0.845f), new Vector2(0.112f, 0.895f));
             levelText = MakeText(lvPill.transform, "Lv 1", 14, TextAnchor.MiddleCenter); levelText.fontStyle = FontStyle.Bold; levelText.color = new Color(0.25f, 0.15f, 0f); Place(levelText.transform, Vector2.zero, Vector2.one);
@@ -454,14 +482,207 @@ namespace TienLen.UI
         void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
         void DoFriend() { if (menuMessageText != null) menuMessageText.text = Kh ? "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ" : "Friend list: coming in a later version"; }
         void DoInbox() { if (menuMessageText != null) menuMessageText.text = Kh ? "ប្រអប់សារទទេ" : "Inbox is empty"; }
-        void DoCheckin()
+        void DoCheckin() { RefreshCheckinPanel(); checkinPanel.SetActive(true); }
+
+        // ---------- PROFILE panel: pick an avatar picture + a frame ----------
+        void OpenProfile() { RefreshProfilePanel(); profilePanel.SetActive(true); }
+        void RefreshProfilePanel()
+        {
+            ApplyProfileVisuals();
+            if (profileCoinText != null) profileCoinText.text = FmtCoins(CoinWallet.Balance);
+            if (profileWinsText != null) profileWinsText.text = PlayerPrefs.GetInt("tienlen_wins", 0).ToString();
+            if (profileLevelText != null) profileLevelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
+        }
+        void ApplyProfileVisuals()
+        {
+            int av = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_avatar", 0), 0, 8);
+            int fr = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8);
+            var avSp = AvatarSprite(AvatarNames[av]); var frSp = FrameSprite("frame" + (fr + 1));
+            if (avSp != null)
+            {
+                if (lobbyAvatarImg != null) lobbyAvatarImg.sprite = avSp;
+                if (humanAvatarImg != null) humanAvatarImg.sprite = avSp;
+                if (profileAvatarImg != null) profileAvatarImg.sprite = avSp;
+                for (int i = 0; i < 9; i++) if (framePickAvatars[i] != null) framePickAvatars[i].sprite = avSp;
+            }
+            if (frSp != null)
+            {
+                if (lobbyFrameImg != null) lobbyFrameImg.sprite = frSp;
+                if (humanFrameImg != null) humanFrameImg.sprite = frSp;
+                if (profileFrameImg != null) profileFrameImg.sprite = frSp;
+            }
+            for (int i = 0; i < 9; i++)
+            {
+                if (avatarSelRings[i] != null) avatarSelRings[i].enabled = i == av;
+                if (avatarChecks[i] != null) avatarChecks[i].SetActive(i == av);
+                if (frameSelRings[i] != null) frameSelRings[i].enabled = i == fr;
+                if (frameChecks[i] != null) frameChecks[i].SetActive(i == fr);
+            }
+        }
+        void SelectAvatar(int i) { PlayerPrefs.SetInt("tienlen_avatar", i); PlayerPrefs.Save(); ApplyProfileVisuals(); }
+        void SelectFrame(int i) { PlayerPrefs.SetInt("tienlen_frame", i); PlayerPrefs.Save(); ApplyProfileVisuals(); }
+
+        void BuildProfile(Transform parent)
+        {
+            profilePanel = new GameObject("ProfilePanel"); profilePanel.transform.SetParent(parent, false);
+            var bg = profilePanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
+            Place(profilePanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f));
+            Color brown = new Color(0.30f, 0.13f, 0.08f);
+            var title = MakeLabel(profilePanel.transform, "profile", "PROFILE", 40, TextAnchor.MiddleLeft); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.03f, 0.865f), new Vector2(0.30f, 0.955f));
+            var div = MakePanel(profilePanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.03f, 0.845f), new Vector2(0.24f, 0.858f));
+            profileCloseButton = MakeButton(profilePanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            Place(profileCloseButton.transform, new Vector2(0.935f, 0.875f), new Vector2(0.982f, 0.945f));
+            profileCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; profilePanel.SetActive(false); });
+            var xT = profileCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
+            // left: big avatar + frame + name + level + coins + wins
+            var bigAv = MakePanel(profilePanel.transform, Color.white, AvatarSprite("you")); bigAv.preserveAspect = true; bigAv.raycastTarget = false;
+            Place(bigAv.transform, new Vector2(0.05f, 0.47f), new Vector2(0.225f, 0.815f)); profileAvatarImg = bigAv;
+            var bigFr = MakePanel(profilePanel.transform, Color.white, FrameSprite("frame1")); bigFr.preserveAspect = true; bigFr.raycastTarget = false;
+            Place(bigFr.transform, new Vector2(0.043f, 0.455f), new Vector2(0.232f, 0.83f)); profileFrameImg = bigFr;
+            var nm = MakeLabel(profilePanel.transform, "you", "You", 20, TextAnchor.MiddleCenter); SetLabelColor(nm, brown); Place(nm.transform, new Vector2(0.04f, 0.385f), new Vector2(0.235f, 0.455f));
+            var lvPill = MakePanel(profilePanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.085f, 0.305f), new Vector2(0.19f, 0.365f));
+            var lvT = MakeText(lvPill.transform, "Lv 1", 15, TextAnchor.MiddleCenter); lvT.fontStyle = FontStyle.Bold; lvT.color = new Color(0.25f, 0.15f, 0f); Place(lvT.transform, Vector2.zero, Vector2.one); profileLevelText = lvT;
+            var chipSp = ArtSprite("chip");
+            if (chipSp != null) { var ch = MakePanel(profilePanel.transform, Color.white, chipSp); ch.preserveAspect = true; ch.raycastTarget = false; Place(ch.transform, new Vector2(0.055f, 0.205f), new Vector2(0.105f, 0.275f)); }
+            profileCoinText = MakeText(profilePanel.transform, "", 20, TextAnchor.MiddleLeft); profileCoinText.fontStyle = FontStyle.Bold; profileCoinText.color = brown; Place(profileCoinText.transform, new Vector2(0.115f, 0.205f), new Vector2(0.25f, 0.275f));
+            var winsL = MakeLabel(profilePanel.transform, "wins", "Wins:", 18, TextAnchor.MiddleLeft); SetLabelColor(winsL, brown); Place(winsL.transform, new Vector2(0.055f, 0.115f), new Vector2(0.155f, 0.185f));
+            profileWinsText = MakeText(profilePanel.transform, "0", 20, TextAnchor.MiddleLeft); profileWinsText.fontStyle = FontStyle.Bold; profileWinsText.color = brown; Place(profileWinsText.transform, new Vector2(0.16f, 0.115f), new Vector2(0.25f, 0.185f));
+            var vdiv = MakePanel(profilePanel.transform, new Color(0.75f, 0.67f, 0.55f), Rounded); Place(vdiv.transform, new Vector2(0.268f, 0.06f), new Vector2(0.272f, 0.82f));
+            // right: avatar picker grid (9 pictures)
+            var avTitle = MakeLabel(profilePanel.transform, "avatar", "Avatar", 24, TextAnchor.MiddleLeft); SetLabelColor(avTitle, brown); Place(avTitle.transform, new Vector2(0.295f, 0.85f), new Vector2(0.50f, 0.905f));
+            for (int i = 0; i < 9; i++)
+            {
+                int idx = i; int c = i % 5, r = i / 5;
+                float x0 = 0.295f + c * 0.122f, y1 = 0.845f - r * 0.195f, y0 = y1 - 0.168f;
+                var item = new GameObject("AvatarPick" + i); item.transform.SetParent(profilePanel.transform, false);
+                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
+                var ring = item.AddComponent<Image>(); ring.sprite = Circle; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
+                avatarSelRings[i] = ring;
+                var av = MakePanel(item.transform, Color.white, AvatarSprite(AvatarNames[i])); av.preserveAspect = true; Place(av.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
+                var btn = item.AddComponent<Button>(); btn.targetGraphic = av; avatarPickButtons[i] = btn;
+                btn.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SelectAvatar(idx); });
+                var chk = MakePanel(item.transform, new Color(0.08f, 0.7f, 0.5f), Circle); chk.raycastTarget = false; Place(chk.transform, new Vector2(0.68f, 0.02f), new Vector2(0.98f, 0.32f));
+                var chkT = MakeText(chk.transform, "\u2713", 14, TextAnchor.MiddleCenter); chkT.color = Color.white; Place(chkT.transform, Vector2.zero, Vector2.one);
+                avatarChecks[i] = chk.gameObject;
+            }
+            // right: frame picker grid (9 frames, shown on the current avatar)
+            var frTitle = MakeLabel(profilePanel.transform, "frame", "Frame", 24, TextAnchor.MiddleLeft); SetLabelColor(frTitle, brown); Place(frTitle.transform, new Vector2(0.295f, 0.40f), new Vector2(0.50f, 0.46f));
+            for (int i = 0; i < 9; i++)
+            {
+                int idx = i; int c = i % 5, r = i / 5;
+                float x0 = 0.295f + c * 0.122f, y1 = 0.385f - r * 0.185f, y0 = y1 - 0.168f;
+                var item = new GameObject("FramePick" + i); item.transform.SetParent(profilePanel.transform, false);
+                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
+                var ring = item.AddComponent<Image>(); ring.sprite = Rounded; ring.type = Image.Type.Sliced; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
+                frameSelRings[i] = ring;
+                var av = MakePanel(item.transform, Color.white, AvatarSprite("you")); av.preserveAspect = true; Place(av.transform, new Vector2(0.09f, 0.09f), new Vector2(0.91f, 0.91f)); framePickAvatars[i] = av;
+                var fr = MakePanel(item.transform, Color.white, FrameSprite("frame" + (i + 1))); fr.preserveAspect = true; fr.raycastTarget = false; Place(fr.transform, Vector2.zero, Vector2.one);
+                var btn = item.AddComponent<Button>(); btn.targetGraphic = av; framePickButtons[i] = btn;
+                btn.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SelectFrame(idx); });
+                var chk = MakePanel(item.transform, new Color(0.08f, 0.7f, 0.5f), Circle); chk.raycastTarget = false; Place(chk.transform, new Vector2(0.68f, 0.02f), new Vector2(0.98f, 0.32f));
+                var chkT = MakeText(chk.transform, "\u2713", 14, TextAnchor.MiddleCenter); chkT.color = Color.white; Place(chkT.transform, Vector2.zero, Vector2.one);
+                frameChecks[i] = chk.gameObject;
+            }
+            profilePanel.SetActive(false);
+        }
+
+        // ---------- DAILY CHECK-IN panel: 7-day streak rewards ----------
+        // Day 1..7 = 100/150/200/300/400/500/1000 coins. Claiming every day in
+        // a row advances the streak; missing a day restarts it at day 1, and
+        // after day 7 the next cycle starts again at day 1.
+        void CheckinState(out int pendingDay, out bool claimedToday)
         {
             string today = DateTime.Now.ToString("yyyy-MM-dd");
-            if (PlayerPrefs.GetString("tienlen_checkin", "") == today)
-            { if (menuMessageText != null) menuMessageText.text = Kh ? "ទទួលរួចហើយថ្ងៃនេះ — មកវិញថ្ងៃស្អែក" : "Already checked in today - come back tomorrow"; return; }
-            PlayerPrefs.SetString("tienlen_checkin", today); PlayerPrefs.Save();
-            CoinWallet.Add(200); RefreshAll();
-            if (menuMessageText != null) menuMessageText.text = Kh ? "ទទួលរង្វាន់៖ +200 កាក់!" : "Check-in: +200 coins. See you tomorrow!";
+            string last = PlayerPrefs.GetString("tienlen_checkin_last", "");
+            if (last == "" && PlayerPrefs.GetString("tienlen_checkin", "") == today)
+            { last = today; PlayerPrefs.SetString("tienlen_checkin_last", today); PlayerPrefs.SetInt("tienlen_checkin_streak", 1); PlayerPrefs.Save(); }
+            int streak = PlayerPrefs.GetInt("tienlen_checkin_streak", 0);
+            claimedToday = last == today;
+            if (claimedToday) { pendingDay = Mathf.Clamp(streak, 1, 7); return; }
+            string yesterday = DateTime.Now.AddDays(-1).ToString("yyyy-MM-dd");
+            pendingDay = (last == yesterday && streak >= 1 && streak < 7) ? streak + 1 : 1;
+        }
+        void RefreshCheckinPanel()
+        {
+            int pending; bool claimed; CheckinState(out pending, out claimed);
+            for (int i = 0; i < 7; i++)
+            {
+                int day = i + 1;
+                bool isClaimed = day < pending || (claimed && day == pending);
+                bool isToday = day == pending;
+                if (dayCardImgs[i] != null)
+                    dayCardImgs[i].color = isClaimed ? new Color(0.62f, 0.52f, 0.52f) : (isToday ? new Color(0.93f, 0.68f, 0.12f) : new Color(0.05f, 0.45f, 0.38f));
+                if (dayStamps[i] != null) dayStamps[i].SetActive(isClaimed);
+            }
+            if (todayTag != null)
+            {
+                float x0 = 0.051f + (pending - 1) * 0.1307f;
+                Place(todayTag.transform, new Vector2(x0 + 0.012f, 0.245f), new Vector2(x0 + 0.102f, 0.295f));
+            }
+            if (claimButton != null)
+            {
+                claimButton.interactable = !claimed;
+                var img = claimButton.GetComponent<Image>(); if (img != null) img.color = claimed ? new Color(0.55f, 0.55f, 0.55f) : new Color(0.04f, 0.65f, 0.55f);
+            }
+        }
+        void DoClaimCheckin()
+        {
+            int pending; bool claimed; CheckinState(out pending, out claimed);
+            if (claimed) return;
+            CoinWallet.Add(CheckinRewards[pending - 1]);
+            PlayerPrefs.SetString("tienlen_checkin_last", DateTime.Now.ToString("yyyy-MM-dd"));
+            PlayerPrefs.SetInt("tienlen_checkin_streak", pending);
+            PlayerPrefs.Save();
+            SoundManager.Click();
+            RefreshAll(); RefreshCheckinPanel();
+        }
+        void BuildCheckin(Transform parent)
+        {
+            checkinPanel = new GameObject("CheckinPanel"); checkinPanel.transform.SetParent(parent, false);
+            var bg = checkinPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
+            Place(checkinPanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f));
+            Color brown = new Color(0.30f, 0.13f, 0.08f);
+            var ribbon = MakePanel(checkinPanel.transform, new Color(0.04f, 0.42f, 0.36f), Rounded); Place(ribbon.transform, new Vector2(0.02f, 0.85f), new Vector2(0.98f, 0.96f));
+            var title = MakeLabel(checkinPanel.transform, "checkintitle", "DAILY CHECK-IN", 38, TextAnchor.MiddleCenter); SetLabelColor(title, Color.white); Place(title.transform, new Vector2(0.25f, 0.865f), new Vector2(0.75f, 0.945f));
+            var sub = MakeLabel(checkinPanel.transform, "checkinsub", "Come back every day - day 7 pays the most!", 20, TextAnchor.MiddleCenter); SetLabelColor(sub, brown); Place(sub.transform, new Vector2(0.10f, 0.775f), new Vector2(0.90f, 0.835f));
+            checkinCloseButton = MakeButton(checkinPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            Place(checkinCloseButton.transform, new Vector2(0.935f, 0.875f), new Vector2(0.982f, 0.945f));
+            checkinCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; checkinPanel.SetActive(false); });
+            var xT = checkinCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
+            var chipSp = ArtSprite("chip");
+            for (int i = 0; i < 7; i++)
+            {
+                float x0 = 0.051f + i * 0.1307f;
+                var cardImg = MakePanel(checkinPanel.transform, new Color(0.05f, 0.45f, 0.38f), Rounded);
+                Place(cardImg.transform, new Vector2(x0, 0.30f), new Vector2(x0 + 0.114f, 0.755f));
+                dayCardImgs[i] = cardImg;
+                var dayL = MakeLabel(cardImg.transform, "day", "Day", 20, TextAnchor.MiddleCenter); SetLabelColor(dayL, Color.white); Place(dayL.transform, new Vector2(0.06f, 0.865f), new Vector2(0.58f, 0.965f));
+                var dayN = MakeText(cardImg.transform, (i + 1).ToString(), 22, TextAnchor.MiddleLeft); dayN.fontStyle = FontStyle.Bold; dayN.color = Color.white; Place(dayN.transform, new Vector2(0.58f, 0.865f), new Vector2(0.94f, 0.965f));
+                var glow = MakePanel(cardImg.transform, new Color(1f, 1f, 1f, 0.16f), Circle); glow.raycastTarget = false; Place(glow.transform, new Vector2(0.13f, 0.50f), new Vector2(0.87f, 0.845f));
+                if (chipSp != null) { var ch = MakePanel(cardImg.transform, Color.white, chipSp); ch.preserveAspect = true; ch.raycastTarget = false; Place(ch.transform, new Vector2(0.24f, 0.545f), new Vector2(0.76f, 0.815f)); }
+                var pill = MakePanel(cardImg.transform, new Color(1f, 0.8f, 0.24f), Rounded); Place(pill.transform, new Vector2(0.09f, 0.345f), new Vector2(0.91f, 0.475f));
+                var amt = MakeText(pill.transform, FmtCoins(CheckinRewards[i]), 21, TextAnchor.MiddleCenter); amt.fontStyle = FontStyle.Bold; amt.color = new Color(0.35f, 0.2f, 0.05f); Place(amt.transform, Vector2.zero, Vector2.one);
+                var coinsL = MakeLabel(cardImg.transform, "coins", "coins", 17, TextAnchor.MiddleCenter); SetLabelColor(coinsL, Color.white); Place(coinsL.transform, new Vector2(0.15f, 0.235f), new Vector2(0.85f, 0.325f));
+                if (i == 6)
+                {
+                    var sp = MakePanel(cardImg.transform, new Color(0.85f, 0.25f, 0.2f), Rounded); Place(sp.transform, new Vector2(0.13f, 0.055f), new Vector2(0.87f, 0.175f));
+                    var spL = MakeLabel(sp.transform, "special", "SPECIAL!", 16, TextAnchor.MiddleCenter); SetLabelColor(spL, Color.white); Place(spL.transform, new Vector2(0.02f, 0.05f), new Vector2(0.98f, 0.95f));
+                }
+                var stampHolder = new GameObject("Stamp" + i); stampHolder.transform.SetParent(cardImg.transform, false);
+                var srt = stampHolder.AddComponent<RectTransform>(); Place(stampHolder.transform, new Vector2(0.0f, 0.55f), new Vector2(1.0f, 0.75f)); srt.localRotation = Quaternion.Euler(0, 0, -14);
+                var stampL = MakeLabel(stampHolder.transform, "received", "RECEIVED", 17, TextAnchor.MiddleCenter); SetLabelColor(stampL, new Color(0.85f, 0.2f, 0.15f)); Place(stampL.transform, new Vector2(0.02f, 0.1f), new Vector2(0.98f, 0.9f));
+                dayStamps[i] = stampHolder;
+            }
+            var tag = MakePanel(checkinPanel.transform, new Color(0.1f, 0.5f, 0.85f), Rounded); Place(tag.transform, new Vector2(0.063f, 0.245f), new Vector2(0.153f, 0.295f)); todayTag = tag.gameObject;
+            var tagL = MakeLabel(tag.transform, "today", "Today", 16, TextAnchor.MiddleCenter); SetLabelColor(tagL, Color.white); Place(tagL.transform, new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.92f));
+            claimButton = MakeButton(checkinPanel.transform, "claimcoins", "Claim", 300, 64, 22, new Color(0.04f, 0.65f, 0.55f));
+            Place(claimButton.transform, new Vector2(0.235f, 0.065f), new Vector2(0.435f, 0.16f));
+            claimButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoClaimCheckin(); });
+            checkinAdButton = MakeButton(checkinPanel.transform, "watchad", "Watch Ad", 340, 64, 22, new Color(0.08f, 0.39f, 0.75f));
+            Place(checkinAdButton.transform, new Vector2(0.455f, 0.065f), new Vector2(0.72f, 0.16f));
+            checkinAdButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; AdManager.Instance.ShowRewarded(ok => { if (ok) { CoinWallet.Add(200); RefreshAll(); RefreshCheckinPanel(); } }); });
+            var plus = MakeText(checkinAdButton.transform, "+200", 19, TextAnchor.MiddleCenter); plus.fontStyle = FontStyle.Bold; plus.color = Color.white; plus.raycastTarget = false; Place(plus.transform, new Vector2(0.76f, 0f), new Vector2(0.98f, 1f));
+            checkinPanel.SetActive(false);
         }
 
         // ---------- JOIN TABLE panel (the design's second screen) ----------
@@ -691,6 +912,32 @@ namespace TienLen.UI
                 return;
             }
 
+            if (profilePanel != null && profilePanel.activeSelf)
+            {
+                if (profileCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(profileCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; profilePanel.SetActive(false); }
+                else
+                {
+                    for (int i = 0; i < 9; i++)
+                    {
+                        if (avatarPickButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(avatarPickButtons[i].GetComponent<RectTransform>(), pos, null)) { lastManualTap = Time.time; SelectAvatar(i); break; }
+                        if (framePickButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(framePickButtons[i].GetComponent<RectTransform>(), pos, null)) { lastManualTap = Time.time; SelectFrame(i); break; }
+                    }
+                }
+                return;
+            }
+
+            if (checkinPanel != null && checkinPanel.activeSelf)
+            {
+                if (checkinCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(checkinCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; checkinPanel.SetActive(false); }
+                else if (claimButton != null && claimButton.interactable && RectTransformUtility.RectangleContainsScreenPoint(claimButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; DoClaimCheckin(); }
+                else if (checkinAdButton != null && RectTransformUtility.RectangleContainsScreenPoint(checkinAdButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; AdManager.Instance.ShowRewarded(ok => { if (ok) { CoinWallet.Add(200); RefreshAll(); RefreshCheckinPanel(); } }); }
+                return;
+            }
+
             if (joinPanel != null && joinPanel.activeSelf)
             {
                 if (joinQuickButton != null && RectTransformUtility.RectangleContainsScreenPoint(joinQuickButton.GetComponent<RectTransform>(), pos, null))
@@ -714,6 +961,8 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; OpenJoinTable(); }
                 else if (menuSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(menuSettingsButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); }
+                else if (profileButton != null && RectTransformUtility.RectangleContainsScreenPoint(profileButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; OpenProfile(); }
                 else if (storeButton != null && RectTransformUtility.RectangleContainsScreenPoint(storeButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; DoStore(); }
                 else if (checkinButton != null && RectTransformUtility.RectangleContainsScreenPoint(checkinButton.GetComponent<RectTransform>(), pos, null))
