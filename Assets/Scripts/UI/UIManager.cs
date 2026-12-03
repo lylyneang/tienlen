@@ -555,8 +555,8 @@ namespace TienLen.UI
                 int idx = i; int c = i % 5, r = i / 5;
                 float x0 = 0.295f + c * 0.122f, y1 = 0.845f - r * 0.195f, y0 = y1 - 0.168f;
                 var item = new GameObject("AvatarPick" + i); item.transform.SetParent(profilePanel.transform, false);
-                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
                 var ring = item.AddComponent<Image>(); ring.sprite = Circle; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
+                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
                 avatarSelRings[i] = ring;
                 var av = MakePanel(item.transform, Color.white, AvatarSprite(AvatarNames[i])); av.preserveAspect = true; Place(av.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
                 var btn = item.AddComponent<Button>(); btn.targetGraphic = av; avatarPickButtons[i] = btn;
@@ -572,8 +572,8 @@ namespace TienLen.UI
                 int idx = i; int c = i % 5, r = i / 5;
                 float x0 = 0.295f + c * 0.122f, y1 = 0.385f - r * 0.185f, y0 = y1 - 0.168f;
                 var item = new GameObject("FramePick" + i); item.transform.SetParent(profilePanel.transform, false);
-                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
                 var ring = item.AddComponent<Image>(); ring.sprite = Rounded; ring.type = Image.Type.Sliced; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
+                Place(item.transform, new Vector2(x0, y0), new Vector2(x0 + 0.092f, y1));
                 frameSelRings[i] = ring;
                 var av = MakePanel(item.transform, Color.white, AvatarSprite("you")); av.preserveAspect = true; Place(av.transform, new Vector2(0.09f, 0.09f), new Vector2(0.91f, 0.91f)); framePickAvatars[i] = av;
                 var fr = MakePanel(item.transform, Color.white, FrameSprite("frame" + (i + 1))); fr.preserveAspect = true; fr.raycastTarget = false; Place(fr.transform, Vector2.zero, Vector2.one);
