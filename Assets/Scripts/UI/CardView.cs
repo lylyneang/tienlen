@@ -4,6 +4,11 @@ namespace TienLen.UI
     // One card drawn with uGUI (built in code, no prefab/art needed).
     // V2 look: white card with rounded corners, red for hearts/diamonds,
     // black for spades/clubs, big centre suit, selected card tints gold and lifts up.
+    // V14: the suit symbols are drawn as generated Sprites, NOT font glyphs -
+    // on Android the built-in font has no ♠♣♦♥ characters, so the V13 cards
+    // showed the rank but a blank suit on the phone (the Editor's desktop
+    // fonts hid the bug). Shapes are rasterised once, in code, and tinted
+    // red/black through Image.color.
     public class CardView : MonoBehaviour
     {
         public Card Card; public bool Selected; public float lastManualTapTime = -10f;
@@ -34,6 +39,76 @@ namespace TienLen.UI
             }
         }
 
+        // ---- V14: procedural suit sprites (white shape, tinted by Image.color) ----
+        private static readonly Sprite[] suitSprites = new Sprite[4];
+
+        public static Sprite SuitSprite(Suit suit)
+        {
+            int idx = (int)suit;
+            if (suitSprites[idx] != null) return suitSprites[idx];
+            const int S = 144, SS = 3; // texture size, supersample factor
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+            {
+                int hits = 0;
+                for (int sy = 0; sy < SS; sy++) for (int sx = 0; sx < SS; sx++)
+                {
+                    float u = (x + (sx + 0.5f) / SS) / S;          // 0..1 left to right
+                    float v = (y + (sy + 0.5f) / SS) / S;          // 0..1 bottom to top
+                    if (InsideSuit(suit, u, v)) hits++;
+                }
+                byte a = (byte)(255 * hits / (SS * SS));
+                px[y * S + x] = new Color32(255, 255, 255, a);
+            }
+            tex.SetPixels32(px); tex.Apply();
+            suitSprites[idx] = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100f);
+            suitSprites[idx].name = "Suit_" + suit;
+            return suitSprites[idx];
+        }
+
+        private static bool InCircle(float u, float v, float cu, float cv, float r)
+        {
+            float du = u - cu, dv = v - cv;
+            return du * du + dv * dv <= r * r;
+        }
+
+        private static bool InTri(float u, float v, float ax, float ay, float bx, float by, float cx, float cy)
+        {
+            float d1 = (u - bx) * (ay - by) - (ax - bx) * (v - by);
+            float d2 = (u - cx) * (by - cy) - (bx - cx) * (v - cy);
+            float d3 = (u - ax) * (cy - ay) - (cx - ax) * (v - ay);
+            bool neg = d1 < 0 || d2 < 0 || d3 < 0;
+            bool pos = d1 > 0 || d2 > 0 || d3 > 0;
+            return !(neg && pos);
+        }
+
+        private static bool InsideHeart(float u, float v)
+        {
+            return InCircle(u, v, 0.35f, 0.64f, 0.185f)
+                || InCircle(u, v, 0.65f, 0.64f, 0.185f)
+                || InTri(u, v, 0.185f, 0.58f, 0.815f, 0.58f, 0.5f, 0.10f);
+        }
+
+        private static bool InsideSuit(Suit suit, float u, float v)
+        {
+            switch (suit)
+            {
+                case Suit.Hearts:
+                    return InsideHeart(u, v);
+                case Suit.Spades: // heart flipped vertically + stem
+                    return InsideHeart(u, 1f - v)
+                        || InTri(u, v, 0.40f, 0.05f, 0.60f, 0.05f, 0.5f, 0.30f);
+                case Suit.Clubs:
+                    return InCircle(u, v, 0.5f, 0.72f, 0.19f)
+                        || InCircle(u, v, 0.31f, 0.46f, 0.19f)
+                        || InCircle(u, v, 0.69f, 0.46f, 0.19f)
+                        || InTri(u, v, 0.41f, 0.05f, 0.59f, 0.05f, 0.5f, 0.33f);
+                default: // Diamonds
+                    return Mathf.Abs(u - 0.5f) / 0.30f + Mathf.Abs(v - 0.5f) / 0.44f <= 1f;
+            }
+        }
+
         public static CardView Create(Transform parent, Card card, bool clickable)
         {
             var go = new GameObject("Card_" + card.ToString());
@@ -43,23 +118,28 @@ namespace TienLen.UI
             var layout = go.AddComponent<LayoutElement>(); layout.preferredWidth = 56; layout.preferredHeight = 78;
             Color ink = card.IsRed ? new Color(0.82f, 0.08f, 0.12f) : new Color(0.08f, 0.08f, 0.1f);
 
-            // Corner: rank over suit, top-left
+            // Corner rank (letters/digits render fine in the built-in font)
             var txtGo = new GameObject("Text"); txtGo.transform.SetParent(go.transform, false);
             view.label = txtGo.AddComponent<Text>();
             view.label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             view.label.alignment = TextAnchor.UpperCenter; view.label.fontSize = 20; view.label.fontStyle = FontStyle.Bold;
             view.label.raycastTarget = false;
-            view.label.text = card.RankText + "\n" + card.SuitText;
+            view.label.text = card.RankText;
             view.label.color = ink;
-            var rt = txtGo.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var rt = txtGo.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0, 0.70f); rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
 
-            // Big centre suit
+            // Corner suit (V14: sprite image, not a font glyph)
+            var csGo = new GameObject("CornerSuit"); csGo.transform.SetParent(go.transform, false);
+            var cs = csGo.AddComponent<Image>();
+            cs.sprite = SuitSprite(card.Suit); cs.color = ink; cs.raycastTarget = false; cs.preserveAspect = true;
+            var csrt = csGo.GetComponent<RectTransform>(); csrt.anchorMin = new Vector2(0.5f, 0.665f); csrt.anchorMax = new Vector2(0.5f, 0.665f);
+            csrt.pivot = new Vector2(0.5f, 0.5f); csrt.sizeDelta = new Vector2(15, 15); csrt.anchoredPosition = Vector2.zero;
+
+            // Big centre suit (V14: sprite image, not a font glyph)
             var cenGo = new GameObject("CentreSuit"); cenGo.transform.SetParent(go.transform, false);
-            var cen = cenGo.AddComponent<Text>();
-            cen.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            cen.alignment = TextAnchor.MiddleCenter; cen.fontSize = 30;
-            cen.raycastTarget = false; cen.text = card.SuitText; cen.color = ink;
-            var crt = cenGo.GetComponent<RectTransform>(); crt.anchorMin = new Vector2(0, 0.05f); crt.anchorMax = new Vector2(1, 0.55f); crt.offsetMin = Vector2.zero; crt.offsetMax = Vector2.zero;
+            var cen = cenGo.AddComponent<Image>();
+            cen.sprite = SuitSprite(card.Suit); cen.color = ink; cen.raycastTarget = false; cen.preserveAspect = true;
+            var crt = cenGo.GetComponent<RectTransform>(); crt.anchorMin = new Vector2(0.22f, 0.08f); crt.anchorMax = new Vector2(0.78f, 0.52f); crt.offsetMin = Vector2.zero; crt.offsetMax = Vector2.zero;
 
             if (clickable)
             {
