@@ -178,5 +178,58 @@ namespace TienLen.EditorTools
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 EditorApplication.Exit(1);
         }
+
+        // CI build for WebGL (GitHub Actions ubuntu runner / GameCI):
+        // produces the browser version under <project>/build/WebGL, which
+        // is then deployed to GitHub Pages. This is the no-Mac, no-Apple-
+        // account way to play on iPhone: open the link in Safari. Unity
+        // Ads does not serve ads in WebGL builds, so this version is for
+        // playing/sharing; the Android APK stays the monetised version.
+        // Gzip compression: GitHub Pages sends no Content-Encoding for
+        // Unity files, and Unity's loader decompresses gzip in JS.
+        public static void BuildWebGLCI()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var go = new GameObject("Bootstrap");
+            go.AddComponent<TienLen.Bootstrap>();
+            EditorSceneManager.SaveScene(scene, "Assets/Scenes/Main.unity");
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene("Assets/Scenes/Main.unity", true) };
+
+            PlayerSettings.productName = "Tien Len";
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.dataCaching = false;
+            PlayerSettings.WebGL.memorySize = 256;
+            EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.WebGL;
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.WebGL, BuildTarget.WebGL);
+
+            // Same V13 fix as Android/iOS: force the legacy input manager.
+            try
+            {
+                var psAsset = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0];
+                var so = new SerializedObject(psAsset);
+                var prop = so.FindProperty("activeInputHandler");
+                if (prop != null) { prop.intValue = 0; so.ApplyModifiedProperties(); }
+            }
+            catch (System.Exception ex) { Debug.LogWarning("activeInputHandler: " + ex.Message); }
+
+            var outDir = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..", "build", "WebGL"));
+            System.IO.Directory.CreateDirectory(outDir);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { "Assets/Scenes/Main.unity" },
+                locationPathName = outDir,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log("BATCHBUILD_RESULT: " + report.summary.result + " errors=" + report.summary.totalErrors + " size=" + report.summary.totalSize);
+            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                EditorApplication.Exit(1);
+        }
     }
 }
