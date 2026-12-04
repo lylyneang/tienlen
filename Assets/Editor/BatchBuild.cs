@@ -201,7 +201,7 @@ namespace TienLen.EditorTools
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
             PlayerSettings.WebGL.dataCaching = false;
             PlayerSettings.WebGL.memorySize = 256;
             EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.WebGL;
