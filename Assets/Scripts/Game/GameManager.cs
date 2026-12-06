@@ -30,7 +30,8 @@ namespace TienLen.Game
         public void StartNewGame()
         {
             Players.Clear();
-            Players.Add(new HumanPlayer("You"));
+            string savedName = PlayerPrefs.GetString("tienlen_name", "").Trim();
+            Players.Add(new HumanPlayer(savedName == "" ? "You" : savedName));
             Players.Add(new AIPlayer("Bot 1")); Players.Add(new AIPlayer("Bot 2")); Players.Add(new AIPlayer("Bot 3"));
             var hands = Deck.Deal(rng);
             for (int i = 0; i < 4; i++) Players[i].Hand = hands[i];

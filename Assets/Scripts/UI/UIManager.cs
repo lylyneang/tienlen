@@ -20,6 +20,11 @@ namespace TienLen.UI
         public GameManager Game;
         private Text messageText, coinText, menuCoinText, opponentsText, turnText, levelText;
         private Transform tableArea, handArea;
+        private Vector2 tableHomePos; private bool tableHomeSet;
+        private Coroutine tableSlideCo;
+        private GameObject bombBanner; private Coroutine bombCo;
+        private GameObject winnerBanner; private Image winBannerImg; private Text winBannerText; private Coroutine winCo;
+        private Text lobbyNameText, seatNameText, profileNameText; private InputField profileNameInput;
         private Button playButton, passButton;
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
@@ -236,7 +241,7 @@ namespace TienLen.UI
             humanAvatarImg = avatar.GetComponent<Image>();
             var hFrame = MakePanel(panel.transform, Color.white, FrameSprite("frame1")); hFrame.preserveAspect = true; hFrame.raycastTarget = false;
             Place(hFrame.transform, new Vector2(0.17f, 0.48f), new Vector2(0.83f, 0.99f)); humanFrameImg = hFrame;
-            var nm = MakeLabel(panel.transform, "you", "You", 16, TextAnchor.MiddleCenter); Place(nm.transform, new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.50f));
+            seatNameText = MakeText(panel.transform, DisplayName(), 16, TextAnchor.MiddleCenter); seatNameText.fontStyle = FontStyle.Bold; seatNameText.color = Color.white; seatNameText.raycastTarget = false; Place(seatNameText.transform, new Vector2(0.04f, 0.31f), new Vector2(0.96f, 0.50f));
             coinText = MakeText(panel.transform, "", 15, TextAnchor.MiddleCenter); coinText.color = new Color(1f, 0.85f, 0.4f); Place(coinText.transform, new Vector2(0, 0.02f), new Vector2(1, 0.30f));
         }
 
@@ -302,6 +307,25 @@ namespace TienLen.UI
             var tl = tableGo.AddComponent<HorizontalLayoutGroup>(); tl.spacing = 4; tl.childAlignment = TextAnchor.MiddleCenter;
             tl.childForceExpandWidth = false; tl.childForceExpandHeight = false; // played cards keep their own size (a single card must not stretch across the table)
             Place(tableGo.transform, new Vector2(0.32f, 0.32f), new Vector2(0.68f, 0.70f)); tableArea = tableGo.transform;
+            tableHomePos = tableGo.GetComponent<RectTransform>().anchoredPosition; tableHomeSet = true;
+
+            // Bomb banner: pops up big in the middle of the table (with the
+            // coin chip) when a bomb is played - four of a kind or a run of
+            // pairs (3/4 consecutive pairs). Hidden until ShowPlayed fires it.
+            var bb = MakePanel(canvasGo.transform, new Color(0.98f, 0.75f, 0.10f), Rounded); bb.raycastTarget = false;
+            Place(bb.transform, new Vector2(0.375f, 0.615f), new Vector2(0.625f, 0.715f));
+            var bbChip = ArtSprite("chip");
+            if (bbChip != null) { var ci = MakePanel(bb.transform, Color.white, bbChip); ci.preserveAspect = true; ci.raycastTarget = false; Place(ci.transform, new Vector2(0.04f, 0.15f), new Vector2(0.24f, 0.85f)); }
+            var bbL = MakeLabel(bb.transform, "bomb", "BOMB!", 34, TextAnchor.MiddleCenter); SetLabelColor(bbL, new Color(0.55f, 0.08f, 0.02f)); Place(bbL.transform, new Vector2(0.26f, 0.10f), new Vector2(0.97f, 0.90f));
+            bombBanner = bb.gameObject; bombBanner.SetActive(false);
+
+            // Winner banner: when a player goes out, the winner is announced
+            // big on the table itself for 2 seconds before the results panel.
+            var wb = MakePanel(canvasGo.transform, new Color(0.10f, 0.55f, 0.38f), Rounded); wb.raycastTarget = false;
+            Place(wb.transform, new Vector2(0.335f, 0.425f), new Vector2(0.665f, 0.575f));
+            winBannerImg = MakePanel(wb.transform, Color.white, null); winBannerImg.preserveAspect = true; winBannerImg.raycastTarget = false; Place(winBannerImg.transform, new Vector2(0.06f, 0.12f), new Vector2(0.94f, 0.88f));
+            winBannerText = MakeText(wb.transform, "", 40, TextAnchor.MiddleCenter); winBannerText.fontStyle = FontStyle.Bold; winBannerText.color = Color.white; winBannerText.raycastTarget = false; Place(winBannerText.transform, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f));
+            winnerBanner = wb.gameObject; winnerBanner.SetActive(false);
 
             var handGo = new GameObject("Hand"); handGo.transform.SetParent(canvasGo.transform, false);
             var hl = handGo.AddComponent<HorizontalLayoutGroup>(); hl.spacing = 4; hl.childAlignment = TextAnchor.MiddleCenter;
@@ -316,7 +340,7 @@ namespace TienLen.UI
             playButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPlay(SelectedCards()); });
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
-            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); ApplyProfileVisuals();
+            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
 
@@ -347,7 +371,7 @@ namespace TienLen.UI
             profileButton = profGo.AddComponent<Button>(); profileButton.targetGraphic = profImg;
             Place(profGo.transform, new Vector2(0.002f, 0.79f), new Vector2(0.115f, 1.0f));
             profileButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenProfile(); });
-            var youName = MakeLabel(menuPanel.transform, "you", "You", 17, TextAnchor.MiddleCenter); Place(youName.transform, new Vector2(0.005f, 0.795f), new Vector2(0.10f, 0.86f));
+            lobbyNameText = MakeText(menuPanel.transform, DisplayName(), 17, TextAnchor.MiddleCenter); lobbyNameText.fontStyle = FontStyle.Bold; lobbyNameText.color = Color.white; lobbyNameText.raycastTarget = false; Place(lobbyNameText.transform, new Vector2(0.005f, 0.795f), new Vector2(0.10f, 0.86f));
             var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.058f, 0.845f), new Vector2(0.112f, 0.895f));
             levelText = MakeText(lvPill.transform, "Lv 1", 14, TextAnchor.MiddleCenter); levelText.fontStyle = FontStyle.Bold; levelText.color = new Color(0.25f, 0.15f, 0f); Place(levelText.transform, Vector2.zero, Vector2.one);
 
@@ -485,7 +509,27 @@ namespace TienLen.UI
         void DoCheckin() { RefreshCheckinPanel(); checkinPanel.SetActive(true); }
 
         // ---------- PROFILE panel: pick an avatar picture + a frame ----------
-        void OpenProfile() { RefreshProfilePanel(); profilePanel.SetActive(true); }
+        // ---------- PLAYER NAME (editable in the Profile panel) ----------
+        string PlayerNamePref() { return PlayerPrefs.GetString("tienlen_name", ""); }
+        string DisplayName() { string n = PlayerNamePref().Trim(); return n == "" ? (Kh ? "អ្នក" : "You") : n; }
+        void RefreshPlayerName()
+        {
+            string d = DisplayName();
+            if (lobbyNameText != null) lobbyNameText.text = d;
+            if (seatNameText != null) seatNameText.text = d;
+            if (profileNameText != null) profileNameText.text = d;
+            if (Game != null && Game.Human != null) { string n = PlayerNamePref().Trim(); Game.Human.Name = n == "" ? "You" : n; }
+        }
+        void SavePlayerName(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length > 14) s = s.Substring(0, 14);
+            if (s == "") PlayerPrefs.DeleteKey("tienlen_name"); else PlayerPrefs.SetString("tienlen_name", s);
+            PlayerPrefs.Save();
+            if (profileNameInput != null && profileNameInput.text != s) profileNameInput.text = s;
+            RefreshPlayerName();
+        }
+        void OpenProfile() { RefreshPlayerName(); RefreshProfilePanel(); profilePanel.SetActive(true); }
         void RefreshProfilePanel()
         {
             ApplyProfileVisuals();
@@ -539,7 +583,7 @@ namespace TienLen.UI
             Place(bigAv.transform, new Vector2(0.05f, 0.47f), new Vector2(0.225f, 0.815f)); profileAvatarImg = bigAv;
             var bigFr = MakePanel(profilePanel.transform, Color.white, FrameSprite("frame1")); bigFr.preserveAspect = true; bigFr.raycastTarget = false;
             Place(bigFr.transform, new Vector2(0.043f, 0.455f), new Vector2(0.232f, 0.83f)); profileFrameImg = bigFr;
-            var nm = MakeLabel(profilePanel.transform, "you", "You", 20, TextAnchor.MiddleCenter); SetLabelColor(nm, brown); Place(nm.transform, new Vector2(0.04f, 0.385f), new Vector2(0.235f, 0.455f));
+            profileNameText = MakeText(profilePanel.transform, DisplayName(), 20, TextAnchor.MiddleCenter); profileNameText.fontStyle = FontStyle.Bold; profileNameText.color = brown; profileNameText.raycastTarget = false; Place(profileNameText.transform, new Vector2(0.04f, 0.385f), new Vector2(0.235f, 0.455f));
             var lvPill = MakePanel(profilePanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.085f, 0.305f), new Vector2(0.19f, 0.365f));
             var lvT = MakeText(lvPill.transform, "Lv 1", 15, TextAnchor.MiddleCenter); lvT.fontStyle = FontStyle.Bold; lvT.color = new Color(0.25f, 0.15f, 0f); Place(lvT.transform, Vector2.zero, Vector2.one); profileLevelText = lvT;
             var chipSp = ArtSprite("chip");
@@ -547,6 +591,17 @@ namespace TienLen.UI
             profileCoinText = MakeText(profilePanel.transform, "", 20, TextAnchor.MiddleLeft); profileCoinText.fontStyle = FontStyle.Bold; profileCoinText.color = brown; Place(profileCoinText.transform, new Vector2(0.115f, 0.205f), new Vector2(0.25f, 0.275f));
             var winsL = MakeLabel(profilePanel.transform, "wins", "Wins:", 18, TextAnchor.MiddleLeft); SetLabelColor(winsL, brown); Place(winsL.transform, new Vector2(0.055f, 0.115f), new Vector2(0.155f, 0.185f));
             profileWinsText = MakeText(profilePanel.transform, "0", 20, TextAnchor.MiddleLeft); profileWinsText.fontStyle = FontStyle.Bold; profileWinsText.color = brown; Place(profileWinsText.transform, new Vector2(0.16f, 0.115f), new Vector2(0.25f, 0.185f));
+            // Editable player name (Neang's request): type your own name and
+            // it is saved, then shown in the lobby, at the table and here.
+            var nameGo = new GameObject("NameInput"); nameGo.transform.SetParent(profilePanel.transform, false);
+            var nameImg = nameGo.AddComponent<Image>(); nameImg.sprite = Rounded; nameImg.type = Image.Type.Sliced; nameImg.color = Color.white;
+            Place(nameGo.transform, new Vector2(0.04f, 0.025f), new Vector2(0.25f, 0.095f));
+            var nameText = MakeText(nameGo.transform, "", 17, TextAnchor.MiddleCenter); nameText.color = brown; nameText.raycastTarget = false; Place(nameText.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            var namePh = MakeText(nameGo.transform, Kh ? "ដាក់ឈ្មោះ..." : "Your name...", 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            profileNameInput = nameGo.AddComponent<InputField>();
+            profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
+            profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
+            profileNameInput.onEndEdit.AddListener(SavePlayerName);
             var vdiv = MakePanel(profilePanel.transform, new Color(0.75f, 0.67f, 0.55f), Rounded); Place(vdiv.transform, new Vector2(0.268f, 0.06f), new Vector2(0.272f, 0.82f));
             // right: avatar picker grid (9 pictures)
             var avTitle = MakeLabel(profilePanel.transform, "avatar", "Avatar", 24, TextAnchor.MiddleLeft); SetLabelColor(avTitle, brown); Place(avTitle.transform, new Vector2(0.295f, 0.85f), new Vector2(0.50f, 0.905f));
@@ -605,18 +660,23 @@ namespace TienLen.UI
         void RefreshCheckinPanel()
         {
             int pending; bool claimed; CheckinState(out pending, out claimed);
+            // After today's reward is claimed, move the highlight/tag to the
+            // NEXT day so the player can see the streak advance (the claim
+            // itself still unlocks tomorrow). Before claiming, the focus is
+            // the pending day itself.
+            int focusDay = (claimed && pending < 7) ? pending + 1 : pending;
             for (int i = 0; i < 7; i++)
             {
                 int day = i + 1;
                 bool isClaimed = day < pending || (claimed && day == pending);
-                bool isToday = day == pending;
+                bool isFocus = day == focusDay;
                 if (dayCardImgs[i] != null)
-                    dayCardImgs[i].color = isClaimed ? new Color(0.62f, 0.52f, 0.52f) : (isToday ? new Color(0.93f, 0.68f, 0.12f) : new Color(0.05f, 0.45f, 0.38f));
+                    dayCardImgs[i].color = isClaimed ? new Color(0.62f, 0.52f, 0.52f) : (isFocus ? new Color(0.93f, 0.68f, 0.12f) : new Color(0.05f, 0.45f, 0.38f));
                 if (dayStamps[i] != null) dayStamps[i].SetActive(isClaimed);
             }
             if (todayTag != null)
             {
-                float x0 = 0.051f + (pending - 1) * 0.1307f;
+                float x0 = 0.051f + (focusDay - 1) * 0.1307f;
                 Place(todayTag.transform, new Vector2(x0 + 0.012f, 0.245f), new Vector2(x0 + 0.102f, 0.295f));
             }
             if (claimButton != null)
@@ -812,7 +872,7 @@ namespace TienLen.UI
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.29f, 0f), Vector2.one);
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.36f, 0.07f), new Vector2(0.985f, 0.93f));
             var title = MakeLabel(settingsPanel.transform, "settings", "SETTING", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.86f), new Vector2(0.90f, 0.96f));
             var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.845f), new Vector2(0.90f, 0.858f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
@@ -1095,9 +1155,71 @@ namespace TienLen.UI
                 var le = v.GetComponent<LayoutElement>();
                 if (le != null) { le.preferredWidth = w; le.preferredHeight = w / 0.72f; }
             }
+            // Slide the played cards in from the player's seat (Neang asked
+            // for a slide when cards come down on the table): the whole
+            // combo glides from that player's side to the centre.
+            if (tableArea != null && tableHomeSet)
+            {
+                Vector2 off = new Vector2(0f, -340f); // human: from below
+                if (!player.IsHuman)
+                {
+                    if (player.Name.Contains("1")) off = new Vector2(-480f, 0f);      // Bot 1: left seat
+                    else if (player.Name.Contains("2")) off = new Vector2(0f, 300f); // Bot 2: top seat
+                    else if (player.Name.Contains("3")) off = new Vector2(480f, 0f); // Bot 3: right seat
+                }
+                if (tableSlideCo != null) StopCoroutine(tableSlideCo);
+                tableSlideCo = StartCoroutine(SlideTable(tableHomePos + off));
+            }
+            if (bombBanner != null && HandEvaluator.Evaluate(cards).IsBomb)
+            {
+                if (bombCo != null) StopCoroutine(bombCo);
+                bombCo = StartCoroutine(BombBannerCo());
+            }
             RefreshAll();
         }
-        public void ClearTable() { if (tableArea) foreach (Transform child in tableArea) Destroy(child.gameObject); }
+        System.Collections.IEnumerator BombBannerCo()
+        {
+            bombBanner.SetActive(true);
+            var rt = bombBanner.GetComponent<RectTransform>();
+            float t = 0f;
+            while (t < 1f)
+            {
+                t += Time.deltaTime / 0.18f;
+                float c = Mathf.Clamp01(t);
+                float s = 0.6f + 0.4f * (1f - (1f - c) * (1f - c)); // pop-in ease-out
+                rt.localScale = new Vector3(s, s, 1f);
+                yield return null;
+            }
+            rt.localScale = Vector3.one;
+            yield return new WaitForSeconds(1.4f);
+            bombBanner.SetActive(false);
+            bombCo = null;
+        }
+        System.Collections.IEnumerator SlideTable(Vector2 from)
+        {
+            var rt = tableArea.GetComponent<RectTransform>();
+            float t = 0f;
+            rt.anchoredPosition = from;
+            while (t < 1f)
+            {
+                t += Time.deltaTime / 0.28f;
+                float c = Mathf.Clamp01(t);
+                float e = 1f - (1f - c) * (1f - c) * (1f - c); // ease-out cubic
+                rt.anchoredPosition = Vector2.Lerp(from, tableHomePos, e);
+                yield return null;
+            }
+            rt.anchoredPosition = tableHomePos;
+            tableSlideCo = null;
+        }
+        public void ClearTable()
+        {
+            if (tableSlideCo != null) { StopCoroutine(tableSlideCo); tableSlideCo = null; }
+            if (tableArea)
+            {
+                if (tableHomeSet) tableArea.GetComponent<RectTransform>().anchoredPosition = tableHomePos;
+                foreach (Transform child in tableArea) Destroy(child.gameObject);
+            }
+        }
         public void ShowGameOver(int winnerIndex, string winnerName, bool humanWon, bool instant)
         {
             // Flavour: bot display balances follow the result, and the
@@ -1122,7 +1244,38 @@ namespace TienLen.UI
             {
                 gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins' in the menu." : "");
             }
-            gameOverPanel.SetActive(true); RefreshAll();
+            // Announce the winner on the table itself for 2 seconds first
+            // (Neang's request), then show the results panel.
+            if (winCo != null) StopCoroutine(winCo);
+            winCo = StartCoroutine(WinnerThenPanel(winnerIndex, winnerName, humanWon));
+            RefreshAll();
+        }
+        System.Collections.IEnumerator WinnerThenPanel(int winnerIndex, string winnerName, bool humanWon)
+        {
+            if (winnerBanner != null)
+            {
+                string key = humanWon ? "winyou" : "winbot" + winnerIndex;
+                string fb = humanWon ? "YOU WIN!" : winnerName + " wins!";
+                var sp = Kh ? LabelSprite(key) : null;
+                if (winBannerImg != null) { winBannerImg.sprite = sp; winBannerImg.gameObject.SetActive(sp != null); }
+                if (winBannerText != null) { winBannerText.gameObject.SetActive(sp == null); if (sp == null) winBannerText.text = fb; }
+                winnerBanner.SetActive(true);
+                var rt = winnerBanner.GetComponent<RectTransform>();
+                float t = 0f;
+                while (t < 1f)
+                {
+                    t += Time.deltaTime / 0.2f;
+                    float c = Mathf.Clamp01(t);
+                    float s = 0.7f + 0.3f * (1f - (1f - c) * (1f - c));
+                    rt.localScale = new Vector3(s, s, 1f);
+                    yield return null;
+                }
+                rt.localScale = Vector3.one;
+            }
+            yield return new WaitForSeconds(2f);
+            if (winnerBanner != null) winnerBanner.SetActive(false);
+            gameOverPanel.SetActive(true);
+            winCo = null;
         }
     }
 }
