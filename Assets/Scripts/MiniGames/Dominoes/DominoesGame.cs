@@ -216,7 +216,8 @@ namespace TienLen.MiniGames.Dominoes
             coinsBtn = coinsGo.AddComponent<Button>();
             coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.30f, 0.32f, 0.38f));
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
+            var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
@@ -249,11 +250,13 @@ namespace TienLen.MiniGames.Dominoes
             }
             // Boneyard pile (face-down tile + count). With 7 tiles each the
             // boneyard starts empty — the pile still shows so the count is honest.
+            // Kept at yTop 560: the chain's second row ends at y 536, so the
+            // pile and its label never overlap the chain, even at 23+ tiles.
             var boneBack = MakePanel(panel.transform, Color.white, DominoTileSprites.BackSprite());
             boneBack.preserveAspect = true; boneBack.raycastTarget = false;
-            PlacePx(boneBack.transform, 170 + ox, 505, 90, 45);
+            PlacePx(boneBack.transform, 170 + ox, 560, 90, 45);
             boneyardText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft);
-            PlacePx(boneyardText.transform, 270 + ox, 505, 200, 45);
+            PlacePx(boneyardText.transform, 270 + ox, 560, 200, 45);
 
             // Cards layer (chain + hand, rebuilt every move)
             var cl = new GameObject("Cards");
@@ -350,7 +353,7 @@ namespace TienLen.MiniGames.Dominoes
             wrt.anchorMin = new Vector2(0.05f, 0.30f); wrt.anchorMax = new Vector2(0.95f, 0.50f);
             wrt.offsetMin = Vector2.zero; wrt.offsetMax = Vector2.zero;
 
-            var free = MakeText(infoPanel.transform, IsKh ? "លេងឥតគិតថ្លៃ — គ្មានតម្លៃចូល" : "FREE PLAY — no entry fee", 20, TextAnchor.MiddleCenter);
+            var free = MakeText(infoPanel.transform, IsKh ? "លេងឥតគិតថ្លៃ — គ្មានតម្លៃចូល" : "FREE PLAY - no entry fee", 20, TextAnchor.MiddleCenter);
             free.fontStyle = FontStyle.Bold; free.color = new Color(0.05f, 0.45f, 0.25f);
             var frt = free.GetComponent<RectTransform>();
             frt.anchorMin = new Vector2(0.05f, 0.20f); frt.anchorMax = new Vector2(0.95f, 0.28f);
@@ -423,7 +426,7 @@ namespace TienLen.MiniGames.Dominoes
                 ? (IsKh ? "អ្នកចាប់ផ្តើមជាមួយ " : "You start with ") + engine.OpeningTile
                 : botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " starts with ") + engine.OpeningTile);
             if (engine.CurrentPlayer == 0)
-                SetStatus((IsKh ? "វេនរបស់អ្នក — " : "Your turn — ") + botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " started with ") + engine.OpeningTile);
+                SetStatus((IsKh ? "វេនរបស់អ្នក — " : "Your turn - ") + botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " started with ") + engine.OpeningTile);
             if (UI != null) UI.HideMiniGameResult();
             Rebuild();
         }
@@ -441,8 +444,8 @@ namespace TienLen.MiniGames.Dominoes
         {
             int winner = engine.Winner;
             SetStatus(winner == 0
-                ? (IsKh ? "គ្មានអ្នកណាលេងបាន — អ្នកឈ្នះដោយបៀរតិចបំផុត" : "Blocked — you win with the fewest pips")
-                : (IsKh ? "គ្មានអ្នកណាលេងបាន — " + botNames[winner] + " ឈ្នះដោយបៀរតិចបំផុត" : "Blocked — " + botNames[winner] + " wins with the fewest pips"));
+                ? (IsKh ? "គ្មានអ្នកណាលេងបាន — អ្នកឈ្នះដោយបៀរតិចបំផុត" : "Blocked - you win with the fewest pips")
+                : (IsKh ? "គ្មានអ្នកណាលេងបាន — " + botNames[winner] + " ឈ្នះដោយបៀរតិចបំផុត" : "Blocked - " + botNames[winner] + " wins with the fewest pips"));
             EndGame(winner);
         }
 
@@ -555,7 +558,7 @@ namespace TienLen.MiniGames.Dominoes
             if (engine.GameOver || engine.CurrentPlayer != 0) return;
             if (engine.HasPlayable(0))
             {
-                SetStatus(IsKh ? "អ្នកមានបៀរដែលលេងបាន — មិនបាច់រំលងទេ" : "You have a tile you can play — no need to pass");
+                SetStatus(IsKh ? "អ្នកមានបៀរដែលលេងបាន — មិនបាច់រំលងទេ" : "You have a tile you can play - no need to pass");
                 return;
             }
             if (engine.Boneyard.Count > 0)
@@ -576,20 +579,20 @@ namespace TienLen.MiniGames.Dominoes
             if (engine.GameOver || engine.CurrentPlayer != 0) return;
             if (engine.HasPlayable(0))
             {
-                SetStatus(IsKh ? "អ្នកមានបៀរដែលលេងបាន — មិនបាច់ចាប់ទេ" : "You have a tile you can play — no need to draw");
+                SetStatus(IsKh ? "អ្នកមានបៀរដែលលេងបាន — មិនបាច់ចាប់ទេ" : "You have a tile you can play - no need to draw");
                 return;
             }
             if (engine.Boneyard.Count == 0)
             {
-                SetStatus(IsKh ? "គំនរបៀរអស់ហើយ — ចុច PASS" : "The boneyard is empty — tap PASS");
+                SetStatus(IsKh ? "គំនរបៀរអស់ហើយ — ចុច PASS" : "The boneyard is empty - tap PASS");
                 return;
             }
             engine.DrawTile(0);
             SoundManager.Card();
             Rebuild();
             if (engine.HasPlayable(0)) SetStatus(IsKh ? "អ្នកចាប់បានបៀរដែលលេងបាន!" : "You drew a tile you can play!");
-            else if (engine.Boneyard.Count == 0) SetStatus(IsKh ? "គ្មានចលនា — ចុច PASS" : "No moves — tap PASS");
-            else SetStatus(IsKh ? "ចាប់បានមួយ — ចាប់ទៀត ឬរំលង" : "Drew one — draw again or pass");
+            else if (engine.Boneyard.Count == 0) SetStatus(IsKh ? "គ្មានចលនា — ចុច PASS" : "No moves - tap PASS");
+            else SetStatus(IsKh ? "ចាប់បានមួយ — ចាប់ទៀត ឬរំលង" : "Drew one - draw again or pass");
         }
 
         private void OnSort()

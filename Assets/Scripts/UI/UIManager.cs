@@ -517,7 +517,13 @@ namespace TienLen.UI
             ShrinkButtonLabel(checkinButton, new Vector2(0.22f, 0.16f), new Vector2(0.97f, 0.84f));
             TintButtonLabel(checkinButton, new Color(1f, 0.85f, 0.4f));
             var calSp = ArtSprite("calendar");
-            if (calSp != null) { var cal = MakePanel(checkinButton.transform, Color.white, calSp); cal.preserveAspect = true; cal.raycastTarget = false; Place(cal.transform, new Vector2(0.03f, 0.15f), new Vector2(0.20f, 0.85f)); }
+            if (calSp != null)
+            {
+                // Gold disc behind the dark calendar glyph so it reads on
+                // the dark-red button (the glyph art is dark brown).
+                var calDisc = MakePanel(checkinButton.transform, new Color(0.95f, 0.76f, 0.22f), Circle); calDisc.raycastTarget = false; Place(calDisc.transform, new Vector2(0.025f, 0.13f), new Vector2(0.205f, 0.87f));
+                var cal = MakePanel(checkinButton.transform, Color.white, calSp); cal.preserveAspect = true; cal.raycastTarget = false; Place(cal.transform, new Vector2(0.03f, 0.15f), new Vector2(0.20f, 0.85f));
+            }
             checkinButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoCheckin(); });
 
             // Top-right: SETTINGS gear + red EXIT (the approved lobby look).
@@ -546,7 +552,7 @@ namespace TienLen.UI
                 Place(fim.transform, new Vector2(fanX0[f], 0.16f), new Vector2(fanX0[f] + 0.145f, 0.98f));
                 fim.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0, 0, fanRot[f]);
             }
-            var plaqueSub = MakeText(playArea.transform, "Classic Vietnamese Card Game  •  2-4 Players", 13, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); Place(plaqueSub.transform, new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.15f));
+            var plaqueSub = MakeText(playArea.transform, "Classic Vietnamese Card Game  -  2-4 Players", 13, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); Place(plaqueSub.transform, new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.15f));
             AddTextShadow(plaqueSub.gameObject);
             lobbyPlayButton = playArea.AddComponent<Button>(); lobbyPlayButton.targetGraphic = glow;
             lobbyPlayButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
@@ -738,11 +744,19 @@ namespace TienLen.UI
             if (settingsPanel != null) { settingsPanel.SetActive(true); RefreshSettingsTexts(); }
         }
         // Tint a button's caption gold (label picture in Khmer mode, text in English).
+        // NEVER tint the button's own background Image: buttons are built
+        // with CardView's RoundedSprite, which is a DIFFERENT object from
+        // UIManager.Rounded, so the old sprite check let the background
+        // through — the gold Store button turned dark brown and the red
+        // Check-in / Settings buttons turned gold, with the label tinted
+        // the same colour as the background, so no label was readable.
         void TintButtonLabel(Button b, Color c)
         {
             if (b == null) return;
+            var bg = b.GetComponent<Image>();
             foreach (var im in b.GetComponentsInChildren<Image>())
             {
+                if (im == bg) continue;
                 if (im.sprite != null && im.sprite != Rounded && im.sprite != Circle) im.color = c;
             }
             var t = b.GetComponentInChildren<Text>();
@@ -817,7 +831,7 @@ namespace TienLen.UI
             var buAmt = MakeText(panelBuyButton.transform, "COIN PACKAGES", 17, TextAnchor.MiddleCenter); buAmt.fontStyle = FontStyle.Bold; buAmt.color = new Color(0.35f, 0.22f, 0f); Place(buAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
             panelBuyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenCoinShop(); });
 
-            var foot = MakeText(getCoinsPanel.transform, "Rewards stack  •  No purchase required for ad & invite", 14, TextAnchor.MiddleCenter); foot.color = new Color(0.75f, 0.85f, 0.75f); Place(foot.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.13f));
+            var foot = MakeText(getCoinsPanel.transform, "Rewards stack  -  No purchase required for ad & invite", 14, TextAnchor.MiddleCenter); foot.color = new Color(0.75f, 0.85f, 0.75f); Place(foot.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.13f));
             getCoinsCloseButton = MakeButton(getCoinsPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             Place(getCoinsCloseButton.transform, new Vector2(0.90f, 0.86f), new Vector2(0.97f, 0.96f));
             getCoinsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseGetCoins(); });
@@ -945,7 +959,7 @@ namespace TienLen.UI
             int price = ShopFramePrices[i];
             if (CoinWallet.Balance < price)
             {
-                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(price) : "Not enough coins — need " + FmtCoins(price);
+                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(price) : "Not enough coins - need " + FmtCoins(price);
                 return;
             }
             CoinWallet.Add(-price); SetFrameOwned(i); SelectFrame(i); RefreshAll(); RefreshShop();
@@ -956,7 +970,7 @@ namespace TienLen.UI
             if (IsDeckOwned(d)) { SelectDeck(d); RefreshShop(); return; }
             if (CoinWallet.Balance < ShopCartoonPrice)
             {
-                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(ShopCartoonPrice) : "Not enough coins — need " + FmtCoins(ShopCartoonPrice);
+                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(ShopCartoonPrice) : "Not enough coins - need " + FmtCoins(ShopCartoonPrice);
                 return;
             }
             CoinWallet.Add(-ShopCartoonPrice); SetDeckOwned(d); SelectDeck(d); RefreshAll(); RefreshShop();
@@ -1145,7 +1159,7 @@ namespace TienLen.UI
                     if (miniResultsTitleImg != null) miniResultsTitleImg.gameObject.SetActive(false);
                     if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = "DRAW"; miniResultsTitleText.color = gold; }
                 }
-                if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Kh ? "ស្មើ — គ្មានអ្នកឈ្នះ" : "DRAW — no winner"; miniResultsCoinsText.color = gold; }
+                if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Kh ? "ស្មើ — គ្មានអ្នកឈ្នះ" : "DRAW - no winner"; miniResultsCoinsText.color = gold; }
                 if (miniResultsStatusText != null) miniResultsStatusText.text = "";
                 miniResultsPanel.SetActive(true);
                 return;
@@ -1193,7 +1207,7 @@ namespace TienLen.UI
                 {
                     if (CoinWallet.Balance < lastMiniStake)
                     {
-                        if (miniResultsStatusText != null) miniResultsStatusText.text = Kh ? "កាក់មិនគ្រប់ — ចុច LOBBY" : "Not enough coins — tap LOBBY";
+                        if (miniResultsStatusText != null) miniResultsStatusText.text = Kh ? "កាក់មិនគ្រប់ — ចុច LOBBY" : "Not enough coins - tap LOBBY";
                         return;
                     }
                     CoinWallet.Add(-lastMiniStake);
@@ -1272,7 +1286,7 @@ namespace TienLen.UI
             string[] keys = { "dominoes", "ouk", "snooker" };
             string[] enHowto = {
                 "Match tiles by number. Win by playing all your tiles first.",
-                "Khmer chess — checkmate the enemy king to win.",
+                "Khmer chess - checkmate the enemy king to win.",
                 "Pot balls 1-6 in order. Pot = shoot again, miss = turn passes."
             };
             if (Kh)
@@ -1731,31 +1745,31 @@ namespace TienLen.UI
         void BuildJoinTable(Transform parent)
         {
             joinPanel = new GameObject("JoinTable"); joinPanel.transform.SetParent(parent, false);
-            var bgImg = joinPanel.AddComponent<Image>(); bgImg.sprite = Rounded; bgImg.color = new Color(0.94f, 0.91f, 0.85f); bgImg.type = Image.Type.Sliced; Place(joinPanel.transform, new Vector2(0.07f, 0.04f), new Vector2(0.93f, 0.96f));
-            Color brown = new Color(0.30f, 0.13f, 0.08f);
+            var bgImg = joinPanel.AddComponent<Image>(); bgImg.sprite = Rounded; bgImg.color = new Color(0.32f, 0.07f, 0.08f); bgImg.type = Image.Type.Sliced; Place(joinPanel.transform, new Vector2(0.07f, 0.04f), new Vector2(0.93f, 0.96f));
+            Color brown = new Color(1f, 0.85f, 0.4f); // gold labels on the dark-red panel (was brown on cream)
 
             var title = MakeLabel(joinPanel.transform, "jointitle", "JOIN TABLE", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.30f, 0.85f), new Vector2(0.70f, 0.95f));
             var div = MakePanel(joinPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.32f, 0.832f), new Vector2(0.68f, 0.85f));
 
             var vLabel = MakeLabel(joinPanel.transform, "variant", "Variant:", 24, TextAnchor.MiddleLeft); SetLabelColor(vLabel, brown); Place(vLabel.transform, new Vector2(0.13f, 0.70f), new Vector2(0.28f, 0.79f));
-            joinLeftButton = MakeButton(joinPanel.transform, "<", 60, 60, 26, new Color(0.05f, 0.55f, 0.52f)); Place(joinLeftButton.transform, new Vector2(0.30f, 0.695f), new Vector2(0.365f, 0.795f));
+            joinLeftButton = MakeButton(joinPanel.transform, "<", 60, 60, 26, new Color(0.95f, 0.65f, 0.05f)); Place(joinLeftButton.transform, new Vector2(0.30f, 0.695f), new Vector2(0.365f, 0.795f));
             joinLeftButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(-1); });
-            var vBox = MakePanel(joinPanel.transform, new Color(0.87f, 0.84f, 0.78f), Rounded); Place(vBox.transform, new Vector2(0.375f, 0.695f), new Vector2(0.625f, 0.795f));
+            var vBox = MakePanel(joinPanel.transform, new Color(0.20f, 0.05f, 0.06f), Rounded); Place(vBox.transform, new Vector2(0.375f, 0.695f), new Vector2(0.625f, 0.795f));
             joinVariantText = MakeText(vBox.transform, "Fun", 26, TextAnchor.MiddleCenter); joinVariantText.color = brown; joinVariantText.fontStyle = FontStyle.Bold; Place(joinVariantText.transform, Vector2.zero, Vector2.one);
-            joinRightButton = MakeButton(joinPanel.transform, ">", 60, 60, 26, new Color(0.05f, 0.55f, 0.52f)); Place(joinRightButton.transform, new Vector2(0.635f, 0.695f), new Vector2(0.70f, 0.795f));
+            joinRightButton = MakeButton(joinPanel.transform, ">", 60, 60, 26, new Color(0.95f, 0.65f, 0.05f)); Place(joinRightButton.transform, new Vector2(0.635f, 0.695f), new Vector2(0.70f, 0.795f));
             joinRightButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(1); });
 
             var pLabel = MakeLabel(joinPanel.transform, "players", "Number of player:", 22, TextAnchor.MiddleLeft); SetLabelColor(pLabel, brown); Place(pLabel.transform, new Vector2(0.13f, 0.55f), new Vector2(0.37f, 0.63f));
             for (int k = 0; k < 4; k++)
             {
-                var dot = MakePanel(joinPanel.transform, new Color(0.30f, 0.16f, 0.10f), Circle);
+                var dot = MakePanel(joinPanel.transform, new Color(0.95f, 0.76f, 0.22f), Circle);
                 float dx = 0.135f + k * 0.062f;
                 Place(dot.transform, new Vector2(dx, 0.435f), new Vector2(dx + 0.055f, 0.533f));
             }
             var pCount = MakeLabel(joinPanel.transform, "players4", "4 players", 20, TextAnchor.MiddleLeft); SetLabelColor(pCount, brown); Place(pCount.transform, new Vector2(0.13f, 0.36f), new Vector2(0.36f, 0.43f));
 
             var mLabel = MakeLabel(joinPanel.transform, "modelabel", "Choose a game mode:", 20, TextAnchor.MiddleLeft); SetLabelColor(mLabel, brown); Place(mLabel.transform, new Vector2(0.52f, 0.63f), new Vector2(0.88f, 0.70f));
-            var modeCard = MakePanel(joinPanel.transform, new Color(0.07f, 0.45f, 0.42f), Rounded); Place(modeCard.transform, new Vector2(0.54f, 0.33f), new Vector2(0.86f, 0.62f));
+            var modeCard = MakePanel(joinPanel.transform, new Color(0.30f, 0.06f, 0.07f), Rounded); Place(modeCard.transform, new Vector2(0.54f, 0.33f), new Vector2(0.86f, 0.62f));
             Card[] modeFaces = { new Card(Suit.Spades, 14), new Card(Suit.Hearts, 13), new Card(Suit.Diamonds, 12) };
             for (int f = 0; f < 3; f++)
             {
@@ -1771,7 +1785,7 @@ namespace TienLen.UI
             var medalT = MakeText(medal.transform, "1", 22, TextAnchor.MiddleCenter); medalT.fontStyle = FontStyle.Bold; medalT.color = new Color(0.35f, 0.22f, 0f); Place(medalT.transform, Vector2.zero, Vector2.one);
             var modeName = MakeText(modeCard.transform, "TIEN LEN", 20, TextAnchor.MiddleCenter); modeName.fontStyle = FontStyle.Bold; Place(modeName.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.28f));
 
-            joinQuickButton = MakeButton(joinPanel.transform, "quickplay", "QUICK PLAY", 320, 64, 27, new Color(0.05f, 0.55f, 0.52f)); Place(joinQuickButton.transform, new Vector2(0.365f, 0.07f), new Vector2(0.635f, 0.185f));
+            joinQuickButton = MakeButton(joinPanel.transform, "quickplay", "QUICK PLAY", 320, 64, 27, new Color(0.95f, 0.65f, 0.05f)); Place(joinQuickButton.transform, new Vector2(0.365f, 0.07f), new Vector2(0.635f, 0.185f));
             joinQuickButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; joinPanel.SetActive(false); TryStartGame(); });
 
             var xPanel = MakePanel(joinPanel.transform, new Color(0.78f, 0.16f, 0.12f), Circle); Place(xPanel.transform, new Vector2(0.895f, 0.875f), new Vector2(0.945f, 0.955f));

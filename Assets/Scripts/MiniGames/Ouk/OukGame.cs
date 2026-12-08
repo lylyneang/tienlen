@@ -262,7 +262,8 @@ namespace TienLen.MiniGames.Ouk
             coinsBtn = coinsGo.AddComponent<Button>(); coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
 
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.30f, 0.32f, 0.38f));
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
+            var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); else Hide(); });
@@ -345,7 +346,7 @@ namespace TienLen.MiniGames.Ouk
             PlacePx(t.transform, 665 + ox, 250, 745, 70);
             string how = IsKh
                 ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nលេងឥតគិតថ្លៃ — មិនត្រូវការកាក់ទេ។"
-                : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way • Neang: 1 step diagonally\nRua: straight, any distance • Ma: L-shape\nTrey: 1 step diagonally or forward • Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play — no coins needed.";
+                : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play - no coins needed.";
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
             PlacePx(body.transform, 560 + ox, 340, 800, 360);
             var play = MakeButton(infoPanel.transform, null, "PLAY", 810 + ox, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
@@ -418,7 +419,7 @@ namespace TienLen.MiniGames.Ouk
             history.Clear(); capByWhite.Clear(); capByBlack.Clear(); moveCount = 0;
             if (resultPanel != null) resultPanel.SetActive(false);
             if (UI != null) UI.HideMiniGameResult();
-            SetStatus(IsKh ? "អ្នកលេងស មុន — ចុចបៀររបស់អ្នក" : "You play White — tap one of your pieces");
+            SetStatus(IsKh ? "អ្នកលេងស មុន — ចុចបៀររបស់អ្នក" : "You play White - tap one of your pieces");
             SetTurn(); Rebuild();
         }
 
@@ -463,7 +464,7 @@ namespace TienLen.MiniGames.Ouk
                 }
                 else
                 {
-                    SetStatus(IsKh ? "ស្មើ! គ្មានចលនាទៀតទេ" : "Draw! Stalemate — no legal moves");
+                    SetStatus(IsKh ? "ស្មើ! គ្មានចលនាទៀតទេ" : "Draw! Stalemate - no legal moves");
                     EndGame(false, true);
                 }
                 SetTurn();
@@ -484,8 +485,8 @@ namespace TienLen.MiniGames.Ouk
             resultTitleText.text = isDraw ? (IsKh ? "ស្មើ!" : "DRAW!") : (humanWon ? (IsKh ? "អ្នកឈ្នះ!" : "YOU WIN!") : (IsKh ? "បុតឈ្នះ!" : "BOT WINS!"));
             resultTitleText.color = humanWon ? new Color(1f, 0.85f, 0.4f) : (isDraw ? Color.white : new Color(1f, 0.45f, 0.4f));
             resultSubText.text = isDraw ? (IsKh ? "គ្មានចលនាទៀតទេ" : "No legal moves left")
-                : (humanWon ? (IsKh ? "ស្តេចរបស់បុតត្រូវចាប់" : "Checkmate — the bot's Khoun is trapped")
-                : (IsKh ? "ស្តេចរបស់អ្នកត្រូវចាប់" : "Checkmate — your Khoun is trapped"));
+                : (humanWon ? (IsKh ? "ស្តេចរបស់បុតត្រូវចាប់" : "Checkmate - the bot's Khoun is trapped")
+                : (IsKh ? "ស្តេចរបស់អ្នកត្រូវចាប់" : "Checkmate - your Khoun is trapped"));
             resultPanel.SetActive(true);
         }
 
@@ -513,7 +514,7 @@ namespace TienLen.MiniGames.Ouk
             }
             board.WhiteToMove = true; botTimer = -1f;
             sel = -1; selMoves.Clear(); hintFrom = -1; hintTo = -1;
-            SetStatus(IsKh ? "បានត្រឡប់វិញ — វេនរបស់អ្នក" : "Undone — your turn");
+            SetStatus(IsKh ? "បានត្រឡប់វិញ — វេនរបស់អ្នក" : "Undone - your turn");
             SetTurn(); Rebuild();
         }
 
@@ -531,7 +532,7 @@ namespace TienLen.MiniGames.Ouk
         {
             if (gameOver) return;
             gameOver = true;
-            SetStatus(IsKh ? "អ្នកចុះចាញ់ — បុតឈ្នះ" : "You resigned — Bot wins");
+            SetStatus(IsKh ? "អ្នកចុះចាញ់ — បុតឈ្នះ" : "You resigned - Bot wins");
             SetTurn();
             EndGame(false, false);
         }
@@ -598,7 +599,7 @@ namespace TienLen.MiniGames.Ouk
             {
                 string cw = ""; foreach (int p in capByWhite) cw += OukBoard.PieceLetter(p) + " ";
                 string cb = ""; foreach (int p in capByBlack) cb += OukBoard.PieceLetter(p) + " ";
-                capturedText.text = (IsKh ? "អ្នកចាប់បាន: " : "You captured: ") + (cw == "" ? "—" : cw) + "\n" + (IsKh ? "បុតចាប់បាន: " : "Bot captured: ") + (cb == "" ? "—" : cb);
+                capturedText.text = (IsKh ? "អ្នកចាប់បាន: " : "You captured: ") + (cw == "" ? "-" : cw) + "\n" + (IsKh ? "បុតចាប់បាន: " : "Bot captured: ") + (cb == "" ? "-" : cb);
             }
             if (movesText != null)
             {

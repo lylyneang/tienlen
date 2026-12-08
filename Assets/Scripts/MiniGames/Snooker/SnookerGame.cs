@@ -72,6 +72,11 @@ namespace TienLen.MiniGames
         private Button profileBtn, coinsBtn;
         private Image profileAvatarImg, profileFrameImg;
         private float lastHandledTap = -10f;
+        // Rects re-placed by ApplyOx() when the canvas size settles (the
+        // ox computed in Build() can be stale — see ApplyOx).
+        private Transform titleRt, titleKhRt, profGoRt, coinsGoRt, rimRt, powerLabelRt, powerLabelKhRt;
+        private Transform[] pocketRts = new Transform[6];
+        private Transform infoCardRt, infoIconRt, infoTitleRt, infoHowRt, infoPlayRt, infoCloseRt;
 
         private bool IsKh { get { return PlayerPrefs.GetInt("tienlen_lang", 0) == 1; } }
         public bool IsOpen { get { return panel != null && panel.activeSelf; } }
@@ -200,7 +205,10 @@ namespace TienLen.MiniGames
         private void SetStatus(string s) { if (statusText != null) statusText.text = s; }
         private void RefreshScore()
         {
-            if (scoreText != null) scoreText.text = (IsKh ? "អ្នក " : "You ") + score[0] + "   —   " + score[1] + (IsKh ? " បុត" : " Bot");
+            // "You 0 - 0 Bot": plain ASCII hyphen, not the em-dash — the
+            // em-dash glyph does not render in the runtime font (the
+            // scoreboard showed "You 0  0 Bot" with an empty gap).
+            if (scoreText != null) scoreText.text = (IsKh ? "អ្នក " : "You ") + score[0] + "  -  " + score[1] + (IsKh ? " បុត" : " Bot");
             int t = LowestBall();
             if (targetText != null) targetText.text = t < 0 ? "" : (IsKh ? "បាល់ត្រូវបាញ់៖ លេខ " : "Ball to pot: ") + t;
             if (turnText != null) turnText.text = gameOver ? "" : (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn"));
@@ -236,7 +244,7 @@ namespace TienLen.MiniGames
             panel.SetActive(false);
 
             var title = MakeText(panel.transform, "SNOOKER", 40, TextAnchor.MiddleLeft); title.fontStyle = FontStyle.Bold;
-            PlacePx(title.transform, 30 + ox, 12, 420, 70);
+            PlacePx(title.transform, 30 + ox, 12, 420, 70); titleRt = title.transform;
             if (IsKh)
             {
                 var sp = LabelSprite("snooker");
@@ -244,14 +252,14 @@ namespace TienLen.MiniGames
                 {
                     title.gameObject.SetActive(false);
                     var ti = MakePanel(panel.transform, Color.white, sp); ti.preserveAspect = true; ti.raycastTarget = false;
-                    PlacePx(ti.transform, 30 + ox, 18, 300, 60);
+                    PlacePx(ti.transform, 30 + ox, 18, 300, 60); titleKhRt = ti.transform;
                 }
             }
             turnText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); turnText.fontStyle = FontStyle.Bold; turnText.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(turnText.transform, 700 + ox, 18, 520, 60);
             var profGo = new GameObject("ProfileBtn"); profGo.transform.SetParent(panel.transform, false);
             var profImg = profGo.AddComponent<Image>(); profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.32f, 0.07f, 0.08f); profImg.type = Image.Type.Sliced;
-            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64);
+            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64); profGoRt = profGo.transform;
             profileAvatarImg = MakePanel(profGo.transform, Color.white, null); profileAvatarImg.preserveAspect = true; profileAvatarImg.raycastTarget = false;
             PlacePx(profileAvatarImg.transform, 4, 4, 56, 56);
             profileFrameImg = MakePanel(profGo.transform, Color.white, null); profileFrameImg.preserveAspect = true; profileFrameImg.raycastTarget = false;
@@ -261,16 +269,17 @@ namespace TienLen.MiniGames
             coinsText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); coinsText.fontStyle = FontStyle.Bold; coinsText.color = new Color(1f, 0.85f, 0.4f); PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
             var coinsGo = new GameObject("CoinsBtn"); coinsGo.transform.SetParent(panel.transform, false);
             var coinsImg = coinsGo.AddComponent<Image>(); coinsImg.color = new Color(0, 0, 0, 0);
-            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60);
+            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60); coinsGoRt = coinsGo.transform;
             coinsBtn = coinsGo.AddComponent<Button>(); coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.30f, 0.32f, 0.38f));
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
+            var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
 
             statusText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f); PlacePx(statusText.transform, 30 + ox, 100, 560, 56);
-            scoreText = MakeText(panel.transform, "", 26, TextAnchor.MiddleCenter); scoreText.fontStyle = FontStyle.Bold; PlacePx(scoreText.transform, 600 + ox, 98, 340, 56);
+            scoreText = MakeText(panel.transform, "", 28, TextAnchor.MiddleCenter); scoreText.fontStyle = FontStyle.Bold; PlacePx(scoreText.transform, 600 + ox, 98, 340, 56);
             targetText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); targetText.fontStyle = FontStyle.Bold; targetText.color = new Color(1f, 0.85f, 0.4f); PlacePx(targetText.transform, 940 + ox, 100, 420, 56);
             // Ball tracker: 6 small numbered balls, dimmed once potted.
             for (int i = 0; i < 6; i++)
@@ -286,14 +295,14 @@ namespace TienLen.MiniGames
 
             // Table: wood rim + green felt
             var rim = MakePanel(panel.transform, new Color(0.45f, 0.28f, 0.12f), CardView.RoundedSprite);
-            PlacePx(rim.transform, tX0 - 26, TY0 - 26, (tX1 - tX0) + 52, (TY1 - TY0) + 52);
+            PlacePx(rim.transform, tX0 - 26, TY0 - 26, (tX1 - tX0) + 52, (TY1 - TY0) + 52); rimRt = rim.transform;
             var felt = MakePanel(panel.transform, new Color(0.07f, 0.55f, 0.30f), CardView.RoundedSprite);
             PlacePx(felt.transform, tX0, TY0, tX1 - tX0, TY1 - TY0);
             tableRect = felt.GetComponent<RectTransform>();
             for (int i = 0; i < 6; i++)
             {
                 var pk = MakePanel(panel.transform, new Color(0.05f, 0.08f, 0.05f), CircleSprite());
-                PlacePx(pk.transform, pockets[i].x - 30, pockets[i].y - 30, 60, 60);
+                PlacePx(pk.transform, pockets[i].x - 30, pockets[i].y - 30, 60, 60); pocketRts[i] = pk.transform;
             }
             cueLine = MakeLine(panel.transform, new Color(1f, 1f, 1f, 0.75f));
             targetLine = MakeLine(panel.transform, new Color(1f, 0.85f, 0.2f, 0.9f));
@@ -314,7 +323,7 @@ namespace TienLen.MiniGames
             // Power bar + SHOOT (bottom-anchored: same position on a
             // 16:9 screen, always visible on wider displays).
             var powerLabel = MakeText(panel.transform, "POWER", 22, TextAnchor.MiddleLeft); powerLabel.fontStyle = FontStyle.Bold;
-            PlaceBottom(powerLabel.transform, 120 + ox, 56, 150, 56);
+            PlaceBottom(powerLabel.transform, 120 + ox, 56, 150, 56); powerLabelRt = powerLabel.transform;
             if (IsKh)
             {
                 var sp = LabelSprite("power");
@@ -322,7 +331,7 @@ namespace TienLen.MiniGames
                 {
                     powerLabel.gameObject.SetActive(false);
                     var pi = MakePanel(panel.transform, Color.white, sp); pi.preserveAspect = true; pi.raycastTarget = false;
-                    PlaceBottom(pi.transform, 120 + ox, 56, 150, 56);
+                    PlaceBottom(pi.transform, 120 + ox, 56, 150, 56); powerLabelKhRt = pi.transform;
                 }
             }
             var barBg = MakePanel(panel.transform, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite);
@@ -347,33 +356,84 @@ namespace TienLen.MiniGames
             var bg = infoPanel.AddComponent<Image>(); bg.color = new Color(0.02f, 0.06f, 0.05f, 0.92f);
             var rt = infoPanel.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(infoPanel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
-            PlacePx(card.transform, 560 + ox, 220, 800, 640);
+            PlacePx(card.transform, 560 + ox, 220, 800, 640); infoCardRt = card.transform;
             // Game icon in the header (same art as the enlarged lobby card).
             var iconTex = Resources.Load<Texture2D>("MiniGames/icon_snooker");
             if (iconTex != null)
             {
                 var iconSp = Sprite.Create(iconTex, new Rect(0, 0, iconTex.width, iconTex.height), new Vector2(0.5f, 0.5f), 100f);
                 var icon = MakePanel(infoPanel.transform, Color.white, iconSp); icon.preserveAspect = true; icon.raycastTarget = false;
-                PlacePx(icon.transform, 600 + ox, 242, 96, 96);
+                PlacePx(icon.transform, 600 + ox, 242, 96, 96); infoIconRt = icon.transform;
             }
             var title = MakeText(infoPanel.transform, "SNOOKER", 44, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(title.transform, 706 + ox, 250, 614, 80);
+            PlacePx(title.transform, 706 + ox, 250, 614, 80); infoTitleRt = title.transform;
             string how = IsKh
                 ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nបាញ់ខុស = ឆ្លាស់វេនឲ្យបុត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\n\nអូសលើតុដើម្បីតម្រង់ទិស\nអូសរបារកម្លាំង រួចចុច SHOOT"
                 : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again\nMiss = bot's turn\nFirst to pot all 6 wins\n\nDrag on the table to aim\nDrag the power bar, then tap SHOOT";
             var howText = MakeText(infoPanel.transform, how, 26, TextAnchor.MiddleCenter);
             howText.color = Color.white;
-            PlacePx(howText.transform, 620 + ox, 350, 680, 360);
+            PlacePx(howText.transform, 620 + ox, 350, 680, 360); infoHowRt = howText.transform;
             var playBtn = MakeButton(infoPanel.transform, "play", "PLAY", 760 + ox, 740, 400, 80, 30, new Color(0.95f, 0.65f, 0.05f));
+            infoPlayRt = playBtn.transform;
             playBtn.onClick.AddListener(() => { SoundManager.Click(); started = true; infoPanel.SetActive(false); UpdateGuide(); });
             // X (close): go back to the lobby without pressing PLAY.
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1290 + ox, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            infoCloseRt = closeBtn.transform;
             closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
             var xT = closeBtn.GetComponentInChildren<Text>();
             if (xT != null) xT.color = Color.white;
         }
 
-        public void Show() { if (gameOver) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
+        // Recompute the room offset from the CURRENT canvas size and
+        // re-place everything that depends on it. Build() runs in
+        // Bootstrap.Awake(), before the WebGL canvas reaches its final
+        // size, so the ox computed there is stale (0 on a 1920x943
+        // window, leaving the whole room 64 px left of centre). Show()
+        // and Update() run long after startup, when the size is final.
+        // The delta shift keeps pockets / homes / ball positions aligned
+        // with the table, so it is safe mid-game too.
+        private void ApplyOx()
+        {
+            if (panel == null) return;
+            float cw, ch; CardView.CanvasSize(out cw, out ch);
+            float newOx = Mathf.Max(0f, (cw - 1920f) / 2f);
+            float d = newOx - ox;
+            if (Mathf.Approximately(d, 0f)) return;
+            ox = newOx; tX0 = TX0 + ox; tX1 = TX1 + ox;
+            for (int i = 0; i < 6; i++) pockets[i] = new Vector2(pockets[i].x + d, pockets[i].y);
+            for (int i = 0; i < BALLS; i++) { home[i] = new Vector2(home[i].x + d, home[i].y); pos[i] = new Vector2(pos[i].x + d, pos[i].y); }
+            if (titleRt != null) PlacePx(titleRt, 30 + ox, 12, 420, 70);
+            if (titleKhRt != null) PlacePx(titleKhRt, 30 + ox, 18, 300, 60);
+            if (turnText != null) PlacePx(turnText.transform, 700 + ox, 18, 520, 60);
+            if (profGoRt != null) PlacePx(profGoRt, 1290 + ox, 12, 64, 64);
+            if (coinsText != null) PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
+            if (coinsGoRt != null) PlacePx(coinsGoRt, 1480 + ox, 18, 220, 60);
+            if (settingsBtn != null) PlacePx(settingsBtn.transform, 1720 + ox, 14, 100, 64);
+            if (exitBtn != null) PlacePx(exitBtn.transform, 1820 + ox, 14, 100, 64);
+            if (statusText != null) PlacePx(statusText.transform, 30 + ox, 100, 560, 56);
+            if (scoreText != null) PlacePx(scoreText.transform, 600 + ox, 98, 340, 56);
+            if (targetText != null) PlacePx(targetText.transform, 940 + ox, 100, 420, 56);
+            for (int i = 0; i < 6; i++) if (trackerImgs[i] != null) PlacePx(trackerImgs[i].transform, 1400 + ox + i * 48, 102, 44, 44);
+            if (rimRt != null) PlacePx(rimRt, tX0 - 26, TY0 - 26, (tX1 - tX0) + 52, (TY1 - TY0) + 52);
+            if (tableRect != null) PlacePx(tableRect, tX0, TY0, tX1 - tX0, TY1 - TY0);
+            for (int i = 0; i < 6; i++) if (pocketRts[i] != null) PlacePx(pocketRts[i], pockets[i].x - 30, pockets[i].y - 30, 60, 60);
+            if (powerLabelRt != null) PlaceBottom(powerLabelRt, 120 + ox, 56, 150, 56);
+            if (powerLabelKhRt != null) PlaceBottom(powerLabelKhRt, 120 + ox, 56, 150, 56);
+            if (powerBarRt != null) PlaceBottom(powerBarRt, 290 + ox, 66, 580, 34);
+            if (powerText != null) PlaceBottom(powerText.transform, 880 + ox, 61, 90, 44);
+            if (shootBtn != null) PlaceBottom(shootBtn.transform, 1500 + ox, 52, 300, 60);
+            if (infoCardRt != null) PlacePx(infoCardRt, 560 + ox, 220, 800, 640);
+            if (infoIconRt != null) PlacePx(infoIconRt, 600 + ox, 242, 96, 96);
+            if (infoTitleRt != null) PlacePx(infoTitleRt, 706 + ox, 250, 614, 80);
+            if (infoHowRt != null) PlacePx(infoHowRt, 620 + ox, 350, 680, 360);
+            if (infoPlayRt != null) PlacePx(infoPlayRt, 760 + ox, 740, 400, 80);
+            if (infoCloseRt != null) PlacePx(infoCloseRt, 1290 + ox, 240, 54, 54);
+            UpdatePowerFill();
+            RebuildBalls();
+            UpdateGuide();
+        }
+
+        public void Show() { ApplyOx(); if (gameOver) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
         public void Hide() { if (panel != null) panel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
@@ -488,7 +548,7 @@ namespace TienLen.MiniGames
         private void OnShoot()
         {
             if (!started || gameOver || simulating || !humanTurn || !active[0]) return;
-            if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — អូសរបារកម្លាំង" : "Too little power — drag the power bar"); return; }
+            if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — អូសរបារកម្លាំង" : "Too little power - drag the power bar"); return; }
             Shoot(aimDir, power);
         }
         private void Shoot(Vector2 dir, float p)
@@ -549,13 +609,13 @@ namespace TienLen.MiniGames
             bool keepTurn = targetPotted && !cuePotted;
             if (keepTurn)
             {
-                SetStatus((humanTurn ? (IsKh ? "អ្នក" : "You") : "Bot") + (IsKh ? " បាញ់ចូលលេខ " : " potted ball ") + shotTarget + (IsKh ? " — បាញ់ម្តងទៀត" : " — shoot again"));
+                SetStatus((humanTurn ? (IsKh ? "អ្នក" : "You") : "Bot") + (IsKh ? " បាញ់ចូលលេខ " : " potted ball ") + shotTarget + (IsKh ? " — បាញ់ម្តងទៀត" : " - shoot again"));
             }
             else
             {
                 humanTurn = !humanTurn;
-                if (cuePotted) SetStatus((IsKh ? "បាល់ស ត្រូវបាញ់ចូល — ហ្វូល! " : "Cue ball potted — foul! ") + (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn")));
-                else if (!targetPotted && pottedThisShot.Count > 0) SetStatus((IsKh ? "បាញ់ចូលបាល់ខុសលេខ — ហ្វូល! " : "Wrong ball potted — foul! ") + (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn")));
+                if (cuePotted) SetStatus((IsKh ? "បាល់ស ត្រូវបាញ់ចូល — ហ្វូល! " : "Cue ball potted - foul! ") + (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn")));
+                else if (!targetPotted && pottedThisShot.Count > 0) SetStatus((IsKh ? "បាញ់ចូលបាល់ខុសលេខ — ហ្វូល! " : "Wrong ball potted - foul! ") + (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn")));
                 else SetStatus((humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn")));
             }
             RefreshScore();
@@ -585,6 +645,7 @@ namespace TienLen.MiniGames
         void Update()
         {
             if (panel == null || !panel.activeSelf) return;
+            ApplyOx(); // re-centre if the canvas size settled late (or resized)
             if (simulating)
             {
                 acc += Time.deltaTime; simTime += Time.deltaTime;

@@ -229,14 +229,16 @@ namespace TienLen.UI
             {
                 view.Button = go.AddComponent<Button>(); view.Button.targetGraphic = view.bg;
                 view.Button.onClick.AddListener(() => { if (Time.time - view.lastManualTapTime < 0.5f) return; view.Selected = !view.Selected; view.Refresh(); SoundManager.Card(); if (view.OnClicked != null) view.OnClicked(view); });
-                // Hit pad: a transparent rect a little LARGER than the card
-                // (8 px on the sides/top, 14 px at the bottom) so the whole
-                // card — including its bottom edge — is always tappable.
+                // Hit pad: a transparent rect LARGER than the card
+                // (10 px on the sides/top, 28 px at the bottom) so the
+                // whole card — including its bottom edge — is always
+                // tappable. (14 px at the bottom still left the bottom
+                // ~20 px dead: a tap at the card's bottom edge missed.)
                 // Child graphics route their clicks to the parent Button.
                 var padGo = new GameObject("HitPad"); padGo.transform.SetParent(go.transform, false);
                 var pad = padGo.AddComponent<Image>(); pad.sprite = RoundedSprite; pad.color = new Color(0, 0, 0, 0); pad.raycastTarget = true;
                 var prt = padGo.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
-                prt.offsetMin = new Vector2(-8, -14); prt.offsetMax = new Vector2(8, 8);
+                prt.offsetMin = new Vector2(-10, -28); prt.offsetMax = new Vector2(10, 10);
             }
             view.Refresh(); return view;
         }
