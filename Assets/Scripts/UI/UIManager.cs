@@ -245,7 +245,7 @@ namespace TienLen.UI
         private Button MakeButton(Transform parent, string text, float width, float height, int fontSize, Color color)
         {
             var go = new GameObject("Btn_" + text); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.sprite = Rounded; img.color = color; img.type = Image.Type.Sliced;
+            var img = go.AddComponent<Image>(); Color ic; img.sprite = CardView.ButtonSpriteFor(color, out ic); img.color = ic; img.type = Image.Type.Sliced;
             var b = go.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(() => SoundManager.Click());
             var t = MakeText(go.transform, text, fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
             var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
@@ -326,7 +326,7 @@ namespace TienLen.UI
             if (SoundManager.Instance == null) { var smGo = new GameObject("SoundManager"); smGo.AddComponent<SoundManager>(); }
             var canvasGo = new GameObject("Canvas"); canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.AddComponent<Canvas>(); canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasGo.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1920, 1080);
+            var scaler = canvasGo.AddComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = 0.5f; // balanced: on wider-than-16:9 screens the canvas grows wider (rooms centre with ox) instead of cropping the bottom of the game off
             canvasGo.AddComponent<GraphicRaycaster>();
             if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
             { var es = new GameObject("EventSystem"); es.AddComponent<UnityEngine.EventSystems.EventSystem>(); es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>(); }
@@ -337,6 +337,12 @@ namespace TienLen.UI
 
             // Table: diamond felt (a square panel rotated 45 degrees, Khmer-
             // pattern felt art). Fallback: the old green ovals.
+            // Gold diamond backing: a slightly larger gold diamond behind
+            // the felt so the table has a premium gold trim.
+            var goldDiamond = MakePanel(canvasGo.transform, new Color(0.85f, 0.65f, 0.15f), Rounded);
+            Place(goldDiamond.transform, new Vector2(0.322f, 0.185f), new Vector2(0.678f, 0.815f));
+            goldDiamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
+            goldDiamond.raycastTarget = false;
             var feltSp = ArtSprite("felt");
             if (feltSp != null)
             {
@@ -359,9 +365,11 @@ namespace TienLen.UI
             seatCountTexts[2] = MakeSeat(canvasGo.transform, "Bot 3", "B3", new Color(0.1f, 0.65f, 0.7f), new Vector2(0.885f, 0.36f), new Vector2(0.995f, 0.68f), 3);
             MakeHumanSeat(canvasGo.transform);
 
-            // Table-screen corner buttons (design: gear + door, top-right)
-            tableSettingsButton = MakeButton(canvasGo.transform, "settings", "Settings", 120, 48, 15, new Color(0.30f, 0.32f, 0.38f));
+            // Table-screen corner buttons (design: gear + door, top-right).
+            // Settings is red + gold to match the lobby theme (was grey-blue).
+            tableSettingsButton = MakeButton(canvasGo.transform, "settings", "Settings", 120, 48, 15, new Color(0.38f, 0.09f, 0.09f));
             Place(tableSettingsButton.transform, new Vector2(0.862f, 0.905f), new Vector2(0.938f, 0.98f));
+            TintButtonLabel(tableSettingsButton, new Color(1f, 0.85f, 0.4f));
             tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
             tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
             Place(tableExitButton.transform, new Vector2(0.943f, 0.905f), new Vector2(0.995f, 0.98f));
@@ -2141,7 +2149,14 @@ namespace TienLen.UI
                 foreach (Transform child in handArea)
                 {
                     var v = child.GetComponent<CardView>(); if (v == null) continue;
-                    if (RectTransformUtility.RectangleContainsScreenPoint(child.GetComponent<RectTransform>(), pos, null))
+                    // Hit test with a 14 px margin: the whole card — incl.
+                    // its bottom edge — must be tappable (the old exact-rect
+                    // test missed the bottom ~15 px).
+                    var crt = child.GetComponent<RectTransform>();
+                    var corners = new Vector3[4]; crt.GetWorldCorners(corners);
+                    float minX = Mathf.Min(corners[0].x, corners[2].x) - 14f, maxX = Mathf.Max(corners[0].x, corners[2].x) + 14f;
+                    float minY = Mathf.Min(corners[0].y, corners[2].y) - 14f, maxY = Mathf.Max(corners[0].y, corners[2].y) + 14f;
+                    if (pos.x >= minX && pos.x <= maxX && pos.y >= minY && pos.y <= maxY)
                     { v.lastManualTapTime = Time.time; v.Selected = !v.Selected; v.Refresh(); SoundManager.Card(); return; }
                 }
             }

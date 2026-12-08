@@ -31,7 +31,13 @@ namespace TienLen.MiniGames.Ouk
     {
         public UIManager UI;
 
-        private const int SQ = 84, BX = 80, BY = 190;
+        // Board geometry is computed from the real canvas size at Build
+        // time: on wider-than-16:9 screens the canvas is shorter than
+        // 1080, so a fixed 880 px board would run off the bottom. SQ is
+        // clamped to 84..108 and the board + side panel are centred.
+        private int SQ = 84, BX = 80;
+        private const int BY = 170;
+        private float roomW = 1920f, roomH = 1080f, ox;
 
         private readonly OukBoard board = new OukBoard();
         private bool gameOver;
@@ -72,6 +78,84 @@ namespace TienLen.MiniGames.Ouk
         }
         private Font UiFont { get { return IsKh && KhFont != null ? KhFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } }
 
+        // ---- Procedural piece glyphs (K Q R N B P), drawn white and
+        // tinted by Image.color — same supersampled approach as
+        // CardView.SuitSprite. Coordinates are u,v in 0..1, v UP.
+        private static readonly Sprite[] pieceSprites = new Sprite[7];
+        private static Sprite PieceSprite(int type)
+        {
+            if (type < 1 || type > 6) return null;
+            if (pieceSprites[type] != null) return pieceSprites[type];
+            const int S = 144, SS = 3;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+            {
+                int hits = 0;
+                for (int sy = 0; sy < SS; sy++) for (int sx = 0; sx < SS; sx++)
+                {
+                    float u = (x + (sx + 0.5f) / SS) / S;
+                    float v = (y + (sy + 0.5f) / SS) / S; // 0..1 bottom to top
+                    if (InsidePiece(type, u, v)) hits++;
+                }
+                byte a = (byte)(255 * hits / (SS * SS));
+                px[y * S + x] = new Color32(255, 255, 255, a);
+            }
+            tex.SetPixels32(px); tex.Apply();
+            pieceSprites[type] = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100f);
+            return pieceSprites[type];
+        }
+        private static bool InPCircle(float u, float v, float cu, float cv, float r) { float du = u - cu, dv = v - cv; return du * du + dv * dv <= r * r; }
+        private static bool InPRect(float u, float v, float x0, float y0, float x1, float y1) { return u >= x0 && u <= x1 && v >= y0 && v <= y1; }
+        private static bool InPPoly(float u, float v, float[] xs, float[] ys)
+        {
+            bool inside = false; int n = xs.Length, j = n - 1;
+            for (int i = 0; i < n; i++)
+            {
+                float xi = xs[i], yi = ys[i], xj = xs[j], yj = ys[j];
+                if ((yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) inside = !inside;
+                j = i;
+            }
+            return inside;
+        }
+        private static bool InPBase(float u, float v) { return InPRect(u, v, 0.22f, 0.04f, 0.78f, 0.12f); }
+        private static bool InsidePiece(int type, float u, float v)
+        {
+            if (InPBase(u, v)) return true;
+            switch (type)
+            {
+                case OukBoard.P: // pawn: round head + collar + trapezoid body
+                    return InPCircle(u, v, 0.50f, 0.74f, 0.13f)
+                        || InPRect(u, v, 0.38f, 0.56f, 0.62f, 0.62f)
+                        || InPPoly(u, v, new float[] { 0.34f, 0.66f, 0.74f, 0.26f }, new float[] { 0.56f, 0.56f, 0.12f, 0.12f });
+                case OukBoard.R: // rook: battlement + body
+                    return InPRect(u, v, 0.28f, 0.64f, 0.40f, 0.80f)
+                        || InPRect(u, v, 0.44f, 0.64f, 0.56f, 0.80f)
+                        || InPRect(u, v, 0.60f, 0.64f, 0.72f, 0.80f)
+                        || InPRect(u, v, 0.28f, 0.12f, 0.72f, 0.66f);
+                case OukBoard.N: // knight: horse head — slanted neck, round head, muzzle, ears, mane
+                    return InPPoly(u, v, new float[] { 0.30f, 0.66f, 0.62f, 0.40f }, new float[] { 0.12f, 0.12f, 0.55f, 0.62f })
+                        || InPCircle(u, v, 0.42f, 0.68f, 0.15f)
+                        || InPPoly(u, v, new float[] { 0.28f, 0.48f, 0.40f }, new float[] { 0.60f, 0.72f, 0.50f })
+                        || InPPoly(u, v, new float[] { 0.44f, 0.50f, 0.56f }, new float[] { 0.76f, 0.94f, 0.76f })
+                        || InPPoly(u, v, new float[] { 0.54f, 0.62f, 0.64f }, new float[] { 0.78f, 0.92f, 0.76f })
+                        || InPPoly(u, v, new float[] { 0.58f, 0.68f, 0.62f }, new float[] { 0.55f, 0.60f, 0.28f });
+                case OukBoard.B: // bishop: mitre + ball + collar + body
+                    return InPCircle(u, v, 0.50f, 0.90f, 0.055f)
+                        || InPPoly(u, v, new float[] { 0.50f, 0.66f, 0.60f, 0.40f, 0.34f }, new float[] { 0.88f, 0.58f, 0.46f, 0.46f, 0.58f })
+                        || InPRect(u, v, 0.36f, 0.38f, 0.64f, 0.46f)
+                        || InPPoly(u, v, new float[] { 0.36f, 0.64f, 0.72f, 0.28f }, new float[] { 0.38f, 0.38f, 0.12f, 0.12f });
+                case OukBoard.Q: // queen: coronet with 3 balls + body
+                    return InPPoly(u, v, new float[] { 0.28f, 0.24f, 0.35f, 0.50f, 0.65f, 0.76f, 0.72f }, new float[] { 0.40f, 0.74f, 0.60f, 0.82f, 0.60f, 0.74f, 0.40f })
+                        || InPCircle(u, v, 0.24f, 0.78f, 0.05f) || InPCircle(u, v, 0.50f, 0.86f, 0.05f) || InPCircle(u, v, 0.76f, 0.78f, 0.05f)
+                        || InPPoly(u, v, new float[] { 0.32f, 0.68f, 0.74f, 0.26f }, new float[] { 0.40f, 0.40f, 0.12f, 0.12f });
+                default: // king: crown + cross + body
+                    return InPPoly(u, v, new float[] { 0.30f, 0.28f, 0.50f, 0.72f, 0.70f }, new float[] { 0.42f, 0.68f, 0.56f, 0.68f, 0.42f })
+                        || InPRect(u, v, 0.47f, 0.68f, 0.53f, 0.90f) || InPRect(u, v, 0.40f, 0.76f, 0.60f, 0.82f)
+                        || InPPoly(u, v, new float[] { 0.32f, 0.68f, 0.74f, 0.26f }, new float[] { 0.42f, 0.42f, 0.12f, 0.12f });
+            }
+        }
+
         private static Sprite LabelSprite(string key)
         {
             var tex = Resources.Load<Texture2D>("Labels/kh_" + key);
@@ -103,7 +187,7 @@ namespace TienLen.MiniGames.Ouk
         private Button MakeButton(Transform parent, string key, string text, float x, float yTop, float w, float h, int fontSize, Color color)
         {
             var go = new GameObject("Btn_" + text); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.sprite = CardView.RoundedSprite; img.color = color; img.type = Image.Type.Sliced;
+            var img = go.AddComponent<Image>(); Color ic; img.sprite = CardView.ButtonSpriteFor(color, out ic); img.color = ic; img.type = Image.Type.Sliced;
             var b = go.AddComponent<Button>(); b.targetGraphic = img;
             b.onClick.AddListener(() => { if (Time.time - lastHandledTap < 0.5f) return; SoundManager.Click(); });
             var t = MakeText(go.transform, text, fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
@@ -125,6 +209,16 @@ namespace TienLen.MiniGames.Ouk
         // ---------- build ----------
         public void Build(Transform canvas)
         {
+            // Room geometry from the real canvas (match 0.5 scaler): on
+            // wider screens the canvas is wider AND shorter than 1080, so
+            // the board is sized to fit and everything is centred with ox.
+            CardView.CanvasSize(out roomW, out roomH);
+            ox = Mathf.Max(0f, (roomW - 1920f) / 2f);
+            SQ = Mathf.Clamp((int)((roomH - BY - 40) / 8), 84, 108);
+            int panelW = 840;
+            BX = Mathf.Max(40, (int)((roomW - (8 * SQ + 40 + panelW)) / 2f));
+            int panelX = BX + 8 * SQ + 40;
+
             panel = new GameObject("OukPanel"); panel.transform.SetParent(canvas, false);
             var bg = panel.AddComponent<Image>();
             var wood = Resources.Load<Texture2D>("Art/wood");
@@ -136,7 +230,7 @@ namespace TienLen.MiniGames.Ouk
             panel.SetActive(false);
 
             var title = MakeText(panel.transform, "KHMER CHESS", 40, TextAnchor.MiddleLeft); title.fontStyle = FontStyle.Bold;
-            PlacePx(title.transform, 30, 12, 500, 70);
+            PlacePx(title.transform, 30 + ox, 12, 500, 70);
             if (IsKh)
             {
                 var sp = LabelSprite("ouk");
@@ -144,44 +238,48 @@ namespace TienLen.MiniGames.Ouk
                 {
                     title.gameObject.SetActive(false);
                     var ti = MakePanel(panel.transform, Color.white, sp); ti.preserveAspect = true; ti.raycastTarget = false;
-                    PlacePx(ti.transform, 30, 18, 300, 60);
+                    PlacePx(ti.transform, 30 + ox, 18, 300, 60);
                 }
             }
             turnText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); turnText.fontStyle = FontStyle.Bold; turnText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(turnText.transform, 700, 18, 520, 60);
+            PlacePx(turnText.transform, 700 + ox, 18, 520, 60);
 
             var profGo = new GameObject("ProfileBtn"); profGo.transform.SetParent(panel.transform, false);
-            var profImg = profGo.AddComponent<Image>(); profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.10f, 0.35f, 0.32f); profImg.type = Image.Type.Sliced;
-            PlacePx(profGo.transform, 1290, 12, 60, 60);
+            var profImg = profGo.AddComponent<Image>(); profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.32f, 0.07f, 0.08f); profImg.type = Image.Type.Sliced;
+            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64);
             profileAvatarImg = MakePanel(profGo.transform, Color.white, null); profileAvatarImg.preserveAspect = true; profileAvatarImg.raycastTarget = false;
-            PlacePx(profileAvatarImg.transform, 4, 4, 52, 52);
+            PlacePx(profileAvatarImg.transform, 4, 4, 56, 56);
             profileFrameImg = MakePanel(profGo.transform, Color.white, null); profileFrameImg.preserveAspect = true; profileFrameImg.raycastTarget = false;
-            PlacePx(profileFrameImg.transform, 0, 0, 60, 60);
+            PlacePx(profileFrameImg.transform, 0, 0, 64, 64);
             profileBtn = profGo.AddComponent<Button>(); profileBtn.targetGraphic = profImg;
             profileBtn.onClick.AddListener(() => { if (UI != null) UI.OpenProfile(); });
 
             coinsText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); coinsText.fontStyle = FontStyle.Bold; coinsText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(coinsText.transform, 1480, 18, 220, 60);
+            PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
             var coinsGo = new GameObject("CoinsBtn"); coinsGo.transform.SetParent(panel.transform, false);
             var coinsImg = coinsGo.AddComponent<Image>(); coinsImg.color = new Color(0, 0, 0, 0);
-            PlacePx(coinsGo.transform, 1480, 18, 220, 60);
+            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60);
             coinsBtn = coinsGo.AddComponent<Button>(); coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
 
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720, 18, 90, 56, 15, new Color(0.30f, 0.32f, 0.38f));
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.30f, 0.32f, 0.38f));
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
-            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820, 18, 90, 56, 18, new Color(0.85f, 0.25f, 0.2f));
+            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); else Hide(); });
 
-            undoBtn = MakeButton(panel.transform, "undo", "UNDO", 80, 100, 170, 56, 20, new Color(0.25f, 0.3f, 0.4f));
+            undoBtn = MakeButton(panel.transform, "undo", "UNDO", 80 + ox, 96, 170, 64, 20, new Color(0.25f, 0.3f, 0.4f));
             undoBtn.onClick.AddListener(OnUndo);
-            hintBtn = MakeButton(panel.transform, "hintbtn", "HINT", 265, 100, 170, 56, 20, new Color(0.1f, 0.5f, 0.22f));
+            hintBtn = MakeButton(panel.transform, "hintbtn", "HINT", 265 + ox, 96, 170, 64, 20, new Color(0.1f, 0.5f, 0.22f));
             hintBtn.onClick.AddListener(OnHint);
-            resignBtn = MakeButton(panel.transform, "resign", "RESIGN", 450, 100, 170, 56, 20, new Color(0.85f, 0.25f, 0.2f));
+            resignBtn = MakeButton(panel.transform, "resign", "RESIGN", 450 + ox, 96, 170, 64, 20, new Color(0.85f, 0.25f, 0.2f));
             resignBtn.onClick.AddListener(OnResign);
-            statusText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(statusText.transform, 660, 105, 1240, 50);
+            statusText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(statusText.transform, 660 + ox, 100, 1240, 56);
 
+            // Gold rim behind the board (premium frame) + dark-red side
+            // panel with a gold frame for Captured / Moves.
+            var rim = MakePanel(panel.transform, new Color(0.85f, 0.65f, 0.15f), CardView.RoundedSprite);
+            PlacePx(rim.transform, BX - 16, BY - 16, 8 * SQ + 32, 8 * SQ + 32);
             // Board squares (row 0 = rank 8 at the top).
             var bl = new GameObject("Board"); bl.transform.SetParent(panel.transform, false);
             var blrt = bl.AddComponent<RectTransform>(); blrt.anchorMin = Vector2.zero; blrt.anchorMax = Vector2.one; blrt.offsetMin = Vector2.zero; blrt.offsetMax = Vector2.zero;
@@ -209,13 +307,18 @@ namespace TienLen.MiniGames.Ouk
             // Same NOTE as boardLayer: assign after AddComponent.
             pieceLayer = plrt.transform;
 
-            // Right panel: captured pieces + move log.
-            var infoTitle = MakeText(panel.transform, IsKh ? "បៀរដែលចាប់បាន" : "Captured", 22, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(infoTitle.transform, 820, 200, 400, 40);
+            // Right panel: captured pieces + move log, inside a framed
+            // dark-red panel (gold frame, red+gold theme).
+            var sideFrame = MakePanel(panel.transform, new Color(0.85f, 0.65f, 0.15f), CardView.RoundedSprite);
+            PlacePx(sideFrame.transform, panelX - 8, BY - 8, 856, 8 * SQ + 32);
+            var sideBg = MakePanel(panel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
+            PlacePx(sideBg.transform, panelX, BY, 840, 8 * SQ + 16);
+            var infoTitle = MakeText(panel.transform, IsKh ? "បៀរដែលចាប់បាន" : "Captured", 24, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(infoTitle.transform, panelX + 30, BY + 30, 780, 44);
             capturedText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft);
-            PlacePx(capturedText.transform, 820, 245, 1060, 120);
+            PlacePx(capturedText.transform, panelX + 30, BY + 84, 780, 130);
             movesText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft);
-            PlacePx(movesText.transform, 820, 380, 1060, 400);
+            PlacePx(movesText.transform, panelX + 30, BY + 230, 780, 8 * SQ - 260);
 
             BuildInfoPanel();
             BuildResultPanel();
@@ -228,27 +331,27 @@ namespace TienLen.MiniGames.Ouk
             infoPanel = new GameObject("OukInfo"); infoPanel.transform.SetParent(panel.transform, false);
             var dim = infoPanel.AddComponent<Image>(); dim.color = new Color(0, 0, 0, 0.7f);
             var drt = dim.GetComponent<RectTransform>(); drt.anchorMin = Vector2.zero; drt.anchorMax = Vector2.one; drt.offsetMin = Vector2.zero; drt.offsetMax = Vector2.zero;
-            var card = MakePanel(infoPanel.transform, new Color(0.07f, 0.25f, 0.22f), CardView.RoundedSprite);
-            PlacePx(card.transform, 510, 220, 900, 640);
+            var card = MakePanel(infoPanel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
+            PlacePx(card.transform, 510 + ox, 220, 900, 640);
             // Game icon in the header (same art as the enlarged lobby card).
             var iconTex = Resources.Load<Texture2D>("MiniGames/icon_ouk");
             if (iconTex != null)
             {
                 var iconSp = Sprite.Create(iconTex, new Rect(0, 0, iconTex.width, iconTex.height), new Vector2(0.5f, 0.5f), 100f);
                 var icon = MakePanel(infoPanel.transform, Color.white, iconSp); icon.preserveAspect = true; icon.raycastTarget = false;
-                PlacePx(icon.transform, 555, 238, 96, 96);
+                PlacePx(icon.transform, 555 + ox, 238, 96, 96);
             }
             var t = MakeText(infoPanel.transform, IsKh ? "អុកចត្រង្គ" : "KHMER CHESS", 40, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold; t.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(t.transform, 665, 250, 745, 70);
+            PlacePx(t.transform, 665 + ox, 250, 745, 70);
             string how = IsKh
                 ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nលេងឥតគិតថ្លៃ — មិនត្រូវការកាក់ទេ។"
                 : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way • Neang: 1 step diagonally\nRua: straight, any distance • Ma: L-shape\nTrey: 1 step diagonally or forward • Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play — no coins needed.";
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
-            PlacePx(body.transform, 560, 340, 800, 360);
-            var play = MakeButton(infoPanel.transform, null, "PLAY", 810, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
+            PlacePx(body.transform, 560 + ox, 340, 800, 360);
+            var play = MakeButton(infoPanel.transform, null, "PLAY", 810 + ox, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
             play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; NewGame(); RefreshCoins(); RefreshProfileAvatar(); });
             // X (close): go back to the lobby without pressing PLAY.
-            var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1330, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1330 + ox, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
             var xT = closeBtn.GetComponentInChildren<Text>();
             if (xT != null) xT.color = Color.white;
@@ -260,15 +363,15 @@ namespace TienLen.MiniGames.Ouk
             resultPanel = new GameObject("OukResult"); resultPanel.transform.SetParent(panel.transform, false);
             var dim = resultPanel.AddComponent<Image>(); dim.color = new Color(0, 0, 0, 0.7f);
             var drt = dim.GetComponent<RectTransform>(); drt.anchorMin = Vector2.zero; drt.anchorMax = Vector2.one; drt.offsetMin = Vector2.zero; drt.offsetMax = Vector2.zero;
-            var card = MakePanel(resultPanel.transform, new Color(0.07f, 0.25f, 0.22f), CardView.RoundedSprite);
-            PlacePx(card.transform, 660, 340, 600, 400);
+            var card = MakePanel(resultPanel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
+            PlacePx(card.transform, 660 + ox, 340, 600, 400);
             resultTitleText = MakeText(resultPanel.transform, "", 44, TextAnchor.MiddleCenter); resultTitleText.fontStyle = FontStyle.Bold; resultTitleText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(resultTitleText.transform, 660, 370, 600, 80);
+            PlacePx(resultTitleText.transform, 660 + ox, 370, 600, 80);
             resultSubText = MakeText(resultPanel.transform, "", 22, TextAnchor.MiddleCenter);
-            PlacePx(resultSubText.transform, 660, 460, 600, 60);
-            var again = MakeButton(resultPanel.transform, null, "PLAY AGAIN", 700, 600, 250, 70, 22, new Color(0.85f, 0.65f, 0.15f));
+            PlacePx(resultSubText.transform, 660 + ox, 460, 600, 60);
+            var again = MakeButton(resultPanel.transform, null, "PLAY AGAIN", 700 + ox, 600, 250, 70, 22, new Color(0.85f, 0.65f, 0.15f));
             again.onClick.AddListener(() => { SoundManager.Click(); resultPanel.SetActive(false); NewGame(); });
-            var lobby = MakeButton(resultPanel.transform, null, "LOBBY", 970, 600, 250, 70, 22, new Color(0.25f, 0.3f, 0.4f));
+            var lobby = MakeButton(resultPanel.transform, null, "LOBBY", 970 + ox, 600, 250, 70, 22, new Color(0.25f, 0.3f, 0.4f));
             lobby.onClick.AddListener(() => { SoundManager.Click(); resultPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); else Hide(); });
             resultPanel.SetActive(false);
         }
@@ -456,10 +559,11 @@ namespace TienLen.MiniGames.Ouk
             {
                 PlacePx(selFrame.transform, BX + OukBoard.Col(sel) * SQ + 3, BY + OukBoard.Row(sel) * SQ + 3, SQ - 6, SQ - 6);
                 selFrame.gameObject.SetActive(true);
+                int ds = SQ / 4;
                 foreach (int d in selMoves)
                 {
                     var dot = destDots[d];
-                    PlacePx(dot.transform, BX + OukBoard.Col(d) * SQ + SQ / 2 - 11, BY + OukBoard.Row(d) * SQ + SQ / 2 - 11, 22, 22);
+                    PlacePx(dot.transform, BX + OukBoard.Col(d) * SQ + SQ / 2 - ds / 2, BY + OukBoard.Row(d) * SQ + SQ / 2 - ds / 2, ds, ds);
                     dot.gameObject.SetActive(true);
                 }
             }
@@ -476,10 +580,19 @@ namespace TienLen.MiniGames.Ouk
                 var img = go.AddComponent<Image>(); img.sprite = CardView.RoundedSprite; img.type = Image.Type.Sliced;
                 img.color = white ? new Color(0.94f, 0.91f, 0.83f) : new Color(0.18f, 0.13f, 0.10f);
                 img.raycastTarget = false;
-                PlacePx(go.transform, BX + OukBoard.Col(s) * SQ + 5, BY + OukBoard.Row(s) * SQ + 5, SQ - 10, SQ - 10);
-                var t = MakeText(go.transform, OukBoard.PieceLetter(p), 44, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
-                t.color = white ? new Color(0.15f, 0.10f, 0.05f) : new Color(1f, 0.85f, 0.4f);
-                var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+                PlacePx(go.transform, BX + OukBoard.Col(s) * SQ + 6, BY + OukBoard.Row(s) * SQ + 6, SQ - 12, SQ - 12);
+                // Piece glyph (procedural chess symbol, drawn white and
+                // tinted: dark ink on ivory tiles, gold on dark tiles).
+                // Much more beautiful than the old letter tiles (R N B Q K P).
+                var glyphSp = PieceSprite(Math.Abs(p));
+                if (glyphSp != null)
+                {
+                    var pg = new GameObject("Glyph"); pg.transform.SetParent(go.transform, false);
+                    var pi = pg.AddComponent<Image>(); pi.sprite = glyphSp; pi.preserveAspect = true; pi.raycastTarget = false;
+                    pi.color = white ? new Color(0.15f, 0.10f, 0.05f) : new Color(1f, 0.85f, 0.4f);
+                    var prt = pi.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
+                    prt.offsetMin = new Vector2(8, 8); prt.offsetMax = new Vector2(-8, -8);
+                }
             }
             if (capturedText != null)
             {

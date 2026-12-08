@@ -24,6 +24,9 @@ namespace TienLen.MiniGames.Dominoes
         // ----- layout (pixels, 1920x1080 reference, origin top-left) -----
         private const float ChainY = 400f;
         private const float HandTileW = 110f, HandTileH = 55f;
+        // Room centring (match 0.5 scaler): on wider screens the canvas
+        // is wider than 1920, so the room shifts right by ox.
+        private float ox;
 
         // ----- state -----
         private readonly DominoEngine engine = new DominoEngine();
@@ -125,7 +128,7 @@ namespace TienLen.MiniGames.Dominoes
             var go = new GameObject("Btn_" + text);
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
-            img.sprite = CardView.RoundedSprite; img.color = color; img.type = Image.Type.Sliced;
+            Color ic; img.sprite = CardView.ButtonSpriteFor(color, out ic); img.color = ic; img.type = Image.Type.Sliced;
             var b = go.AddComponent<Button>();
             b.targetGraphic = img;
             b.onClick.AddListener(() => { if (Time.time - lastHandledTap < 0.5f) return; SoundManager.Click(); });
@@ -167,10 +170,14 @@ namespace TienLen.MiniGames.Dominoes
             // left covering the lobby (that was the FINAL-build boot bug).
             panel.SetActive(false);
 
+            // Room centring (match 0.5 scaler).
+            float cw, ch; CardView.CanvasSize(out cw, out ch);
+            ox = Mathf.Max(0f, (cw - 1920f) / 2f);
+
             // Top bar: title, moves/time, profile avatar, coins, settings, EXIT
             var title = MakeText(panel.transform, "DOMINOES", 40, TextAnchor.MiddleLeft);
             title.fontStyle = FontStyle.Bold;
-            PlacePx(title.transform, 30, 12, 420, 70);
+            PlacePx(title.transform, 30 + ox, 12, 420, 70);
             if (IsKh)
             {
                 var sp = LabelSprite("dominoes");
@@ -179,55 +186,55 @@ namespace TienLen.MiniGames.Dominoes
                     title.gameObject.SetActive(false);
                     var ti = MakePanel(panel.transform, Color.white, sp);
                     ti.preserveAspect = true; ti.raycastTarget = false;
-                    PlacePx(ti.transform, 30, 18, 260, 60);
+                    PlacePx(ti.transform, 30 + ox, 18, 260, 60);
                 }
             }
             movesText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter);
-            PlacePx(movesText.transform, 700, 18, 520, 60);
+            PlacePx(movesText.transform, 700 + ox, 18, 520, 60);
             var profGo = new GameObject("ProfileBtn");
             profGo.transform.SetParent(panel.transform, false);
             var profImg = profGo.AddComponent<Image>();
-            profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.10f, 0.35f, 0.32f); profImg.type = Image.Type.Sliced;
-            PlacePx(profGo.transform, 1290, 12, 60, 60);
+            profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.32f, 0.07f, 0.08f); profImg.type = Image.Type.Sliced;
+            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64);
             profileAvatarImg = MakePanel(profGo.transform, Color.white, null);
             profileAvatarImg.preserveAspect = true; profileAvatarImg.raycastTarget = false;
-            PlacePx(profileAvatarImg.transform, 4, 4, 52, 52);
+            PlacePx(profileAvatarImg.transform, 4, 4, 56, 56);
             profileFrameImg = MakePanel(profGo.transform, Color.white, null);
             profileFrameImg.preserveAspect = true; profileFrameImg.raycastTarget = false;
-            PlacePx(profileFrameImg.transform, 0, 0, 60, 60);
+            PlacePx(profileFrameImg.transform, 0, 0, 64, 64);
             profileBtn = profGo.AddComponent<Button>();
             profileBtn.targetGraphic = profImg;
             profileBtn.onClick.AddListener(() => { if (UI != null) UI.OpenProfile(); });
             coinsText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter);
             coinsText.fontStyle = FontStyle.Bold; coinsText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(coinsText.transform, 1480, 18, 220, 60);
+            PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
             var coinsGo = new GameObject("CoinsBtn");
             coinsGo.transform.SetParent(panel.transform, false);
             var coinsImg = coinsGo.AddComponent<Image>();
             coinsImg.color = new Color(0, 0, 0, 0);
-            PlacePx(coinsGo.transform, 1480, 18, 220, 60);
+            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60);
             coinsBtn = coinsGo.AddComponent<Button>();
             coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720, 18, 90, 56, 15, new Color(0.30f, 0.32f, 0.38f));
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.30f, 0.32f, 0.38f));
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
-            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820, 18, 90, 56, 18, new Color(0.85f, 0.25f, 0.2f));
+            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
 
             // Action row: PASS / DRAW / SORT + status message
-            passBtn = MakeButton(panel.transform, "pass", "PASS", 30, 100, 170, 56, 20, new Color(0.25f, 0.3f, 0.4f));
+            passBtn = MakeButton(panel.transform, "pass", "PASS", 30 + ox, 96, 170, 64, 20, new Color(0.25f, 0.3f, 0.4f));
             passBtn.onClick.AddListener(OnPass);
-            drawBtn = MakeButton(panel.transform, "drawbtn", "DRAW", 215, 100, 170, 56, 20, new Color(0.1f, 0.5f, 0.22f));
+            drawBtn = MakeButton(panel.transform, "drawbtn", "DRAW", 215 + ox, 96, 170, 64, 20, new Color(0.1f, 0.5f, 0.22f));
             drawBtn.onClick.AddListener(OnDraw);
-            sortBtn = MakeButton(panel.transform, "sortbtn", "SORT", 400, 100, 170, 56, 20, new Color(0.85f, 0.6f, 0.05f));
+            sortBtn = MakeButton(panel.transform, "sortbtn", "SORT", 400 + ox, 96, 170, 64, 20, new Color(0.85f, 0.6f, 0.05f));
             sortBtn.onClick.AddListener(OnSort);
-            statusText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft);
+            statusText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft);
             statusText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(statusText.transform, 660, 105, 1240, 50);
+            PlacePx(statusText.transform, 660 + ox, 100, 1240, 56);
 
             // Bot areas (name + face-down tile + count)
             string[] botLabels = { "Bot 1", "Bot 2", "Bot 3" };
-            float[] bx = { 40f, 800f, 1690f };
+            float[] bx = { 40f + ox, 800f + ox, 1690f + ox };
             float[] by = { 300f, 150f, 300f };
             for (int i = 0; i < 3; i++)
             {
@@ -244,9 +251,9 @@ namespace TienLen.MiniGames.Dominoes
             // boneyard starts empty — the pile still shows so the count is honest.
             var boneBack = MakePanel(panel.transform, Color.white, DominoTileSprites.BackSprite());
             boneBack.preserveAspect = true; boneBack.raycastTarget = false;
-            PlacePx(boneBack.transform, 170, 505, 90, 45);
+            PlacePx(boneBack.transform, 170 + ox, 505, 90, 45);
             boneyardText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft);
-            PlacePx(boneyardText.transform, 270, 505, 200, 45);
+            PlacePx(boneyardText.transform, 270 + ox, 505, 200, 45);
 
             // Cards layer (chain + hand, rebuilt every move)
             var cl = new GameObject("Cards");
@@ -499,6 +506,7 @@ namespace TienLen.MiniGames.Dominoes
                 {
                     engine.PlayTile(0, i, DominoEnd.Left);
                     selIndex = -1; // the played tile is gone: clear the selection so a later tap cannot play whatever drifted into the old index
+                    SetStatus(""); // clear any stale "doesn't match" hint
                     SoundManager.Card(); Rebuild();
                     if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
@@ -507,6 +515,7 @@ namespace TienLen.MiniGames.Dominoes
                 {
                     engine.PlayTile(0, i, DominoEnd.Right);
                     selIndex = -1;
+                    SetStatus(""); // clear any stale "doesn't match" hint
                     SoundManager.Card(); Rebuild();
                     if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
@@ -534,6 +543,7 @@ namespace TienLen.MiniGames.Dominoes
             // "legal play", not "game ended" — game end is GameOver.)
             engine.PlayTile(0, selIndex, end);
             selIndex = -1; // the played tile is gone: clear the selection so a later tap cannot play whatever drifted into the old index
+            SetStatus(""); // clear any stale "doesn't match" hint
             SoundManager.Card();
             Rebuild();
             if (engine.GameOver) { EndGame(0); return; }
@@ -608,12 +618,24 @@ namespace TienLen.MiniGames.Dominoes
             {
             if (engine.Chain.Count > 0)
             {
-                float tw = Mathf.Min(120f, 1780f / engine.Chain.Count);
+                // Long chains wrap to TWO rows so the ends never run off
+                // the screen or overlap the Bot 1 / Bot 3 panels (17-18
+                // tiles in one row was 1940 px wide — wider than the table).
+                int n = engine.Chain.Count;
+                int rows = n > 10 ? 2 : 1;
+                int perRow = (n + rows - 1) / rows;
+                float tw = Mathf.Min(120f, (1780f - (perRow - 1) * 6f) / perRow);
                 float th = tw * 0.5f;
-                float totalW = engine.Chain.Count * tw + (engine.Chain.Count - 1) * 6f;
-                float x = (1920f - totalW) / 2f;
-                for (int i = 0; i < engine.Chain.Count; i++)
+                float rowH = th + 16f;
+                float firstX = 0f, firstY = ChainY, lastX = 0f, lastY = ChainY;
+                for (int i = 0; i < n; i++)
                 {
+                    int row = i / perRow;
+                    int col = i % perRow;
+                    int rowCount = Mathf.Min(perRow, n - row * perRow);
+                    float rowW = rowCount * tw + (rowCount - 1) * 6f;
+                    float x = ox + (1920f - rowW) / 2f + col * (tw + 6f);
+                    float y = ChainY + row * rowH;
                     var ct = engine.Chain[i];
                     var go = new GameObject("Chain_" + i);
                     go.transform.SetParent(cardLayer, false);
@@ -621,21 +643,22 @@ namespace TienLen.MiniGames.Dominoes
                     bg.sprite = DominoTileSprites.TileSprite(
                         ct.Flipped ? ct.Tile.B : ct.Tile.A,
                         ct.Flipped ? ct.Tile.A : ct.Tile.B);
-                    PlacePx(go.transform, x, ChainY, tw, th);
+                    PlacePx(go.transform, x, y, tw, th);
                     views.Add(new DomView { go = go, bg = bg, isChain = true, chainIndex = i });
-                    x += tw + 6f;
+                    if (i == 0) { firstX = x; firstY = y; }
+                    lastX = x; lastY = y;
                 }
                 // End zones: invisible tap targets over the two ends.
                 if (leftEndBtn != null)
                 {
                     leftEndBtn.gameObject.SetActive(true);
-                    PlacePx(leftEndBtn.transform, (1920f - totalW) / 2f - 8f, ChainY - 8f, tw + 16f, th + 16f);
+                    PlacePx(leftEndBtn.transform, firstX - 8f, firstY - 8f, tw + 16f, th + 16f);
                     leftEndBtn.transform.SetAsLastSibling();
                 }
                 if (rightEndBtn != null)
                 {
                     rightEndBtn.gameObject.SetActive(true);
-                    PlacePx(rightEndBtn.transform, (1920f + totalW) / 2f - tw - 8f, ChainY - 8f, tw + 16f, th + 16f);
+                    PlacePx(rightEndBtn.transform, lastX - 8f, lastY - 8f, tw + 16f, th + 16f);
                     rightEndBtn.transform.SetAsLastSibling();
                 }
             }
@@ -646,7 +669,7 @@ namespace TienLen.MiniGames.Dominoes
             {
             int n = engine.Hands[0].Count;
             float hw = n * HandTileW + (n - 1) * 8f;
-            float hx = (1920f - hw) / 2f;
+            float hx = ox + (1920f - hw) / 2f;
             for (int i = 0; i < n; i++)
             {
                 var t = engine.Hands[0][i];

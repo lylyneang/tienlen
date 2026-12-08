@@ -39,6 +39,62 @@ namespace TienLen.UI
             }
         }
 
+        // ---- Room polish (round 5): canvas size in UI units, mirroring
+        // the CanvasScaler (ScaleWithScreenSize, match 0.5, reference
+        // 1920x1080). The mini-games lay out in absolute 1920-wide
+        // coordinates; on wider screens the canvas is wider than 1920
+        // (and shorter than 1080), so rooms centre themselves with
+        // ox = (w - 1920) / 2 and size boards to h.
+        public static void CanvasSize(out float w, out float h)
+        {
+            float match = 0.5f;
+            float logW = Mathf.Log(Screen.width / 1920f, 2f);
+            float logH = Mathf.Log(Screen.height / 1080f, 2f);
+            float scale = Mathf.Pow(2f, logW * (1f - match) + logH * match);
+            if (scale < 0.01f) scale = 1f;
+            w = Screen.width / scale;
+            h = Screen.height / scale;
+        }
+
+        // ---- Room polish (round 5): glossy 9-slice button art ----
+        private static Sprite goldGlossSprite, redGlossSprite;
+        public static Sprite GlossSprite(bool gold)
+        {
+            if (gold)
+            {
+                if (goldGlossSprite != null) return goldGlossSprite;
+                var tex = Resources.Load<Texture2D>("Art/gold_gloss");
+                if (tex == null) return null;
+                goldGlossSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(28, 28, 28, 28));
+                return goldGlossSprite;
+            }
+            if (redGlossSprite != null) return redGlossSprite;
+            var tex2 = Resources.Load<Texture2D>("Art/red_gloss");
+            if (tex2 == null) return null;
+            redGlossSprite = Sprite.Create(tex2, new Rect(0, 0, tex2.width, tex2.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(28, 28, 28, 28));
+            return redGlossSprite;
+        }
+
+        // Pick the button art for a colour: glossy gold / glossy red for
+        // the premium action buttons, flat rounded rect otherwise. Returns
+        // the sprite to use and the Image colour to pair with it (gloss
+        // art is drawn white so its gradient shows).
+        public static Sprite ButtonSpriteFor(Color color, out Color imageColor)
+        {
+            if (color.r >= 0.8f && color.g >= 0.5f && color.b <= 0.3f)
+            {
+                var g = GlossSprite(true);
+                if (g != null) { imageColor = Color.white; return g; }
+            }
+            if (color.r >= 0.7f && color.g <= 0.35f && color.b <= 0.3f)
+            {
+                var r = GlossSprite(false);
+                if (r != null) { imageColor = Color.white; return r; }
+            }
+            imageColor = color;
+            return RoundedSprite;
+        }
+
         // ---- V14: procedural suit sprites (white shape, tinted by Image.color) ----
         private static readonly Sprite[] suitSprites = new Sprite[4];
 
@@ -173,6 +229,14 @@ namespace TienLen.UI
             {
                 view.Button = go.AddComponent<Button>(); view.Button.targetGraphic = view.bg;
                 view.Button.onClick.AddListener(() => { if (Time.time - view.lastManualTapTime < 0.5f) return; view.Selected = !view.Selected; view.Refresh(); SoundManager.Card(); if (view.OnClicked != null) view.OnClicked(view); });
+                // Hit pad: a transparent rect a little LARGER than the card
+                // (8 px on the sides/top, 14 px at the bottom) so the whole
+                // card — including its bottom edge — is always tappable.
+                // Child graphics route their clicks to the parent Button.
+                var padGo = new GameObject("HitPad"); padGo.transform.SetParent(go.transform, false);
+                var pad = padGo.AddComponent<Image>(); pad.sprite = RoundedSprite; pad.color = new Color(0, 0, 0, 0); pad.raycastTarget = true;
+                var prt = padGo.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
+                prt.offsetMin = new Vector2(-8, -14); prt.offsetMax = new Vector2(8, 8);
             }
             view.Refresh(); return view;
         }

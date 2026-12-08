@@ -14,7 +14,7 @@ namespace TienLen.MiniGames
         public const float PocketCatchRadius = 30f;
         public const float CushionRestitution = 0.75f;
         public const float StopSpeed = 10f;      // px/s below which a ball stops
-        public const float Damping = 0.8f;       // exponential velocity decay / s
+        public const float Damping = 1.15f; // raised from 0.8 so hard shots settle faster (~6 s -> ~4 s)       // exponential velocity decay / s
 
         // Advances the simulation by dt. Potted ball indices are appended
         // to pottedThisStep (each ball at most once per shot, since potted
