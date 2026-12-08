@@ -1,54 +1,73 @@
-using System; using System.Collections.Generic;
-using UnityEngine; using UnityEngine.UI;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
 using TienLen.Game;
-namespace TienLen.UI
+using TienLen.UI;
+
+namespace TienLen.MiniGames
 {
     // Snooker (Neang's variant) vs a bot. Free play: no entry fee, no coin
-    // selection — the shared results panel shows +0 for now.
+    // selection — the shared results panel shows +0 (win reward undecided).
     // Only 6 balls on the table (yellow 1, green 2, brown 3, blue 4, pink 5,
     // black 6) + the cue ball. Balls must be potted IN ORDER, smallest
     // number first. Pot the target ball = shoot again; miss = turn passes
     // to the bot. Potting a non-target ball is a foul: it is re-spotted and
     // the turn passes. Potting the cue ball is a foul too. The player who
-    // pots ball 6 (the last ball in order) wins.
+    // pots ball 6 (the last ball in order) wins, which is the same as
+    // "first to pot all 6 balls" because the order rule forces 1..5 to be
+    // gone before 6 can be the target.
     // Aim: drag on the table (cue-ball line + target-ball line + ghost
-    // ball). Power: drag the POWER bar, then SHOOT.
-    public class Snooker : MonoBehaviour
+    // ball). Power: drag the POWER bar, then SHOOT. An info panel with a
+    // short how-to-play and a PLAY button opens first.
+    // NOTE: a separate implementation already exists as TienLen.UI.Snooker
+    // (Assets/Scripts/UI/Snooker.cs). This module lives in its own
+    // namespace (TienLen.MiniGames) with its own class names, so both can
+    // compile side by side; the parent should wire only one into UIManager.
+    public class SnookerGame : MonoBehaviour
     {
         public UIManager UI;
+
         private const float TX0 = 120f, TY0 = 170f, TX1 = 1800f, TY1 = 930f;
         private const float R = 17f;
         private const float DT = 1f / 120f;
         private const int BALLS = 7; // 0 = cue, 1..6 = numbered balls
+
         private readonly Vector2[] home = new Vector2[BALLS];
         private readonly Color[] ballColor = new Color[BALLS];
         private readonly Vector2[] pos = new Vector2[BALLS];
         private readonly Vector2[] vel = new Vector2[BALLS];
         private readonly bool[] active = new bool[BALLS];
-        private readonly int[] pottedBy = new int[BALLS]; // 0 = human, 1 = bot, -1 = not potted
         private readonly Vector2[] pockets = new Vector2[6];
+        private readonly int[] score = new int[2];
+        private readonly List<int> pottedThisShot = new List<int>();
+
         private bool humanTurn = true;
-        private bool gameOver; private bool simulating;
-        private float simTime; private float acc;
+        private bool gameOver;
+        private bool simulating;
+        private bool started; // info panel dismissed via PLAY
+        private float simTime;
+        private float acc;
         private float botTimer = -1f;
         private Vector2 aimDir = Vector2.right;
         private bool aiming;
-        private int targetBall; private Vector2 ghostPos, targetDir;
+        private int targetBall = -1;
+        private Vector2 ghostPos, targetDir;
         private float power = 0.55f;
-        private readonly List<int> pottedThisShot = new List<int>();
         private int shotTarget = -1;
-        private int[] score = new int[2];
 
         private GameObject panel;
+        private GameObject infoPanel;
         private RectTransform tableRect;
         private Image[] ballImgs = new Image[BALLS];
-        private Image[] pocketImgs = new Image[6];
-        private Image cueLine, targetLine, ghostImg, powerFill, powerBarImg;
+        private Image[] trackerImgs = new Image[6];
+        private Image cueLine, targetLine, ghostImg, powerFill;
         private RectTransform powerBarRt;
         private Text statusText, turnText, scoreText, targetText, coinsText, powerText;
         private Button shootBtn, exitBtn, settingsBtn;
-        private Button profileBtn, coinsBtn; private Image profileAvatarImg, profileFrameImg;
+        private Button profileBtn, coinsBtn;
+        private Image profileAvatarImg, profileFrameImg;
         private float lastHandledTap = -10f;
+
         private bool IsKh { get { return PlayerPrefs.GetInt("tienlen_lang", 0) == 1; } }
         public bool IsOpen { get { return panel != null && panel.activeSelf; } }
 
@@ -168,6 +187,11 @@ namespace TienLen.UI
             if (targetText != null) targetText.text = t < 0 ? "" : (IsKh ? "បាល់ត្រូវបាញ់៖ លេខ " : "Ball to pot: ") + t;
             if (turnText != null) turnText.text = gameOver ? "" : (humanTurn ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn"));
             if (powerText != null) powerText.text = Mathf.RoundToInt(power * 100f) + "%";
+            for (int i = 0; i < 6; i++)
+            {
+                if (trackerImgs[i] == null) continue;
+                trackerImgs[i].color = active[i + 1] ? ballColor[i + 1] : new Color(0.25f, 0.25f, 0.25f, 0.55f);
+            }
         }
 
         // ---------- build ----------
@@ -221,9 +245,20 @@ namespace TienLen.UI
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820, 18, 90, 56, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
 
-            statusText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f); PlacePx(statusText.transform, 30, 100, 900, 50);
-            scoreText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); scoreText.fontStyle = FontStyle.Bold; PlacePx(scoreText.transform, 950, 100, 420, 50);
-            targetText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); targetText.fontStyle = FontStyle.Bold; targetText.color = new Color(1f, 0.85f, 0.4f); PlacePx(targetText.transform, 1380, 100, 500, 50);
+            statusText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f); PlacePx(statusText.transform, 30, 100, 560, 50);
+            scoreText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); scoreText.fontStyle = FontStyle.Bold; PlacePx(scoreText.transform, 600, 100, 300, 50);
+            targetText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); targetText.fontStyle = FontStyle.Bold; targetText.color = new Color(1f, 0.85f, 0.4f); PlacePx(targetText.transform, 920, 100, 420, 50);
+            // Ball tracker: 6 small numbered balls, dimmed once potted.
+            for (int i = 0; i < 6; i++)
+            {
+                var go = new GameObject("Track_" + (i + 1)); go.transform.SetParent(panel.transform, false);
+                var img = go.AddComponent<Image>(); img.sprite = CircleSprite(); img.color = ballColor[i + 1]; img.raycastTarget = false;
+                trackerImgs[i] = img;
+                PlacePx(go.transform, 1400 + i * 48, 104, 40, 40);
+                var t = MakeText(go.transform, (i + 1).ToString(), 18, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
+                t.color = (i + 1 == 1 || i + 1 == 2 || i + 1 == 5) ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
+                var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            }
 
             // Table: wood rim + green felt
             var rim = MakePanel(panel.transform, new Color(0.45f, 0.28f, 0.12f), CardView.RoundedSprite);
@@ -235,7 +270,6 @@ namespace TienLen.UI
             {
                 var pk = MakePanel(panel.transform, new Color(0.05f, 0.08f, 0.05f), CircleSprite());
                 PlacePx(pk.transform, pockets[i].x - 30, pockets[i].y - 30, 60, 60);
-                pocketImgs[i] = pk;
             }
             cueLine = MakeLine(panel.transform, new Color(1f, 1f, 1f, 0.75f));
             targetLine = MakeLine(panel.transform, new Color(1f, 0.85f, 0.2f, 0.9f));
@@ -254,7 +288,8 @@ namespace TienLen.UI
                 }
             }
             // Power bar + SHOOT
-            var powerLabel = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft); powerLabel.fontStyle = FontStyle.Bold;
+            var powerLabel = MakeText(panel.transform, "POWER", 22, TextAnchor.MiddleLeft); powerLabel.fontStyle = FontStyle.Bold;
+            PlacePx(powerLabel.transform, 120, 968, 150, 56);
             if (IsKh)
             {
                 var sp = LabelSprite("power");
@@ -264,13 +299,10 @@ namespace TienLen.UI
                     var pi = MakePanel(panel.transform, Color.white, sp); pi.preserveAspect = true; pi.raycastTarget = false;
                     PlacePx(pi.transform, 120, 968, 150, 56);
                 }
-                else powerLabel.text = "POWER";
             }
-            else powerLabel.text = "POWER";
-            PlacePx(powerLabel.transform, 120, 968, 150, 56);
             var barBg = MakePanel(panel.transform, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite);
             PlacePx(barBg.transform, 290, 980, 580, 34);
-            powerBarImg = barBg; powerBarRt = barBg.GetComponent<RectTransform>();
+            powerBarRt = barBg.GetComponent<RectTransform>();
             powerFill = MakePanel(panel.transform, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite);
             powerFill.raycastTarget = false;
             powerText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); powerText.fontStyle = FontStyle.Bold;
@@ -278,11 +310,32 @@ namespace TienLen.UI
             shootBtn = MakeButton(panel.transform, "shoot", "SHOOT", 1500, 968, 300, 60, 24, new Color(0.95f, 0.65f, 0.05f));
             shootBtn.onClick.AddListener(OnShoot);
 
+            BuildInfoPanel();
             NewGame();
             panel.SetActive(false);
         }
 
-        public void Show() { if (gameOver) NewGame(); panel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
+        private void BuildInfoPanel()
+        {
+            infoPanel = new GameObject("InfoPanel"); infoPanel.transform.SetParent(panel.transform, false);
+            var bg = infoPanel.AddComponent<Image>(); bg.color = new Color(0.02f, 0.06f, 0.05f, 0.92f);
+            var rt = infoPanel.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var card = MakePanel(infoPanel.transform, new Color(0.08f, 0.32f, 0.28f), CardView.RoundedSprite);
+            PlacePx(card.transform, 560, 220, 800, 640);
+            var title = MakeText(infoPanel.transform, "SNOOKER", 44, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(title.transform, 600, 250, 720, 80);
+            string how = IsKh
+                ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nបាញ់ខុស = ឆ្លាស់វេនឲ្យបុត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\n\nអូសលើតុដើម្បីតម្រង់ទិស\nអូសរបារកម្លាំង រួចចុច SHOOT"
+                : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again\nMiss = bot's turn\nFirst to pot all 6 wins\n\nDrag on the table to aim\nDrag the power bar, then tap SHOOT";
+            var howText = MakeText(infoPanel.transform, how, 26, TextAnchor.MiddleCenter);
+            howText.color = Color.white;
+            PlacePx(howText.transform, 620, 350, 680, 360);
+            var playBtn = MakeButton(infoPanel.transform, "play", "PLAY", 760, 740, 400, 80, 30, new Color(0.95f, 0.65f, 0.05f));
+            playBtn.onClick.AddListener(() => { SoundManager.Click(); started = true; infoPanel.SetActive(false); UpdateGuide(); });
+        }
+
+        public void Show() { if (gameOver) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
+        public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
         public void Hide() { panel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
         private void RefreshProfileAvatar()
@@ -296,12 +349,13 @@ namespace TienLen.UI
         // ---------- game flow ----------
         public void NewGame()
         {
-            for (int i = 0; i < BALLS; i++) { pos[i] = home[i]; vel[i] = Vector2.zero; active[i] = true; pottedBy[i] = -1; }
+            for (int i = 0; i < BALLS; i++) { pos[i] = home[i]; vel[i] = Vector2.zero; active[i] = true; }
             score[0] = 0; score[1] = 0;
-            humanTurn = true; gameOver = false; simulating = false; botTimer = -1f;
-            aiming = false; power = 0.55f;
+            humanTurn = true; gameOver = false; simulating = false; started = false; botTimer = -1f;
+            aiming = false; power = 0.55f; aimDir = Vector2.right;
             if (UI != null) UI.HideMiniGameResult();
-            SetStatus(IsKh ? "អ្នកចាប់ផ្តើម — អូសលើតុដើម្បីតម្រង់ទិស រួចចុច SHOOT" : "You start — drag on the table to aim, then tap SHOOT");
+            if (infoPanel != null) infoPanel.SetActive(true);
+            SetStatus(IsKh ? "ចុច PLAY ដើម្បីចាប់ផ្តើម" : "Tap PLAY to start");
             RefreshScore(); RebuildBalls(); UpdatePowerFill(); UpdateGuide();
         }
         private void UpdatePowerFill()
@@ -326,7 +380,7 @@ namespace TienLen.UI
         }
         private void UpdateGuide()
         {
-            if (gameOver || simulating || !active[0]) { if (cueLine != null) cueLine.gameObject.SetActive(false); if (targetLine != null) targetLine.gameObject.SetActive(false); if (ghostImg != null) ghostImg.gameObject.SetActive(false); return; }
+            if (!started || gameOver || simulating || !active[0]) { if (cueLine != null) cueLine.gameObject.SetActive(false); if (targetLine != null) targetLine.gameObject.SetActive(false); if (ghostImg != null) ghostImg.gameObject.SetActive(false); return; }
             // Ray from the cue ball along aimDir: first ball hit (smallest
             // contact distance along the ray).
             targetBall = -1;
@@ -381,7 +435,7 @@ namespace TienLen.UI
         }
         private void OnShoot()
         {
-            if (gameOver || simulating || !humanTurn || !active[0]) return;
+            if (!started || gameOver || simulating || !humanTurn || !active[0]) return;
             if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — អូសរបារកម្លាំង" : "Too little power — drag the power bar"); return; }
             Shoot(aimDir, power);
         }
@@ -397,61 +451,6 @@ namespace TienLen.UI
             if (ghostImg != null) ghostImg.gameObject.SetActive(false);
             SoundManager.Card();
             SetStatus("");
-        }
-        private void Step(float dt)
-        {
-            float damp = Mathf.Exp(-0.8f * dt);
-            for (int i = 0; i < BALLS; i++)
-            {
-                if (!active[i]) continue;
-                pos[i] += vel[i] * dt;
-                vel[i] *= damp;
-                if (vel[i].magnitude < 10f) vel[i] = Vector2.zero;
-                if (pos[i].x < TX0 + R) { pos[i].x = TX0 + R; vel[i].x = -vel[i].x * 0.75f; }
-                if (pos[i].x > TX1 - R) { pos[i].x = TX1 - R; vel[i].x = -vel[i].x * 0.75f; }
-                if (pos[i].y < TY0 + R) { pos[i].y = TY0 + R; vel[i].y = -vel[i].y * 0.75f; }
-                if (pos[i].y > TY1 - R) { pos[i].y = TY1 - R; vel[i].y = -vel[i].y * 0.75f; }
-            }
-            for (int i = 0; i < BALLS; i++)
-            {
-                if (!active[i]) continue;
-                for (int j = i + 1; j < BALLS; j++)
-                {
-                    if (!active[j]) continue;
-                    Vector2 d = pos[j] - pos[i];
-                    float dist = d.magnitude;
-                    if (dist < 2f * R && dist > 0.001f)
-                    {
-                        Vector2 n = d / dist;
-                        float overlap = 2f * R - dist;
-                        pos[i] -= n * overlap * 0.5f; pos[j] += n * overlap * 0.5f;
-                        float vi = Vector2.Dot(vel[i], n), vj = Vector2.Dot(vel[j], n);
-                        if (vi - vj > 0f)
-                        {
-                            vel[i] += n * (vj - vi);
-                            vel[j] += n * (vi - vj);
-                        }
-                    }
-                }
-            }
-            for (int i = 0; i < BALLS; i++)
-            {
-                if (!active[i]) continue;
-                for (int k = 0; k < 6; k++)
-                {
-                    if (Vector2.Distance(pos[i], pockets[k]) < 30f)
-                    {
-                        active[i] = false; vel[i] = Vector2.zero;
-                        pottedThisShot.Add(i);
-                        break;
-                    }
-                }
-            }
-        }
-        private bool AllStopped()
-        {
-            for (int i = 0; i < BALLS; i++) if (active[i] && vel[i] != Vector2.zero) return false;
-            return true;
         }
         private void Respot(int ball)
         {
@@ -475,10 +474,11 @@ namespace TienLen.UI
             int shooter = humanTurn ? 0 : 1;
             bool targetPotted = shotTarget >= 0 && pottedThisShot.Contains(shotTarget);
             bool cuePotted = pottedThisShot.Contains(0);
-            // Score the target ball if potted.
+            // Score the target ball if potted. Ball 6 is the last ball in
+            // order, so potting it wins the game.
             if (targetPotted)
             {
-                pottedBy[shotTarget] = shooter; score[shooter]++;
+                score[shooter]++;
                 if (shotTarget == 6)
                 {
                     EndGame(shooter);
@@ -515,6 +515,7 @@ namespace TienLen.UI
             gameOver = true;
             RefreshScore();
             SetStatus(winner == 0 ? (IsKh ? "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6" : "You win! You potted all 6 balls") : (IsKh ? "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6" : "Bot wins! Bot potted all 6 balls"));
+            if (winner == 0) SoundManager.Win(); else SoundManager.Lose();
             if (UI != null) UI.ShowMiniGameResult(winner == 0, 0);
         }
         private void BotTurn()
@@ -522,22 +523,8 @@ namespace TienLen.UI
             if (gameOver || humanTurn || simulating) return;
             int target = LowestBall();
             if (target < 0) return;
-            // Aim at the ghost-ball spot so the target ball heads for its
-            // nearest pocket, with a small random error.
-            int bestPocket = 0; float bestDist = float.MaxValue;
-            for (int i = 0; i < 6; i++)
-            {
-                float d = Vector2.Distance(pockets[i], pos[target]);
-                if (d < bestDist) { bestDist = d; bestPocket = i; }
-            }
-            Vector2 toPocket = (pockets[bestPocket] - pos[target]).normalized;
-            Vector2 ghost = pos[target] - toPocket * (2f * R);
-            Vector2 dir = (ghost - pos[0]).normalized;
-            float err = UnityEngine.Random.Range(-0.07f, 0.07f);
-            float cs = Mathf.Cos(err), sn = Mathf.Sin(err);
-            dir = new Vector2(dir.x * cs - dir.y * sn, dir.x * sn + dir.y * cs);
-            float dist = Vector2.Distance(pos[0], ghost);
-            float p = Mathf.Clamp(dist / 1200f + UnityEngine.Random.Range(0f, 0.3f), 0.35f, 0.95f);
+            Vector2 dir; float p;
+            SnookerBot.ChooseShot(pos[0], pos[target], pockets, R, out dir, out p);
             aimDir = dir;
             Shoot(dir, p);
         }
@@ -550,9 +537,13 @@ namespace TienLen.UI
             {
                 acc += Time.deltaTime; simTime += Time.deltaTime;
                 int steps = 0;
-                while (acc >= DT && steps < 10) { Step(DT); acc -= DT; steps++; }
+                while (acc >= DT && steps < 10)
+                {
+                    SnookerPhysics.Step(pos, vel, active, pockets, TX0, TY0, TX1, TY1, DT, pottedThisShot);
+                    acc -= DT; steps++;
+                }
                 RebuildBalls();
-                if (AllStopped() || simTime > 8f)
+                if (SnookerPhysics.AllStopped(vel, active) || simTime > 8f)
                 {
                     for (int i = 0; i < BALLS; i++) vel[i] = Vector2.zero;
                     RebuildBalls();
@@ -566,26 +557,26 @@ namespace TienLen.UI
                 botTimer -= Time.deltaTime;
                 if (botTimer <= 0f) { botTimer = -1f; BotTurn(); }
             }
-            if (gameOver || !humanTurn) return;
+            if (!started || gameOver || !humanTurn) return;
             if (shootBtn != null) shootBtn.interactable = true;
-            Vector2 pos = Vector2.zero; bool down = false, held = false;
+            Vector2 mpos = Vector2.zero; bool down = false, held = false;
             if (Input.touchCount > 0)
             {
                 var t = Input.GetTouch(0);
-                pos = t.position;
+                mpos = t.position;
                 down = t.phase == TouchPhase.Began; held = t.phase == TouchPhase.Moved || t.phase == TouchPhase.Began || t.phase == TouchPhase.Stationary;
             }
             else
             {
-                pos = Input.mousePosition;
+                mpos = Input.mousePosition;
                 down = Input.GetMouseButtonDown(0); held = Input.GetMouseButton(0);
             }
             if (!down && !held) { aiming = false; return; }
             // Power bar drag?
-            if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, pos, null))
+            if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, mpos, null))
             {
                 Vector2 local;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(powerBarRt, pos, null, out local))
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(powerBarRt, mpos, null, out local))
                 {
                     float w = powerBarRt.rect.width;
                     power = Mathf.Clamp01((local.x + w / 2f) / w);
@@ -594,8 +585,8 @@ namespace TienLen.UI
                 return;
             }
             // Aim drag on the table only (not on buttons / the power bar).
-            if (tableRect == null || !RectTransformUtility.RectangleContainsScreenPoint(tableRect, pos, null)) { aiming = false; return; }
-            Vector2 tp = ScreenToTable(pos);
+            if (tableRect == null || !RectTransformUtility.RectangleContainsScreenPoint(tableRect, mpos, null)) { aiming = false; return; }
+            Vector2 tp = ScreenToTable(mpos);
             if (tp.x < 0) { aiming = false; return; }
             if (!aiming && !down) return;
             aiming = true;

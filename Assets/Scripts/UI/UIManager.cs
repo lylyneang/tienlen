@@ -64,9 +64,9 @@ namespace TienLen.UI
         private static readonly int[] ShopFramePrices = { 0, 25000, 25000, 25000, 25000, 25000, 25000, 25000, 25000 };
         private const int ShopCartoonPrice = 75000;
         private static readonly string[] ShopPackagePrices = { "£0.99", "£3.99", "£6.99", "£29.99" };
-        private Dominoes dominoes;
-        private KhmerChess khmerChess;
-        private Snooker snooker;
+        private TienLen.MiniGames.Dominoes.DominoesGame dominoes;
+        private TienLen.MiniGames.Ouk.OukGame khmerChess;
+        private TienLen.MiniGames.SnookerGame snooker;
         private Button tableSettingsButton, tableExitButton;
         private Button energyToggleButton, cardTypeButton, languageButton;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
@@ -410,15 +410,15 @@ namespace TienLen.UI
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
             BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform);
-            // V21: Dominoes panel (built before Settings/Profile/Check-in so
-            // those panels render above it when opened from inside Dominoes).
+            // FINAL (team build): the three MiniGames modules, built before
+            // Settings/Profile/Check-in so those panels render above them
+            // when opened from inside a mini-game.
             var domGo = new GameObject("Dominoes"); domGo.transform.SetParent(canvasGo.transform, false);
-            dominoes = domGo.AddComponent<Dominoes>(); dominoes.UI = this; dominoes.Build(canvasGo.transform);
-            // FINAL: Khmer Chess + Snooker panels (same order — under the overlays).
+            dominoes = domGo.AddComponent<TienLen.MiniGames.Dominoes.DominoesGame>(); dominoes.UI = this; dominoes.Build(canvasGo.transform);
             var oukGo = new GameObject("KhmerChess"); oukGo.transform.SetParent(canvasGo.transform, false);
-            khmerChess = oukGo.AddComponent<KhmerChess>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform);
+            khmerChess = oukGo.AddComponent<TienLen.MiniGames.Ouk.OukGame>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform);
             var snkGo = new GameObject("Snooker"); snkGo.transform.SetParent(canvasGo.transform, false);
-            snooker = snkGo.AddComponent<Snooker>(); snooker.UI = this; snooker.Build(canvasGo.transform);
+            snooker = snkGo.AddComponent<TienLen.MiniGames.SnookerGame>(); snooker.UI = this; snooker.Build(canvasGo.transform);
             BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
@@ -633,9 +633,13 @@ namespace TienLen.UI
         }
         void OpenMiniGame(int i)
         {
-            // Tapping a mini-game card opens its info panel first (deck
-            // picker + how-to + entry/win); PLAY there starts the game.
-            OpenMiniInfo(i);
+            // Tapping a mini-game card opens that module's own info panel
+            // first (how-to + PLAY); PLAY there starts the game. Snooker
+            // shows its info panel from inside Show() on first open.
+            lastMiniGame = i; lastMiniStake = 0;
+            if (i == 0) { if (dominoes != null) dominoes.ShowInfo(); }
+            else if (i == 1) { if (khmerChess != null) khmerChess.ShowInfo(); }
+            else { if (snooker != null) snooker.Show(); }
         }
         void OpenDominoes()
         {
@@ -658,7 +662,7 @@ namespace TienLen.UI
         // Called by Dominoes' EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
         {
-            if (dominoes != null) dominoes.Hide();
+            if (dominoes != null) { dominoes.HideInfo(); dominoes.Hide(); }
             if (khmerChess != null) khmerChess.Hide();
             if (snooker != null) snooker.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
@@ -1083,7 +1087,7 @@ namespace TienLen.UI
             }
             if (Kh)
             {
-                var sp = LabelSprite(won ? "winyou" : "loseyou");
+                var sp = LabelSprite(won ? "win" : "lose");
                 if (miniResultsTitleImg != null) { miniResultsTitleImg.sprite = sp; miniResultsTitleImg.color = won ? gold : red; miniResultsTitleImg.gameObject.SetActive(sp != null); }
                 if (miniResultsTitleText != null) miniResultsTitleText.gameObject.SetActive(sp == null);
                 if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = won ? "YOU WIN!" : "YOU LOSE"; miniResultsTitleText.color = won ? gold : red; }
@@ -1994,6 +1998,10 @@ namespace TienLen.UI
             if (dominoes != null && dominoes.IsOpen) return;
             if (khmerChess != null && khmerChess.IsOpen) return;
             if (snooker != null && snooker.IsOpen) return;
+            // A module info panel is open (Dominoes' info is a canvas child
+            // with the game panel still hidden) — its own buttons handle
+            // the tap, so the lobby underneath must stay quiet.
+            if ((dominoes != null && dominoes.IsInfoOpen) || (khmerChess != null && khmerChess.IsInfoOpen) || (snooker != null && snooker.IsInfoOpen)) return;
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
