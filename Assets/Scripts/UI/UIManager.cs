@@ -65,6 +65,8 @@ namespace TienLen.UI
         private const int ShopCartoonPrice = 75000;
         private static readonly string[] ShopPackagePrices = { "£0.99", "£3.99", "£6.99", "£29.99" };
         private Dominoes dominoes;
+        private KhmerChess khmerChess;
+        private Snooker snooker;
         private Button tableSettingsButton, tableExitButton;
         private Button energyToggleButton, cardTypeButton, languageButton;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
@@ -412,6 +414,11 @@ namespace TienLen.UI
             // those panels render above it when opened from inside Dominoes).
             var domGo = new GameObject("Dominoes"); domGo.transform.SetParent(canvasGo.transform, false);
             dominoes = domGo.AddComponent<Dominoes>(); dominoes.UI = this; dominoes.Build(canvasGo.transform);
+            // FINAL: Khmer Chess + Snooker panels (same order — under the overlays).
+            var oukGo = new GameObject("KhmerChess"); oukGo.transform.SetParent(canvasGo.transform, false);
+            khmerChess = oukGo.AddComponent<KhmerChess>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform);
+            var snkGo = new GameObject("Snooker"); snkGo.transform.SetParent(canvasGo.transform, false);
+            snooker = snkGo.AddComponent<Snooker>(); snooker.UI = this; snooker.Build(canvasGo.transform);
             BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
@@ -594,25 +601,25 @@ namespace TienLen.UI
             }
         }
 
-        // ---------- V21: MINI-GAMES row (approved gold/green lobby look) ----------
-        // Two big dark-green cards with a gold rim under the room cards:
-        // Dominoes (playable), Khmer Chess (coming soon).
+        // ---------- V21/FINAL: MINI-GAMES row (approved gold/green lobby look) ----------
+        // Three big dark-green cards with a gold rim under the room cards:
+        // Dominoes (playable), Khmer Chess (playable), Snooker (playable).
         void BuildMiniGames(Transform parent)
         {
             var title = MakeLabel(parent, "minigames", "Mini Games", 20, TextAnchor.MiddleLeft);
             SetLabelColor(title, new Color(1f, 0.85f, 0.4f));
-            Place(title.transform, new Vector2(0.27f, 0.222f), new Vector2(0.45f, 0.252f));
-            miniButtons = new Button[2];
-            string[] en = { "Dominoes", "Khmer Chess" };
-            string[] keys = { "dominoes", "ouk" };
-            for (int i = 0; i < 2; i++)
+            Place(title.transform, new Vector2(0.235f, 0.222f), new Vector2(0.45f, 0.252f));
+            miniButtons = new Button[3];
+            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
+            string[] keys = { "dominoes", "ouk", "snooker" };
+            for (int i = 0; i < 3; i++)
             {
-                float x0 = 0.27f + i * 0.26f;
+                float x0 = 0.235f + i * 0.1875f;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded);
-                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.204f, 0.224f));
+                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.159f, 0.224f));
                 var card = MakePanel(parent, new Color(0.04f, 0.20f, 0.17f), Rounded);
-                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.20f, 0.22f));
-                string icon = i == 0 ? "icon_dominoes" : "icon_ouk";
+                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.155f, 0.22f));
+                string icon = i == 0 ? "icon_dominoes" : (i == 1 ? "icon_ouk" : "icon_snooker");
                 var sp = LoadSprite("MiniGames", icon);
                 if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.28f, 0.32f), new Vector2(0.72f, 0.96f)); }
                 var nm = MakeLabel(card.transform, keys[i], en[i], 17, TextAnchor.MiddleCenter);
@@ -636,10 +643,24 @@ namespace TienLen.UI
             menuPanel.SetActive(false);
             dominoes.Show();
         }
+        void OpenKhmerChess()
+        {
+            if (khmerChess == null) return;
+            menuPanel.SetActive(false);
+            khmerChess.Show();
+        }
+        void OpenSnooker()
+        {
+            if (snooker == null) return;
+            menuPanel.SetActive(false);
+            snooker.Show();
+        }
         // Called by Dominoes' EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
         {
             if (dominoes != null) dominoes.Hide();
+            if (khmerChess != null) khmerChess.Hide();
+            if (snooker != null) snooker.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
             RefreshAll();
         }
@@ -1035,11 +1056,31 @@ namespace TienLen.UI
             miniResultsPanel.SetActive(false);
         }
         // coinsDelta: +win reward on a win, -entry fee on a loss.
-        public void ShowMiniGameResult(bool won, int coinsDelta)
+        // isDraw: stalemate in Khmer Chess — nobody wins.
+        public void ShowMiniGameResult(bool won, int coinsDelta, bool isDraw = false)
         {
             if (miniResultsPanel == null) return;
             Color gold = new Color(1f, 0.85f, 0.4f);
             Color red = new Color(1f, 0.35f, 0.3f);
+            if (isDraw)
+            {
+                if (Kh)
+                {
+                    var sp = LabelSprite("draw");
+                    if (miniResultsTitleImg != null) { miniResultsTitleImg.sprite = sp; miniResultsTitleImg.color = gold; miniResultsTitleImg.gameObject.SetActive(sp != null); }
+                    if (miniResultsTitleText != null) miniResultsTitleText.gameObject.SetActive(sp == null);
+                    if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = "DRAW"; miniResultsTitleText.color = gold; }
+                }
+                else
+                {
+                    if (miniResultsTitleImg != null) miniResultsTitleImg.gameObject.SetActive(false);
+                    if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = "DRAW"; miniResultsTitleText.color = gold; }
+                }
+                if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Kh ? "ស្មើ — គ្មានអ្នកឈ្នះ" : "DRAW — no winner"; miniResultsCoinsText.color = gold; }
+                if (miniResultsStatusText != null) miniResultsStatusText.text = "";
+                miniResultsPanel.SetActive(true);
+                return;
+            }
             if (Kh)
             {
                 var sp = LabelSprite(won ? "winyou" : "loseyou");
@@ -1084,6 +1125,18 @@ namespace TienLen.UI
                 }
                 HideMiniGameResult();
                 if (dominoes != null) { dominoes.NewGame(); dominoes.RefreshCoins(); }
+                RefreshAll();
+            }
+            else if (lastMiniGame == 1)
+            {
+                HideMiniGameResult();
+                if (khmerChess != null) { khmerChess.NewGame(); khmerChess.RefreshCoins(); }
+                RefreshAll();
+            }
+            else if (lastMiniGame == 2)
+            {
+                HideMiniGameResult();
+                if (snooker != null) { snooker.NewGame(); snooker.RefreshCoins(); }
                 RefreshAll();
             }
             else { HideMiniGameResult(); }
@@ -1139,11 +1192,12 @@ namespace TienLen.UI
         }
         void RefreshMiniInfo()
         {
-            string[] en = { "Dominoes", "Khmer Chess" };
-            string[] keys = { "dominoes", "ouk" };
+            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
+            string[] keys = { "dominoes", "ouk", "snooker" };
             string[] enHowto = {
                 "Match tiles by number. Win by playing all your tiles first.",
-                "Khmer chess — checkmate the enemy king to win."
+                "Khmer chess — checkmate the enemy king to win.",
+                "Pot balls 1-6 in order. Pot = shoot again, miss = turn passes."
             };
             if (Kh)
             {
@@ -1161,7 +1215,7 @@ namespace TienLen.UI
                 miniInfoNameImg.gameObject.SetActive(false); miniInfoNameText.gameObject.SetActive(true); miniInfoNameText.text = en[miniInfoGame];
                 miniInfoHowtoImg.gameObject.SetActive(false); miniInfoHowtoText.gameObject.SetActive(true); miniInfoHowtoText.text = enHowto[miniInfoGame];
             }
-            if (miniInfoWinValue != null) miniInfoWinValue.text = miniInfoGame == 0 ? "+" + FmtCoins(lastMiniWinReward) : (Kh ? "ឆាប់ៗនេះ" : "Coming soon");
+            if (miniInfoWinValue != null) miniInfoWinValue.text = "+" + FmtCoins(lastMiniWinReward); // free play: +0 placeholder, reward still to be confirmed
             if (miniInfoStatusText != null) miniInfoStatusText.text = "";
             RefreshMiniInfoDeck();
         }
@@ -1190,24 +1244,30 @@ namespace TienLen.UI
         }
         void MiniInfoPlay()
         {
+            // All mini-games are FREE: no entry fee, no balance check.
+            lastMiniStake = 0;
+            miniInfoPanel.SetActive(false);
             if (miniInfoGame == 0)
             {
-                // Dominoes is FREE: no entry fee, no balance check.
-                lastMiniGame = 0; lastMiniStake = 0;
-                miniInfoPanel.SetActive(false);
+                lastMiniGame = 0;
                 OpenDominoes();
+            }
+            else if (miniInfoGame == 1)
+            {
+                lastMiniGame = 1;
+                OpenKhmerChess();
             }
             else
             {
-                miniInfoPanel.SetActive(false);
-                OpenComingSoon(miniInfoGame);
+                lastMiniGame = 2;
+                OpenSnooker();
             }
         }
 
         void OpenComingSoon(int i)
         {
-            string[] en = { "Dominoes", "Khmer Chess" };
-            string[] keys = { "dominoes", "ouk" };
+            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
+            string[] keys = { "dominoes", "ouk", "snooker" };
             if (Kh)
             {
                 var sp = LabelSprite(keys[i]);
@@ -1932,6 +1992,8 @@ namespace TienLen.UI
 
             // V21: Dominoes handles its own taps while it is open.
             if (dominoes != null && dominoes.IsOpen) return;
+            if (khmerChess != null && khmerChess.IsOpen) return;
+            if (snooker != null && snooker.IsOpen) return;
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
