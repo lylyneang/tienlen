@@ -437,24 +437,24 @@ namespace TienLen.UI
         void BuildMenu(Transform parent)
         {
             menuPanel = new GameObject("MainMenu"); menuPanel.transform.SetParent(parent, false);
+            // Luxury lobby: rich dark emerald felt background (generated
+            // art). Falls back to the old wood texture if it is missing.
             var wood = ArtSprite("wood");
-            var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = wood != null ? wood : BlueGradient; menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
+            var feltBg = ArtSprite("lobby_bg");
+            var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = feltBg != null ? feltBg : (wood != null ? wood : BlueGradient); menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
+            // Gold ornate corners framing the whole screen (Luxury look).
+            AddGoldCorners(menuPanel.transform, 90f);
 
-            // Dark top bar strip (the approved gold/green lobby look): the
-            // avatar, coins and top buttons sit on this dark band.
-            var topBar = MakePanel(menuPanel.transform, new Color(0.02f, 0.03f, 0.02f, 0.55f), null); topBar.raycastTarget = false;
+            // Dark wood top bar (Luxury look) with a thin gold line under it.
+            var topBarSp = ArtSprite("topbar_wood");
+            var topBar = MakePanel(menuPanel.transform, new Color(0.10f, 0.06f, 0.03f), topBarSp); topBar.raycastTarget = false;
             Place(topBar.transform, new Vector2(0f, 0.885f), new Vector2(1f, 1f));
+            var topGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); topGold.raycastTarget = false;
+            Place(topGold.transform, new Vector2(0f, 0.880f), new Vector2(1f, 0.885f));
 
             // Dark name plate behind the avatar + name + level (mockup style).
             var namePlate = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); namePlate.raycastTarget = false;
             Place(namePlate.transform, new Vector2(0.005f, 0.785f), new Vector2(0.118f, 0.868f));
-
-            // Big teal diamond behind the room cards (like the design)
-            var feltSp = ArtSprite("felt");
-            var decor = MakePanel(menuPanel.transform, new Color(0.05f, 0.45f, 0.42f), feltSp != null ? feltSp : Rounded);
-            if (feltSp != null) decor.color = Color.white;
-            Place(decor.transform, new Vector2(0.13f, -0.16f), new Vector2(0.87f, 1.16f));
-            decor.transform.localRotation = Quaternion.Euler(0, 0, 45);
 
             // Top-left: player avatar + name + level badge
             var avFrame = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Circle); Place(avFrame.transform, new Vector2(0.018f, 0.865f), new Vector2(0.082f, 0.995f));
@@ -475,10 +475,19 @@ namespace TienLen.UI
 
             // Top-centre buttons: Store / No Ads (Check-in moved next to the
             // coins counter, gold with a calendar icon — final lobby look).
-            storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.2f, 0.4f, 0.85f)); Place(storeButton.transform, new Vector2(0.20f, 0.905f), new Vector2(0.295f, 0.98f));
+            // Luxury: Store is a gold pill with dark text, No Ads purple.
+            storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.95f, 0.76f, 0.22f)); Place(storeButton.transform, new Vector2(0.20f, 0.905f), new Vector2(0.295f, 0.98f));
+            TintButtonLabel(storeButton, new Color(0.35f, 0.22f, 0.0f));
             storeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
             noAdsButton = MakeButton(menuPanel.transform, "noads", "No Ads", 150, 52, 19, new Color(0.45f, 0.3f, 0.8f)); Place(noAdsButton.transform, new Vector2(0.305f, 0.905f), new Vector2(0.42f, 0.98f));
             noAdsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoNoAds(); });
+
+            // Gold PLAY TIEN LEN title centred in the top bar (Luxury
+            // mockup): stacked PLAY over TIEN LEN, with the card fan below.
+            var titlePlay = MakeLabel(menuPanel.transform, "play", "PLAY", 30, TextAnchor.MiddleCenter); SetLabelColor(titlePlay, new Color(1f, 0.85f, 0.4f)); Place(titlePlay.transform, new Vector2(0.425f, 0.935f), new Vector2(0.54f, 0.985f));
+            AddTextShadow(titlePlay);
+            var titleName = MakeText(menuPanel.transform, "TIEN LEN", 15, TextAnchor.MiddleCenter); titleName.fontStyle = FontStyle.Bold; titleName.color = new Color(1f, 0.85f, 0.4f); titleName.raycastTarget = false; Place(titleName.transform, new Vector2(0.425f, 0.905f), new Vector2(0.54f, 0.935f));
+            AddTextShadow(titleName.gameObject);
 
             // Gold coins pill (mockup style): gold pill, dark number.
             // Tappable: opens the Get Coins panel (watch ad / invite / buy).
@@ -497,9 +506,9 @@ namespace TienLen.UI
             // Gold CHECK-IN button right of the coins counter (final lobby
             // look): calendar icon + dark label, opens the daily check-in.
             // (The old "+" button is gone — the coins pill itself opens Get Coins.)
-            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.93f, 0.73f, 0.22f)); Place(checkinButton.transform, new Vector2(0.685f, 0.905f), new Vector2(0.80f, 0.98f));
+            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.08f, 0.35f, 0.25f)); Place(checkinButton.transform, new Vector2(0.685f, 0.905f), new Vector2(0.80f, 0.98f));
             ShrinkButtonLabel(checkinButton, new Vector2(0.22f, 0.16f), new Vector2(0.97f, 0.84f));
-            TintButtonLabel(checkinButton, new Color(0.35f, 0.22f, 0.0f));
+            TintButtonLabel(checkinButton, new Color(1f, 0.85f, 0.4f));
             var calSp = ArtSprite("calendar");
             if (calSp != null) { var cal = MakePanel(checkinButton.transform, Color.white, calSp); cal.preserveAspect = true; cal.raycastTarget = false; Place(cal.transform, new Vector2(0.03f, 0.15f), new Vector2(0.20f, 0.85f)); }
             checkinButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoCheckin(); });
@@ -512,14 +521,13 @@ namespace TienLen.UI
             lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(0.89f, 0.905f), new Vector2(0.985f, 0.98f));
             lobbyExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Application.Quit(); });
 
-            // Big PLAY button (final lobby look): a glowing fan of cards
-            // (A, K, Q, J) with PLAY in gold over it and TIEN LEN + subtitle
-            // below — no gold plaque, the fan IS the button. Opens the join
-            // table for the selected room, same as PLAY on the room card.
+            // Big PLAY button (Luxury lobby look): a glowing fan of cards
+            // (A, K, Q, J) with the subtitle below — PLAY / TIEN LEN now
+            // live in the top bar above. The fan IS the button: opens the
+            // join table for the selected room, same as PLAY on the room card.
             var playArea = new GameObject("PlayButton"); playArea.transform.SetParent(menuPanel.transform, false);
             var glow = playArea.AddComponent<Image>(); glow.sprite = GlowSprite(); glow.color = new Color(1f, 0.8f, 0.3f, 0.55f);
-            Place(playArea.transform, new Vector2(0.33f, 0.70f), new Vector2(0.67f, 0.895f));
-            Color goldInk = new Color(1f, 0.85f, 0.4f);
+            Place(playArea.transform, new Vector2(0.33f, 0.695f), new Vector2(0.67f, 0.88f));
             Card[] fanCards = { new Card(Suit.Spades, 14), new Card(Suit.Spades, 13), new Card(Suit.Spades, 12), new Card(Suit.Spades, 11) };
             float[] fanX0 = { 0.24f, 0.365f, 0.49f, 0.615f };
             float[] fanRot = { -22f, -8f, 8f, 22f };
@@ -528,14 +536,10 @@ namespace TienLen.UI
                 var fsp = CardView.FaceSprite(fanCards[f]);
                 if (fsp == null) continue;
                 var fim = MakePanel(playArea.transform, Color.white, fsp); fim.preserveAspect = true;
-                Place(fim.transform, new Vector2(fanX0[f], 0.21f), new Vector2(fanX0[f] + 0.145f, 0.83f));
+                Place(fim.transform, new Vector2(fanX0[f], 0.16f), new Vector2(fanX0[f] + 0.145f, 0.98f));
                 fim.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0, 0, fanRot[f]);
             }
-            var plaquePlay = MakeLabel(playArea.transform, "play", "PLAY", 46, TextAnchor.MiddleCenter); SetLabelColor(plaquePlay, goldInk); Place(plaquePlay.transform, new Vector2(0.05f, 0.60f), new Vector2(0.95f, 0.98f));
-            AddTextShadow(plaquePlay);
-            var plaqueName = MakeText(playArea.transform, "TIEN LEN", 22, TextAnchor.MiddleCenter); plaqueName.fontStyle = FontStyle.Bold; plaqueName.color = goldInk; Place(plaqueName.transform, new Vector2(0.05f, 0.32f), new Vector2(0.95f, 0.58f));
-            AddTextShadow(plaqueName.gameObject);
-            var plaqueSub = MakeText(playArea.transform, "Classic Vietnamese Card Game  •  2-4 Players", 13, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); Place(plaqueSub.transform, new Vector2(0.05f, 0.08f), new Vector2(0.95f, 0.30f));
+            var plaqueSub = MakeText(playArea.transform, "Classic Vietnamese Card Game  •  2-4 Players", 13, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); Place(plaqueSub.transform, new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.15f));
             AddTextShadow(plaqueSub.gameObject);
             lobbyPlayButton = playArea.AddComponent<Button>(); lobbyPlayButton.targetGraphic = glow;
             lobbyPlayButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
@@ -543,8 +547,15 @@ namespace TienLen.UI
 
             BuildRoomCards(menuPanel.transform);
             BuildMiniGames(menuPanel.transform);
-            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.255f), new Vector2(0.72f, 0.295f));
-            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.25f), new Vector2(0.76f, 0.30f)); roomLabel.gameObject.SetActive(false); }
+            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.308f), new Vector2(0.72f, 0.332f));
+            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.305f), new Vector2(0.76f, 0.335f)); roomLabel.gameObject.SetActive(false); }
+
+            // Dark bottom band with a thin gold line on top (Luxury look):
+            // Friend / Inbox / hint / Free Coins sit on this band.
+            var botBar = MakePanel(menuPanel.transform, new Color(0.02f, 0.05f, 0.04f, 0.85f), null); botBar.raycastTarget = false;
+            Place(botBar.transform, new Vector2(0f, 0f), new Vector2(1f, 0.085f));
+            var botGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); botGold.raycastTarget = false;
+            Place(botGold.transform, new Vector2(0f, 0.085f), new Vector2(1f, 0.09f));
 
             // Bottom-left: Friend / Inbox (placeholders with an honest message)
             friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.01f), new Vector2(0.115f, 0.075f));
@@ -576,8 +587,12 @@ namespace TienLen.UI
             for (int i = 0; i < n; i++)
             {
                 float x0 = 0.06f + i * 0.18f;
-                var cardImg = MakePanel(parent, new Color(0.06f, 0.38f, 0.36f), Rounded);
-                Place(cardImg.transform, new Vector2(x0, 0.30f), new Vector2(x0 + 0.16f, 0.665f)); // vertical rectangle, card-like proportions (shortened in V21 to make room for the mini-games row below)
+                // Gold rim + ornate corners (Luxury mockup): a gold panel
+                // just larger than the card sits behind it.
+                var rim = MakePanel(parent, new Color(0.85f, 0.68f, 0.25f), Rounded); rim.raycastTarget = false;
+                Place(rim.transform, new Vector2(x0 - 0.004f, 0.334f), new Vector2(x0 + 0.164f, 0.669f));
+                var cardImg = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
+                Place(cardImg.transform, new Vector2(x0, 0.338f), new Vector2(x0 + 0.16f, 0.665f)); // vertical rectangle, card-like proportions (shortened in V21 to make room for the mini-games row below)
                 roomCardImages[i] = cardImg;
                 var btn = cardImg.gameObject.AddComponent<Button>(); btn.targetGraphic = cardImg;
                 int idx = i;
@@ -611,17 +626,46 @@ namespace TienLen.UI
                 Place(play.transform, new Vector2(0.16f, 0.02f), new Vector2(0.84f, 0.15f));
                 play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
                 roomPlayButtons[i] = play;
+                AddGoldCorners(cardImg.transform, 44f);
             }
         }
 
-        // ---------- V21/FINAL: MINI-GAMES row (approved gold/green lobby look) ----------
+        // Gold ornate corner flourishes (Luxury lobby): one corner sprite
+        // (drawn for the top-left corner) rotated to all four corners of
+        // the parent rect. No-op when the art is missing.
+        private void AddGoldCorners(Transform parent, float size)
+        {
+            var sp = ArtSprite("corner_gold");
+            if (sp == null) return;
+            Vector2[] anchors = { new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f), new Vector2(0f, 0f) };
+            float[] rots = { 0f, -90f, 180f, 90f };
+            for (int i = 0; i < 4; i++)
+            {
+                var im = MakePanel(parent, Color.white, sp);
+                im.preserveAspect = true; im.raycastTarget = false;
+                var rt = im.GetComponent<RectTransform>();
+                rt.anchorMin = anchors[i]; rt.anchorMax = anchors[i];
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = Vector2.zero;
+                rt.localRotation = Quaternion.Euler(0, 0, rots[i]);
+            }
+        }
+
+        // ---------- V21/FINAL: MINI-GAMES row (Luxury lobby look) ----------
         // Three big dark-green cards with a gold rim under the room cards:
         // Dominoes (playable), Khmer Chess (playable), Snooker (playable).
+        // The cards are TALL with a large game-icon image (Neang asked for
+        // them bigger and more prominent than the Luxury mockup).
         void BuildMiniGames(Transform parent)
         {
-            var title = MakeLabel(parent, "minigames", "Mini Games", 20, TextAnchor.MiddleLeft);
+            var title = MakeLabel(parent, "minigames", "Mini Games", 20, TextAnchor.MiddleCenter);
             SetLabelColor(title, new Color(1f, 0.85f, 0.4f));
-            Place(title.transform, new Vector2(0.235f, 0.222f), new Vector2(0.45f, 0.252f));
+            Place(title.transform, new Vector2(0.40f, 0.278f), new Vector2(0.60f, 0.302f));
+            // Thin gold divider lines flanking the centred title.
+            var divL = MakePanel(parent, new Color(0.85f, 0.68f, 0.25f), null); divL.raycastTarget = false;
+            Place(divL.transform, new Vector2(0.235f, 0.288f), new Vector2(0.39f, 0.292f));
+            var divR = MakePanel(parent, new Color(0.85f, 0.68f, 0.25f), null); divR.raycastTarget = false;
+            Place(divR.transform, new Vector2(0.61f, 0.288f), new Vector2(0.765f, 0.292f));
             miniButtons = new Button[3];
             string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
             string[] keys = { "dominoes", "ouk", "snooker" };
@@ -629,19 +673,20 @@ namespace TienLen.UI
             {
                 float x0 = 0.235f + i * 0.1875f;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded);
-                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.159f, 0.224f));
-                var card = MakePanel(parent, new Color(0.04f, 0.20f, 0.17f), Rounded);
-                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.155f, 0.22f));
+                Place(rim.transform, new Vector2(x0 - 0.004f, 0.088f), new Vector2(x0 + 0.159f, 0.276f));
+                var card = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
+                Place(card.transform, new Vector2(x0, 0.092f), new Vector2(x0 + 0.155f, 0.272f));
                 string icon = i == 0 ? "icon_dominoes" : (i == 1 ? "icon_ouk" : "icon_snooker");
                 var sp = LoadSprite("MiniGames", icon);
-                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.28f, 0.32f), new Vector2(0.72f, 0.96f)); }
-                var nm = MakeLabel(card.transform, keys[i], en[i], 17, TextAnchor.MiddleCenter);
+                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.04f, 0.26f), new Vector2(0.96f, 0.98f)); }
+                var nm = MakeLabel(card.transform, keys[i], en[i], 19, TextAnchor.MiddleCenter);
                 SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
-                Place(nm.transform, new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.32f));
+                Place(nm.transform, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.24f));
                 var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
                 int idx = i;
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
                 miniButtons[i] = btn;
+                AddGoldCorners(card.transform, 40f);
             }
         }
         void OpenMiniGame(int i)

@@ -98,6 +98,19 @@ namespace TienLen.MiniGames
             rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(0, 1);
             rt.offsetMin = new Vector2(x, -yTop - h); rt.offsetMax = new Vector2(x + w, -yTop);
         }
+
+        // Bottom-anchored placement: yBottom is the distance from the
+        // bottom edge of the screen, so the element stays visible on any
+        // aspect ratio. Top-anchored y=968-1028 put the power bar and
+        // SHOOT below the visible area on every display shorter than
+        // 1028 game units (all wide landscape phones + the 1920x943
+        // headless viewport).
+        private void PlaceBottom(Transform t, float x, float yBottom, float w, float h)
+        {
+            var rt = t.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(0, 0);
+            rt.offsetMin = new Vector2(x, yBottom); rt.offsetMax = new Vector2(x + w, yBottom + h);
+        }
         private Button MakeButton(Transform parent, string key, string text, float x, float yTop, float w, float h, int fontSize, Color color)
         {
             var go = new GameObject("Btn_" + text); go.transform.SetParent(parent, false);
@@ -290,9 +303,10 @@ namespace TienLen.MiniGames
                     var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
                 }
             }
-            // Power bar + SHOOT
+            // Power bar + SHOOT (bottom-anchored: same position on a
+            // 16:9 screen, always visible on wider displays).
             var powerLabel = MakeText(panel.transform, "POWER", 22, TextAnchor.MiddleLeft); powerLabel.fontStyle = FontStyle.Bold;
-            PlacePx(powerLabel.transform, 120, 968, 150, 56);
+            PlaceBottom(powerLabel.transform, 120, 56, 150, 56);
             if (IsKh)
             {
                 var sp = LabelSprite("power");
@@ -300,17 +314,18 @@ namespace TienLen.MiniGames
                 {
                     powerLabel.gameObject.SetActive(false);
                     var pi = MakePanel(panel.transform, Color.white, sp); pi.preserveAspect = true; pi.raycastTarget = false;
-                    PlacePx(pi.transform, 120, 968, 150, 56);
+                    PlaceBottom(pi.transform, 120, 56, 150, 56);
                 }
             }
             var barBg = MakePanel(panel.transform, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite);
-            PlacePx(barBg.transform, 290, 980, 580, 34);
+            PlaceBottom(barBg.transform, 290, 66, 580, 34);
             powerBarRt = barBg.GetComponent<RectTransform>();
             powerFill = MakePanel(panel.transform, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite);
             powerFill.raycastTarget = false;
             powerText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); powerText.fontStyle = FontStyle.Bold;
-            PlacePx(powerText.transform, 880, 975, 90, 44);
+            PlaceBottom(powerText.transform, 880, 61, 90, 44);
             shootBtn = MakeButton(panel.transform, "shoot", "SHOOT", 1500, 968, 300, 60, 24, new Color(0.95f, 0.65f, 0.05f));
+            PlaceBottom(shootBtn.transform, 1500, 52, 300, 60);
             shootBtn.onClick.AddListener(OnShoot);
 
             BuildInfoPanel();
@@ -325,8 +340,16 @@ namespace TienLen.MiniGames
             var rt = infoPanel.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(infoPanel.transform, new Color(0.08f, 0.32f, 0.28f), CardView.RoundedSprite);
             PlacePx(card.transform, 560, 220, 800, 640);
+            // Game icon in the header (same art as the enlarged lobby card).
+            var iconTex = Resources.Load<Texture2D>("MiniGames/icon_snooker");
+            if (iconTex != null)
+            {
+                var iconSp = Sprite.Create(iconTex, new Rect(0, 0, iconTex.width, iconTex.height), new Vector2(0.5f, 0.5f), 100f);
+                var icon = MakePanel(infoPanel.transform, Color.white, iconSp); icon.preserveAspect = true; icon.raycastTarget = false;
+                PlacePx(icon.transform, 600, 242, 96, 96);
+            }
             var title = MakeText(infoPanel.transform, "SNOOKER", 44, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(title.transform, 600, 250, 720, 80);
+            PlacePx(title.transform, 706, 250, 614, 80);
             string how = IsKh
                 ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nបាញ់ខុស = ឆ្លាស់វេនឲ្យបុត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\n\nអូសលើតុដើម្បីតម្រង់ទិស\nអូសរបារកម្លាំង រួចចុច SHOOT"
                 : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again\nMiss = bot's turn\nFirst to pot all 6 wins\n\nDrag on the table to aim\nDrag the power bar, then tap SHOOT";
@@ -345,8 +368,10 @@ namespace TienLen.MiniGames
         {
             if (UI == null) return;
             var av = UI.GetAvatarSprite(); var fr = UI.GetFrameSprite();
-            if (profileAvatarImg != null && av != null) profileAvatarImg.sprite = av;
-            if (profileFrameImg != null && fr != null) profileFrameImg.sprite = fr;
+            // A null sprite renders as a WHITE box: hide the image instead
+            // of leaving a missing-image rectangle on screen.
+            if (profileAvatarImg != null) { if (av != null) profileAvatarImg.sprite = av; profileAvatarImg.gameObject.SetActive(av != null); }
+            if (profileFrameImg != null) { if (fr != null) profileFrameImg.sprite = fr; profileFrameImg.gameObject.SetActive(fr != null); }
         }
 
         // ---------- game flow ----------
@@ -364,7 +389,7 @@ namespace TienLen.MiniGames
         private void UpdatePowerFill()
         {
             if (powerFill == null) return;
-            PlacePx(powerFill.transform, 290, 980, 580f * power, 34);
+            PlaceBottom(powerFill.transform, 290, 66, 580f * power, 34);
         }
         private void RebuildBalls()
         {

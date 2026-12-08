@@ -230,15 +230,23 @@ namespace TienLen.MiniGames.Ouk
             var drt = dim.GetComponent<RectTransform>(); drt.anchorMin = Vector2.zero; drt.anchorMax = Vector2.one; drt.offsetMin = Vector2.zero; drt.offsetMax = Vector2.zero;
             var card = MakePanel(infoPanel.transform, new Color(0.07f, 0.25f, 0.22f), CardView.RoundedSprite);
             PlacePx(card.transform, 510, 220, 900, 640);
+            // Game icon in the header (same art as the enlarged lobby card).
+            var iconTex = Resources.Load<Texture2D>("MiniGames/icon_ouk");
+            if (iconTex != null)
+            {
+                var iconSp = Sprite.Create(iconTex, new Rect(0, 0, iconTex.width, iconTex.height), new Vector2(0.5f, 0.5f), 100f);
+                var icon = MakePanel(infoPanel.transform, Color.white, iconSp); icon.preserveAspect = true; icon.raycastTarget = false;
+                PlacePx(icon.transform, 555, 238, 96, 96);
+            }
             var t = MakeText(infoPanel.transform, IsKh ? "អុកចត្រង្គ" : "KHMER CHESS", 40, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold; t.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(t.transform, 510, 250, 900, 70);
+            PlacePx(t.transform, 665, 250, 745, 70);
             string how = IsKh
                 ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nលេងឥតគិតថ្លៃ — មិនត្រូវការកាក់ទេ។"
                 : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way • Neang: 1 step diagonally\nRua: straight, any distance • Ma: L-shape\nTrey: 1 step diagonally or forward • Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play — no coins needed.";
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
             PlacePx(body.transform, 560, 340, 800, 360);
             var play = MakeButton(infoPanel.transform, null, "PLAY", 810, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
-            play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; NewGame(); });
+            play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; NewGame(); RefreshCoins(); RefreshProfileAvatar(); });
             infoPanel.SetActive(false);
         }
 
@@ -270,7 +278,7 @@ namespace TienLen.MiniGames.Ouk
             if (!infoShown && infoPanel != null) infoPanel.SetActive(true);
         }
 
-        public void ShowInfo() { if (panel != null) { panel.SetActive(true); infoPanel.SetActive(true); } }
+        public void ShowInfo() { if (panel != null) { panel.SetActive(true); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); } }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
         public void Hide() { if (panel != null) panel.SetActive(false); }
 
@@ -280,8 +288,10 @@ namespace TienLen.MiniGames.Ouk
         {
             if (UI == null) return;
             var av = UI.GetAvatarSprite(); var fr = UI.GetFrameSprite();
-            if (profileAvatarImg != null && av != null) profileAvatarImg.sprite = av;
-            if (profileFrameImg != null && fr != null) profileFrameImg.sprite = fr;
+            // A null sprite renders as a WHITE box: hide the image instead
+            // of leaving a missing-image rectangle on screen.
+            if (profileAvatarImg != null) { if (av != null) profileAvatarImg.sprite = av; profileAvatarImg.gameObject.SetActive(av != null); }
+            if (profileFrameImg != null) { if (fr != null) profileFrameImg.sprite = fr; profileFrameImg.gameObject.SetActive(fr != null); }
         }
 
         private void SetStatus(string s) { if (statusText != null) statusText.text = s; }

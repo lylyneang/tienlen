@@ -23,7 +23,6 @@ namespace TienLen.MiniGames.Dominoes
 
         // ----- layout (pixels, 1920x1080 reference, origin top-left) -----
         private const float ChainY = 400f;
-        private const float HandY = 950f;
         private const float HandTileW = 110f, HandTileH = 55f;
 
         // ----- state -----
@@ -107,6 +106,18 @@ namespace TienLen.MiniGames.Dominoes
             var rt = t.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(0, 1);
             rt.offsetMin = new Vector2(x, -yTop - h); rt.offsetMax = new Vector2(x + w, -yTop);
+        }
+
+        // Bottom-anchored placement: yBottom is the distance from the
+        // bottom edge of the screen, so the element stays visible on any
+        // aspect ratio. Top-anchored y=950 put the human hand below the
+        // visible area on every display shorter than 1005 game units
+        // (all wide landscape phones + the 1920x943 headless viewport).
+        private void PlaceBottom(Transform t, float x, float yBottom, float w, float h)
+        {
+            var rt = t.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(0, 0);
+            rt.offsetMin = new Vector2(x, yBottom); rt.offsetMax = new Vector2(x + w, yBottom + h);
         }
 
         private Button MakeButton(Transform parent, string key, string text, float x, float yTop, float w, float h, int fontSize, Color color)
@@ -284,10 +295,21 @@ namespace TienLen.MiniGames.Dominoes
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             Color brown = new Color(0.35f, 0.22f, 0.12f);
 
+            // Game icon in the header (same art as the enlarged lobby card).
+            var iconSp = LoadSprite("MiniGames", "icon_dominoes");
+            if (iconSp != null)
+            {
+                var ic = MakePanel(infoPanel.transform, Color.white, iconSp);
+                ic.preserveAspect = true; ic.raycastTarget = false;
+                var ict = ic.GetComponent<RectTransform>();
+                ict.anchorMin = new Vector2(0.04f, 0.83f); ict.anchorMax = new Vector2(0.17f, 0.97f);
+                ict.offsetMin = Vector2.zero; ict.offsetMax = Vector2.zero;
+            }
+
             var title = MakeText(infoPanel.transform, "DOMINOES", 38, TextAnchor.MiddleCenter);
             title.fontStyle = FontStyle.Bold; title.color = brown;
             var trt = title.GetComponent<RectTransform>();
-            trt.anchorMin = new Vector2(0.05f, 0.84f); trt.anchorMax = new Vector2(0.95f, 0.96f);
+            trt.anchorMin = new Vector2(0.19f, 0.84f); trt.anchorMax = new Vector2(0.96f, 0.96f);
             trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
             if (IsKh)
             {
@@ -298,7 +320,7 @@ namespace TienLen.MiniGames.Dominoes
                     var ti = MakePanel(infoPanel.transform, Color.white, sp);
                     ti.preserveAspect = true; ti.raycastTarget = false;
                     var irt = ti.GetComponent<RectTransform>();
-                    irt.anchorMin = new Vector2(0.25f, 0.84f); irt.anchorMax = new Vector2(0.75f, 0.96f);
+                    irt.anchorMin = new Vector2(0.30f, 0.84f); irt.anchorMax = new Vector2(0.80f, 0.96f);
                     irt.offsetMin = Vector2.zero; irt.offsetMax = Vector2.zero;
                 }
             }
@@ -374,8 +396,10 @@ namespace TienLen.MiniGames.Dominoes
             if (UI == null) return;
             var av = UI.GetAvatarSprite();
             var fr = UI.GetFrameSprite();
-            if (profileAvatarImg != null && av != null) profileAvatarImg.sprite = av;
-            if (profileFrameImg != null && fr != null) profileFrameImg.sprite = fr;
+            // A null sprite renders as a WHITE box: hide the image instead
+            // of leaving a missing-image rectangle on screen.
+            if (profileAvatarImg != null) { if (av != null) profileAvatarImg.sprite = av; profileAvatarImg.gameObject.SetActive(av != null); }
+            if (profileFrameImg != null) { if (fr != null) profileFrameImg.sprite = fr; profileFrameImg.gameObject.SetActive(fr != null); }
         }
 
         private void SetStatus(string s) { if (statusText != null) statusText.text = s; }
@@ -439,9 +463,17 @@ namespace TienLen.MiniGames.Dominoes
             DominoEnd end;
             if (engine.BotChooseMove(p, out idx, out end))
             {
-                bool ended = engine.PlayTile(p, idx, end);
+                // NOTE: DominoEngine.PlayTile returns true for ANY legal
+                // play, NOT for game end. The old code read it as
+                // "ended", so EVERY bot move popped the YOU LOSE panel
+                // and skipped AdvanceTurn (botTimer never reset, so the
+                // bot then played every frame: whole games "finished"
+                // in ~5 s and PLAY AGAIN looked stuck because the panel
+                // re-appeared at once). Game end is engine.GameOver.
+                engine.PlayTile(p, idx, end);
                 SoundManager.Card();
-                if (ended) { Rebuild(); EndGame(p); return; }
+                Rebuild();
+                if (engine.GameOver) { EndGame(p); return; }
                 AdvanceTurn();
             }
             else
@@ -465,16 +497,16 @@ namespace TienLen.MiniGames.Dominoes
                 var t = engine.Hands[0][i];
                 if (engine.CanPlayOn(t, DominoEnd.Left))
                 {
-                    bool ended = engine.PlayTile(0, i, DominoEnd.Left);
+                    engine.PlayTile(0, i, DominoEnd.Left);
                     SoundManager.Card(); Rebuild();
-                    if (ended) { EndGame(0); return; }
+                    if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
                 }
                 else if (engine.CanPlayOn(t, DominoEnd.Right))
                 {
-                    bool ended = engine.PlayTile(0, i, DominoEnd.Right);
+                    engine.PlayTile(0, i, DominoEnd.Right);
                     SoundManager.Card(); Rebuild();
-                    if (ended) { EndGame(0); return; }
+                    if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
                 }
                 else SetStatus(IsKh ? "បៀរនេះមិនត្រូវនឹងចុងណាមួយទេ" : "That tile doesn't match either end");
@@ -496,10 +528,12 @@ namespace TienLen.MiniGames.Dominoes
                 SetStatus(IsKh ? "មិនត្រូវនឹងចុងនេះទេ" : "Doesn't match that end");
                 return;
             }
-            bool ended = engine.PlayTile(0, selIndex, end);
+            // (Same PlayTile note as BotTurn: the return value means
+            // "legal play", not "game ended" — game end is GameOver.)
+            engine.PlayTile(0, selIndex, end);
             SoundManager.Card();
             Rebuild();
-            if (ended) { EndGame(0); return; }
+            if (engine.GameOver) { EndGame(0); return; }
             AdvanceTurn();
         }
 
@@ -620,7 +654,11 @@ namespace TienLen.MiniGames.Dominoes
                 bool selected = i == selIndex;
                 bg.color = selected ? new Color(1f, 0.93f, 0.55f) : Color.white;
                 float lift = selected ? 12f : 0f;
-                PlacePx(go.transform, hx, HandY - lift, HandTileW, HandTileH);
+                // Bottom-anchored: the hand is always on screen (was
+                // PlacePx y=HandY 950 — below the visible area on any
+                // display shorter than 1005 game units, so the hand
+                // tiles never rendered). Selected tile sits 12 higher.
+                PlaceBottom(go.transform, hx, 20f + lift, HandTileW, HandTileH);
                 var b = go.AddComponent<Button>();
                 b.targetGraphic = bg;
                 int idx = i;
