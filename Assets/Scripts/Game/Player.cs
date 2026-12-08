@@ -76,8 +76,9 @@ namespace TienLen.Game
         }
 
         // All structurally valid combos in the hand (singles, pairs, triples, quads,
-        // triple+single, straights, consecutive pairs), with suit variants where the
-        // high card matters for beating the table.
+        // straights, consecutive pairs), with suit variants where the
+        // high card matters for beating the table. Southern Tien Len has
+        // NO triple+single (3+1) combo, so none is generated here.
         static List<Combo> GenerateCombos(List<Card> hand)
         {
             var result = new List<Combo>();
@@ -92,9 +93,6 @@ namespace TienLen.Game
                 if (cs.Count >= 3)
                 {
                     foreach (var tr in HandEvaluator.Combinations(cs, 3)) Add(tr);
-                    // triple + one kicker (kicker strength does not affect comparisons)
-                    foreach (var tr in HandEvaluator.Combinations(cs, 3))
-                        foreach (var og in byRank) if (og.Key != g.Key) Add(new List<Card>(tr) { og.OrderBy(c => c.Strength).First() });
                 }
                 if (cs.Count >= 4) Add(new List<Card>(cs));
             }

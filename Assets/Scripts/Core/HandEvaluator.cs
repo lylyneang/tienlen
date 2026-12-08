@@ -1,7 +1,7 @@
 using System.Collections.Generic; using System.Linq;
 namespace TienLen.Core
 {
-    public enum ComboType { None, Single, Pair, Triple, TripleWithSingle, Straight, ConsecutivePairs, FourOfAKind }
+    public enum ComboType { None, Single, Pair, Triple, Straight, ConsecutivePairs, FourOfAKind }
 
     public class Combo
     {
@@ -39,12 +39,8 @@ namespace TienLen.Core
             if (n == 2 && sameRank) { combo.Type = ComboType.Pair; return combo; }
             if (n == 3 && sameRank) { combo.Type = ComboType.Triple; return combo; }
             if (n == 4 && sameRank) { combo.Type = ComboType.FourOfAKind; return combo; }
-            if (n == 4)
-            {
-                // Triple + single (three of a kind with a kicker)
-                var groups = cards.GroupBy(c => c.Rank).ToList();
-                if (groups.Any(g => g.Count() == 3)) { combo.Type = ComboType.TripleWithSingle; combo.HighCard = groups.First(g => g.Count() == 3).OrderBy(c => c.Strength).Last(); return combo; }
-            }
+            // Southern Tien Len has NO triple+single (3+1) combo: a triple
+            // with a kicker is not a valid play and falls through to None.
             if (n >= 3 && !ranks.Contains(15)) // no 2s in straights / consecutive pairs
             {
                 var distinct = ranks.Distinct().OrderBy(r => r).ToList();
@@ -76,7 +72,13 @@ namespace TienLen.Core
         {
             if (next == null || !next.IsValid) return false;
             if (current == null || !current.IsValid) return true; // leading a new round: any valid combo
-            if (next.IsBomb && current.IsBomb) return next.BombPower > current.BombPower;
+            if (next.IsBomb && current.IsBomb)
+            {
+                // Equal bomb power: the HIGHER bomb chops the lower one
+                // (4444 chops 3333; a higher 3-pair run chops a lower one).
+                if (next.BombPower != current.BombPower) return next.BombPower > current.BombPower;
+                return next.HighCard.Strength > current.HighCard.Strength;
+            }
             if (next.IsBomb)
             {
                 if (current.Type == ComboType.Single && current.HighCard.Rank == 15) return true;

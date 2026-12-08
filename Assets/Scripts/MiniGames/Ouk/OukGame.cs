@@ -247,6 +247,11 @@ namespace TienLen.MiniGames.Ouk
             PlacePx(body.transform, 560, 340, 800, 360);
             var play = MakeButton(infoPanel.transform, null, "PLAY", 810, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
             play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; NewGame(); RefreshCoins(); RefreshProfileAvatar(); });
+            // X (close): go back to the lobby without pressing PLAY.
+            var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1330, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
+            var xT = closeBtn.GetComponentInChildren<Text>();
+            if (xT != null) xT.color = Color.white;
             infoPanel.SetActive(false);
         }
 

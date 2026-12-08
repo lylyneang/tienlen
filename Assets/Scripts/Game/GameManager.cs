@@ -19,6 +19,7 @@ namespace TienLen.Game
         public int PassCount;
         public bool IsFirstTurnOfFirstGame = true;
         public bool GameOver;
+        private int lastWinner = -1; // winner of the previous game: leads the next one
         public UIManager UI;
         private readonly System.Random rng = new System.Random();
         private bool waitingForHuman;
@@ -38,15 +39,32 @@ namespace TienLen.Game
             for (int i = 0; i < 4; i++) Players[i].Hand = hands[i];
             TableCombo = null; PassCount = 0; GameOver = false; waitingForHuman = false; SeenCards.Clear();
 
+            // The 3 of Spades MUST be played on the first turn of the FIRST
+            // game only: reset the flag here (before the instant-win check)
+            // so a first game that ended on an instant win cannot leak the
+            // forced 3 of Spades into the next game.
+            IsFirstTurnOfFirstGame = lastWinner < 0;
+
             // Instant win check
             for (int i = 0; i < 4; i++)
                 if (HandEvaluator.HasInstantWin(Players[i].Hand)) { FinishGame(i, instant: true); return; }
 
-            // Player holding 3 of Spades starts. On the first turn of the first game, 3 of Spades MUST be played.
-            CurrentPlayerIndex = Players.FindIndex(p => p.Hand.Any(c => c.IsThreeOfSpades));
-            LastPlayerWhoPlayed = CurrentPlayerIndex;
-            SoundManager.Deal();
-            UI.ShowMessage(Players[CurrentPlayerIndex].Name + " starts (has the 3 of Spades)");
+            // Leader: game 1 starts with the 3 of Spades holder; later
+            // games are led by the previous game's winner.
+            if (lastWinner >= 0)
+            {
+                CurrentPlayerIndex = lastWinner;
+                LastPlayerWhoPlayed = CurrentPlayerIndex;
+                SoundManager.Deal();
+                UI.ShowMessage(Players[CurrentPlayerIndex].Name + " leads (won the last game)");
+            }
+            else
+            {
+                CurrentPlayerIndex = Players.FindIndex(p => p.Hand.Any(c => c.IsThreeOfSpades));
+                LastPlayerWhoPlayed = CurrentPlayerIndex;
+                SoundManager.Deal();
+                UI.ShowMessage(Players[CurrentPlayerIndex].Name + " starts (has the 3 of Spades)");
+            }
             UI.RefreshAll();
             AdvanceTurn();
         }
@@ -77,12 +95,25 @@ namespace TienLen.Game
         {
             if (!waitingForHuman || GameOver) return;
             if (selected == null) selected = new List<Card>();
+            // Forced first turn: if the player selected a valid combo
+            // containing the 3 of Spades (a pair, a straight, ...), play
+            // THAT combo — do not shrink it to the single 3 of Spades.
+            if (MustPlayThree() && selected.Count > 0 && selected.Any(c => c.IsThreeOfSpades))
+            {
+                var selCombo = HandEvaluator.Evaluate(selected);
+                if (selCombo.IsValid && HandEvaluator.CanBeat(selCombo, TableCombo))
+                {
+                    waitingForHuman = false; UI.SetHumanTurn(false, false); DoPlay(selected); return;
+                }
+                // else fall through to the normal validation messages below.
+            }
             if (selected.Count == 0)
             {
                 // V6 fix: tapping Play with no card selected used to do nothing
                 // visible at all ("tap Play but the game stays still").
                 // First turn of the first game the 3 of Spades MUST be played,
-                // so if the human holds it, play it for them.
+                // so if the human holds it, play it for them — but ONLY when
+                // nothing is selected (see the combo check above).
                 if (MustPlayThree())
                 {
                     var three = Human.Hand.FirstOrDefault(c => c.IsThreeOfSpades);
@@ -131,9 +162,19 @@ namespace TienLen.Game
             AdvanceTurn();
         }
 
+        // Called when the player exits the table mid-game: stop the pending
+        // AI turn so the abandoned game cannot keep playing behind the lobby.
+        public void StopGame()
+        {
+            GameOver = true;
+            waitingForHuman = false;
+            StopAllCoroutines();
+        }
+
         void FinishGame(int winnerIndex, bool instant)
         {
             GameOver = true;
+            lastWinner = winnerIndex; // the winner leads the next game
             bool humanWon = winnerIndex == 0;
             if (humanWon) CoinWallet.Add(WinReward); else CoinWallet.Add(-EntryFee);
             if (humanWon) SoundManager.Win(); else SoundManager.Lose();

@@ -358,6 +358,11 @@ namespace TienLen.MiniGames
             PlacePx(howText.transform, 620, 350, 680, 360);
             var playBtn = MakeButton(infoPanel.transform, "play", "PLAY", 760, 740, 400, 80, 30, new Color(0.95f, 0.65f, 0.05f));
             playBtn.onClick.AddListener(() => { SoundManager.Click(); started = true; infoPanel.SetActive(false); UpdateGuide(); });
+            // X (close): go back to the lobby without pressing PLAY.
+            var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1290, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
+            var xT = closeBtn.GetComponentInChildren<Text>();
+            if (xT != null) xT.color = Color.white;
         }
 
         public void Show() { if (gameOver) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
@@ -386,6 +391,17 @@ namespace TienLen.MiniGames
             SetStatus(IsKh ? "ចុច PLAY ដើម្បីចាប់ផ្តើម" : "Tap PLAY to start");
             RefreshScore(); RebuildBalls(); UpdatePowerFill(); UpdateGuide();
         }
+        // Rematch from the results panel: start straight into the game,
+        // without showing the how-to panel again.
+        public void NewGameDirect()
+        {
+            NewGame();
+            started = true;
+            if (infoPanel != null) infoPanel.SetActive(false);
+            SetStatus("");
+            UpdateGuide();
+        }
+
         private void UpdatePowerFill()
         {
             if (powerFill == null) return;

@@ -28,7 +28,7 @@ namespace TienLen.UI
         private Button playButton, passButton;
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
-        private Button storeButton, checkinButton, noAdsButton, friendButton, inboxButton;
+        private Button storeButton, checkinButton, noAdsButton, friendButton, inboxButton, freeCoinsLobbyButton;
         private Button lobbyExitButton, lobbyPlayButton, coinBarButton;
         private GameObject getCoinsPanel, coinShopPanel;
         private Button getCoinsCloseButton, panelWatchAdButton, panelInviteButton, panelBuyButton;
@@ -100,7 +100,6 @@ namespace TienLen.UI
         private static readonly Suit[] RoomFaceSuitB = { Suit.Clubs, Suit.Hearts, Suit.Hearts, Suit.Hearts, Suit.Hearts };
         private static Sprite FrameSprite(string name) { return LoadSprite("Frames", name); }
         private float lastManualTap = -10f;
-        private int tapCount; // tap test: counts touches seen by Update()
         private GameObject menuPanel, gameOverPanel, joinPanel;
         private Text gameOverText, joinVariantText;
         private Button joinQuickButton, joinCloseButton, joinLeftButton, joinRightButton;
@@ -366,7 +365,7 @@ namespace TienLen.UI
             tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
             tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
             Place(tableExitButton.transform, new Vector2(0.943f, 0.905f), new Vector2(0.995f, 0.98f));
-            tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; menuPanel.SetActive(true); RefreshAll(); });
+            tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
             turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.265f), new Vector2(0.70f, 0.325f));
@@ -506,7 +505,7 @@ namespace TienLen.UI
             // Gold CHECK-IN button right of the coins counter (final lobby
             // look): calendar icon + dark label, opens the daily check-in.
             // (The old "+" button is gone — the coins pill itself opens Get Coins.)
-            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.08f, 0.35f, 0.25f)); Place(checkinButton.transform, new Vector2(0.685f, 0.905f), new Vector2(0.80f, 0.98f));
+            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.55f, 0.12f, 0.10f)); Place(checkinButton.transform, new Vector2(0.685f, 0.905f), new Vector2(0.80f, 0.98f));
             ShrinkButtonLabel(checkinButton, new Vector2(0.22f, 0.16f), new Vector2(0.97f, 0.84f));
             TintButtonLabel(checkinButton, new Color(1f, 0.85f, 0.4f));
             var calSp = ArtSprite("calendar");
@@ -515,7 +514,7 @@ namespace TienLen.UI
 
             // Top-right: SETTINGS gear + red EXIT (the approved lobby look).
             // Settings moved here from the bottom-right corner.
-            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.08f, 0.25f, 0.20f)); Place(menuSettingsButton.transform, new Vector2(0.805f, 0.905f), new Vector2(0.885f, 0.98f));
+            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.38f, 0.09f, 0.09f)); Place(menuSettingsButton.transform, new Vector2(0.805f, 0.905f), new Vector2(0.885f, 0.98f));
             menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
             TintButtonLabel(menuSettingsButton, new Color(1f, 0.85f, 0.4f));
             lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(0.89f, 0.905f), new Vector2(0.985f, 0.98f));
@@ -564,9 +563,9 @@ namespace TienLen.UI
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
 
             // Bottom-right: Free Coins (ad, +5,000 coins per completed view).
-            var freeCoinsButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsButton.transform, new Vector2(0.68f, 0.01f), new Vector2(0.98f, 0.075f));
-            var freeAmt = MakeText(freeCoinsButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
-            freeCoinsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
+            freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.68f, 0.01f), new Vector2(0.98f, 0.075f));
+            var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
+            freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
 
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
@@ -784,7 +783,7 @@ namespace TienLen.UI
             getCoinsPanel = new GameObject("GetCoins"); getCoinsPanel.transform.SetParent(parent, false);
             var rim = getCoinsPanel.AddComponent<Image>(); rim.sprite = Rounded; rim.color = new Color(0.85f, 0.68f, 0.25f); rim.type = Image.Type.Sliced;
             Place(getCoinsPanel.transform, new Vector2(0.19f, 0.10f), new Vector2(0.81f, 0.90f));
-            var bg = MakePanel(getCoinsPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
+            var bg = MakePanel(getCoinsPanel.transform, new Color(0.32f, 0.07f, 0.08f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
             Color gold = new Color(1f, 0.85f, 0.4f);
             var title = MakeLabel(getCoinsPanel.transform, "getcoins", "GET FREE COINS", 34, TextAnchor.MiddleCenter); SetLabelColor(title, gold);
             Place(title.transform, new Vector2(0.10f, 0.82f), new Vector2(0.90f, 0.94f));
@@ -830,7 +829,7 @@ namespace TienLen.UI
             coinShopPanel = new GameObject("CoinShop"); coinShopPanel.transform.SetParent(parent, false);
             var rim = coinShopPanel.AddComponent<Image>(); rim.sprite = Rounded; rim.color = new Color(0.85f, 0.68f, 0.25f); rim.type = Image.Type.Sliced;
             Place(coinShopPanel.transform, new Vector2(0.08f, 0.03f), new Vector2(0.92f, 0.97f));
-            var bg = MakePanel(coinShopPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
+            var bg = MakePanel(coinShopPanel.transform, new Color(0.32f, 0.07f, 0.08f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
             Color gold = new Color(1f, 0.85f, 0.4f);
             Color brown = new Color(0.30f, 0.13f, 0.08f);
             var title = MakeLabel(coinShopPanel.transform, "store", "SHOP", 36, TextAnchor.MiddleCenter); SetLabelColor(title, gold);
@@ -1040,7 +1039,7 @@ namespace TienLen.UI
             // Win reward pill (mini-games are FREE — no entry fee, no coin
             // selector; the reward amount is still to be decided by the
             // user, so it shows +0 for now).
-            var winPill = MakePanel(miniInfoPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(winPill.transform, new Vector2(0.06f, 0.62f), new Vector2(0.94f, 0.72f));
+            var winPill = MakePanel(miniInfoPanel.transform, new Color(0.32f, 0.07f, 0.08f), Rounded); Place(winPill.transform, new Vector2(0.06f, 0.62f), new Vector2(0.94f, 0.72f));
             var winL = MakeLabel(winPill.transform, "winreward", "WIN REWARD", 16, TextAnchor.MiddleLeft); SetLabelColor(winL, gold); Place(winL.transform, new Vector2(0.05f, 0.10f), new Vector2(0.48f, 0.90f));
             miniInfoWinValue = MakeText(winPill.transform, "", 18, TextAnchor.MiddleLeft); miniInfoWinValue.fontStyle = FontStyle.Bold; miniInfoWinValue.color = gold; Place(miniInfoWinValue.transform, new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.95f));
 
@@ -1091,7 +1090,7 @@ namespace TienLen.UI
             miniResultsPanel = new GameObject("MiniResults"); miniResultsPanel.transform.SetParent(parent, false);
             var rim = miniResultsPanel.AddComponent<Image>(); rim.sprite = Rounded; rim.color = new Color(0.85f, 0.68f, 0.25f); rim.type = Image.Type.Sliced;
             Place(miniResultsPanel.transform, new Vector2(0.26f, 0.18f), new Vector2(0.74f, 0.82f));
-            var bg = MakePanel(miniResultsPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
+            var bg = MakePanel(miniResultsPanel.transform, new Color(0.32f, 0.07f, 0.08f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
             miniResultsTitleImg = MakePanel(miniResultsPanel.transform, Color.white, null); miniResultsTitleImg.preserveAspect = true; miniResultsTitleImg.raycastTarget = false;
             Place(miniResultsTitleImg.transform, new Vector2(0.10f, 0.68f), new Vector2(0.90f, 0.88f)); miniResultsTitleImg.gameObject.SetActive(false);
             miniResultsTitleText = MakeText(miniResultsPanel.transform, "YOU WIN!", 44, TextAnchor.MiddleCenter); miniResultsTitleText.fontStyle = FontStyle.Bold; miniResultsTitleText.color = new Color(1f, 0.85f, 0.4f);
@@ -1204,7 +1203,8 @@ namespace TienLen.UI
             else if (lastMiniGame == 2)
             {
                 HideMiniGameResult();
-                if (snooker != null) { snooker.NewGame(); snooker.RefreshCoins(); }
+                // Rematch: start straight into the game, no how-to panel again.
+                if (snooker != null) { snooker.NewGameDirect(); snooker.RefreshCoins(); }
                 RefreshAll();
             }
             else { HideMiniGameResult(); }
@@ -1254,7 +1254,7 @@ namespace TienLen.UI
         void OpenMiniInfo(int i)
         {
             miniInfoGame = i;
-            lastMiniWinReward = 0; // placeholder — the user still has to confirm the mini-game win reward
+            lastMiniWinReward = 5000; // mini-game win reward: +5,000 coins (Neang's fixed number)
             RefreshMiniInfo();
             miniInfoPanel.SetActive(true);
         }
@@ -1283,7 +1283,7 @@ namespace TienLen.UI
                 miniInfoNameImg.gameObject.SetActive(false); miniInfoNameText.gameObject.SetActive(true); miniInfoNameText.text = en[miniInfoGame];
                 miniInfoHowtoImg.gameObject.SetActive(false); miniInfoHowtoText.gameObject.SetActive(true); miniInfoHowtoText.text = enHowto[miniInfoGame];
             }
-            if (miniInfoWinValue != null) miniInfoWinValue.text = "+" + FmtCoins(lastMiniWinReward); // free play: +0 placeholder, reward still to be confirmed
+            if (miniInfoWinValue != null) miniInfoWinValue.text = "+" + FmtCoins(lastMiniWinReward); // free play: win +5,000 coins
             if (miniInfoStatusText != null) miniInfoStatusText.text = "";
             RefreshMiniInfoDeck();
         }
@@ -1365,7 +1365,7 @@ namespace TienLen.UI
             for (int i = 0; i < n; i++)
             {
                 if (roomCardImages != null && roomCardImages[i] != null)
-                    roomCardImages[i].color = i == selectedRoom ? new Color(0.10f, 0.55f, 0.50f) : new Color(0.06f, 0.38f, 0.36f);
+                    roomCardImages[i].color = i == selectedRoom ? new Color(0.58f, 0.13f, 0.11f) : new Color(0.30f, 0.06f, 0.07f); // red/gold theme: bright red when selected, dark red otherwise (was teal)
                 if (roomPlayButtons != null && roomPlayButtons[i] != null)
                     roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
             }
@@ -1396,7 +1396,13 @@ namespace TienLen.UI
         {
             AdManager.Instance.ShowRewarded(ok =>
             {
-                if (!ok) return;
+                if (!ok)
+                {
+                    // A failed ad must not fail silently: say so.
+                    if (menuMessageText != null) menuMessageText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ — សាកម្តងទៀត" : "No ad ready, try again";
+                    if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ — សាកម្តងទៀត" : "No ad ready, try again";
+                    return;
+                }
                 CoinWallet.Add(5000); RefreshAll();
                 if (checkinPanel != null && checkinPanel.activeSelf) RefreshCheckinPanel();
                 if (menuMessageText != null) menuMessageText.text = Kh ? "+5,000 កាក់!" : "+5,000 coins!";
@@ -2008,7 +2014,7 @@ namespace TienLen.UI
                 else if (panelInviteButton != null && RectTransformUtility.RectangleContainsScreenPoint(panelInviteButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; ShareInviteLink(); }
                 else if (panelBuyButton != null && RectTransformUtility.RectangleContainsScreenPoint(panelBuyButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; if (coinShopPanel != null) coinShopPanel.SetActive(true); getCoinsPanel.SetActive(false); }
+                { lastManualTap = Time.time; shopReturnPanel = getCoinsPanel; if (coinShopPanel != null) coinShopPanel.SetActive(true); getCoinsPanel.SetActive(false); }
                 return;
             }
             if (coinShopPanel != null && coinShopPanel.activeSelf)
@@ -2073,10 +2079,6 @@ namespace TienLen.UI
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
-                // Tap test: any touch on the menu shows "Tap 1", "Tap 2"... in
-                // the gold text, so Neang can see touches reach the game.
-                tapCount++;
-                if (menuMessageText != null) menuMessageText.text = "Tap " + tapCount;
                 if (menuPlayButton != null && menuPlayButton.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(menuPlayButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenJoinTable(); }
                 else if (lobbyPlayButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyPlayButton.GetComponent<RectTransform>(), pos, null))
@@ -2099,6 +2101,8 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; DoFriend(); }
                 else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; DoInbox(); }
+                else if (freeCoinsLobbyButton != null && RectTransformUtility.RectangleContainsScreenPoint(freeCoinsLobbyButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; WatchAdForCoins(); }
                 else if (miniButtons != null)
                 {
                     for (int i = 0; i < miniButtons.Length; i++)
@@ -2126,7 +2130,7 @@ namespace TienLen.UI
             // Table-screen corner buttons work on every tap, not only on the
             // human's turn.
             if (tableExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableExitButton.GetComponent<RectTransform>(), pos, null))
-            { lastManualTap = Time.time; menuPanel.SetActive(true); RefreshAll(); return; }
+            { lastManualTap = Time.time; if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); return; }
             if (tableSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableSettingsButton.GetComponent<RectTransform>(), pos, null))
             { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); return; }
 

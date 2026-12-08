@@ -498,6 +498,7 @@ namespace TienLen.MiniGames.Dominoes
                 if (engine.CanPlayOn(t, DominoEnd.Left))
                 {
                     engine.PlayTile(0, i, DominoEnd.Left);
+                    selIndex = -1; // the played tile is gone: clear the selection so a later tap cannot play whatever drifted into the old index
                     SoundManager.Card(); Rebuild();
                     if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
@@ -505,6 +506,7 @@ namespace TienLen.MiniGames.Dominoes
                 else if (engine.CanPlayOn(t, DominoEnd.Right))
                 {
                     engine.PlayTile(0, i, DominoEnd.Right);
+                    selIndex = -1;
                     SoundManager.Card(); Rebuild();
                     if (engine.GameOver) { EndGame(0); return; }
                     AdvanceTurn();
@@ -531,6 +533,7 @@ namespace TienLen.MiniGames.Dominoes
             // (Same PlayTile note as BotTurn: the return value means
             // "legal play", not "game ended" — game end is GameOver.)
             engine.PlayTile(0, selIndex, end);
+            selIndex = -1; // the played tile is gone: clear the selection so a later tap cannot play whatever drifted into the old index
             SoundManager.Card();
             Rebuild();
             if (engine.GameOver) { EndGame(0); return; }
@@ -688,12 +691,27 @@ namespace TienLen.MiniGames.Dominoes
                 movesText.text = (IsKh ? "ចលនា៖ " : "Moves: ") + engine.Moves + "    " + FormatTime(elapsed);
             // PASS is only legal with no playable tile and an empty boneyard;
             // DRAW is only legal with no playable tile and tiles left to draw.
-            if (passBtn != null)
-                passBtn.interactable = !engine.GameOver && engine.CurrentPlayer == 0
-                    && !engine.HasPlayable(0) && engine.Boneyard.Count == 0;
-            if (drawBtn != null)
-                drawBtn.interactable = !engine.GameOver && engine.CurrentPlayer == 0
-                    && !engine.HasPlayable(0) && engine.Boneyard.Count > 0;
+            SetActionEnabled(passBtn, !engine.GameOver && engine.CurrentPlayer == 0
+                    && !engine.HasPlayable(0) && engine.Boneyard.Count == 0,
+                new Color(0.25f, 0.3f, 0.4f));
+            SetActionEnabled(drawBtn, !engine.GameOver && engine.CurrentPlayer == 0
+                    && !engine.HasPlayable(0) && engine.Boneyard.Count > 0,
+                new Color(0.1f, 0.5f, 0.22f));
+        }
+
+        // A disabled button must LOOK disabled: Unity's default 0.78 grey
+        // tint is too subtle on these coloured buttons (DRAW looked
+        // enabled with an empty boneyard), and the Update() tap fallback
+        // ignores interactable, so tint explicitly here and guard the
+        // taps in Update() with interactable as well.
+        private void SetActionEnabled(Button b, bool enabled, Color normal)
+        {
+            if (b == null) return;
+            b.interactable = enabled;
+            var img = b.GetComponent<Image>();
+            if (img != null) img.color = enabled ? normal : new Color(0.32f, 0.32f, 0.32f);
+            var t = b.GetComponentInChildren<Text>();
+            if (t != null) t.color = enabled ? Color.white : new Color(0.65f, 0.65f, 0.65f);
         }
 
         // ---------- per-frame: timer, bot turns + tap fallback ----------
@@ -736,8 +754,8 @@ namespace TienLen.MiniGames.Dominoes
             if (Hit(coinsBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.OpenGetCoins(); return; }
             if (Hit(exitBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.ReturnToLobby(); return; }
             if (Hit(settingsBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.OpenSettings(); return; }
-            if (Hit(passBtn, pos)) { lastHandledTap = Time.time; OnPass(); return; }
-            if (Hit(drawBtn, pos)) { lastHandledTap = Time.time; OnDraw(); return; }
+            if (passBtn != null && passBtn.interactable && Hit(passBtn, pos)) { lastHandledTap = Time.time; OnPass(); return; }
+            if (drawBtn != null && drawBtn.interactable && Hit(drawBtn, pos)) { lastHandledTap = Time.time; OnDraw(); return; }
             if (Hit(sortBtn, pos)) { lastHandledTap = Time.time; OnSort(); return; }
             if (selIndex >= 0)
             {
