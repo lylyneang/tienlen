@@ -23,7 +23,7 @@ namespace TienLen.Game
         private readonly System.Random rng = new System.Random();
         private bool waitingForHuman;
 
-        public Player Human { get { return Players[0]; } }
+        public Player Human { get { return Players.Count > 0 ? Players[0] : null; } }
         public Player Current { get { return Players[CurrentPlayerIndex]; } }
         public bool WaitingForHuman { get { return waitingForHuman; } }
         public bool MustPlayThreeNow() { return MustPlayThree(); }

@@ -484,6 +484,9 @@ namespace TienLen.UI
             // Tappable: opens the Get Coins panel (watch ad / invite / buy).
             var coinPill = MakePanel(menuPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(coinPill.transform, new Vector2(0.545f, 0.905f), new Vector2(0.68f, 0.98f));
             menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; menuCoinText.color = new Color(0.25f, 0.15f, 0f); Place(menuCoinText.transform, Vector2.zero, Vector2.one);
+            // Set the balance right here too: if anything later in BuildUI
+            // ever aborts before RefreshAll(), the pill must still show coins.
+            menuCoinText.text = Kh ? FmtCoins(CoinWallet.Balance) : "Coins: " + FmtCoins(CoinWallet.Balance);
             if (Kh)
             {
                 var chipSp2 = ArtSprite("chip");
@@ -1430,7 +1433,11 @@ namespace TienLen.UI
             if (lobbyNameText != null) lobbyNameText.text = d;
             if (seatNameText != null) seatNameText.text = d;
             if (profileNameText != null) profileNameText.text = d;
-            if (Game != null && Game.Human != null) { string n = PlayerNamePref().Trim(); Game.Human.Name = n == "" ? "You" : n; }
+            // Boot guard: Players is EMPTY until StartNewGame runs, so
+            // Game.Human (Players[0]) used to throw ArgumentOutOfRangeException
+            // here once at boot, aborting BuildUI just before RefreshAll()
+            // and leaving the lobby coins pill empty.
+            if (Game != null && Game.Players.Count > 0 && Game.Human != null) { string n = PlayerNamePref().Trim(); Game.Human.Name = n == "" ? "You" : n; }
         }
         void SavePlayerName(string s)
         {
