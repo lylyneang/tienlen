@@ -29,6 +29,11 @@ namespace TienLen.UI
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
         private Button storeButton, checkinButton, plusButton, noAdsButton, friendButton, inboxButton;
+        private Button lobbyExitButton, lobbyPlayButton;
+        private Button[] miniButtons;
+        private GameObject comingSoonPanel; private Button comingSoonCloseButton;
+        private Image comingSoonNameImg; private Text comingSoonNameText;
+        private Solitaire solitaire;
         private Button tableSettingsButton, tableExitButton;
         private Button energyToggleButton, cardTypeButton, languageButton;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
@@ -340,7 +345,12 @@ namespace TienLen.UI
             playButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPlay(SelectedCards()); });
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
-            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform); BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
+            BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform);
+            // V21: Solitaire panel (built before Settings/Profile/Check-in so
+            // those panels render above it when opened from inside Solitaire).
+            var solGo = new GameObject("Solitaire"); solGo.transform.SetParent(canvasGo.transform, false);
+            solitaire = solGo.AddComponent<Solitaire>(); solitaire.UI = this; solitaire.Build(canvasGo.transform);
+            BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
 
@@ -350,6 +360,15 @@ namespace TienLen.UI
             menuPanel = new GameObject("MainMenu"); menuPanel.transform.SetParent(parent, false);
             var wood = ArtSprite("wood");
             var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = wood != null ? wood : BlueGradient; menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
+
+            // Dark top bar strip (the approved gold/green lobby look): the
+            // avatar, coins and top buttons sit on this dark band.
+            var topBar = MakePanel(menuPanel.transform, new Color(0.02f, 0.03f, 0.02f, 0.55f), null); topBar.raycastTarget = false;
+            Place(topBar.transform, new Vector2(0f, 0.885f), new Vector2(1f, 1f));
+
+            // Dark name plate behind the avatar + name + level (mockup style).
+            var namePlate = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); namePlate.raycastTarget = false;
+            Place(namePlate.transform, new Vector2(0.005f, 0.785f), new Vector2(0.118f, 0.868f));
 
             // Big teal diamond behind the room cards (like the design)
             var feltSp = ArtSprite("felt");
@@ -383,36 +402,52 @@ namespace TienLen.UI
             noAdsButton = MakeButton(menuPanel.transform, "noads", "No Ads", 150, 52, 19, new Color(0.45f, 0.3f, 0.8f)); Place(noAdsButton.transform, new Vector2(0.43f, 0.905f), new Vector2(0.525f, 0.98f));
             noAdsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoNoAds(); });
 
-            // Top-right: coins + "+" (opens the store)
-            var coinPill = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); Place(coinPill.transform, new Vector2(0.755f, 0.905f), new Vector2(0.935f, 0.98f));
-            menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; Place(menuCoinText.transform, Vector2.zero, Vector2.one);
+            // Gold coins pill (mockup style): gold pill, dark number.
+            var coinPill = MakePanel(menuPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(coinPill.transform, new Vector2(0.545f, 0.905f), new Vector2(0.68f, 0.98f));
+            menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; menuCoinText.color = new Color(0.25f, 0.15f, 0f); Place(menuCoinText.transform, Vector2.zero, Vector2.one);
             if (Kh)
             {
                 var chipSp2 = ArtSprite("chip");
                 if (chipSp2 != null) { menuCoinChip = MakePanel(coinPill.transform, Color.white, chipSp2); menuCoinChip.preserveAspect = true; menuCoinChip.raycastTarget = false; Place(menuCoinChip.transform, new Vector2(0.05f, 0.14f), new Vector2(0.25f, 0.86f)); Place(menuCoinText.transform, new Vector2(0.26f, 0f), Vector2.one); }
             }
-            plusButton = MakeButton(menuPanel.transform, "+", 60, 52, 26, new Color(0.1f, 0.6f, 0.25f)); Place(plusButton.transform, new Vector2(0.94f, 0.905f), new Vector2(0.99f, 0.98f));
+            plusButton = MakeButton(menuPanel.transform, "+", 60, 52, 26, new Color(0.1f, 0.6f, 0.25f)); Place(plusButton.transform, new Vector2(0.685f, 0.905f), new Vector2(0.72f, 0.98f));
             plusButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
 
-            var title = MakeText(menuPanel.transform, "TI\u1EBEN L\u00CAN", 46, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; Place(title.transform, new Vector2(0.32f, 0.775f), new Vector2(0.68f, 0.865f));
-            var sub = MakeLabel(menuPanel.transform, "subtitle", "Tien Len Mien Nam - Card Game", 18, TextAnchor.MiddleCenter); Place(sub.transform, new Vector2(0.32f, 0.725f), new Vector2(0.68f, 0.775f));
-            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.28f, 0.665f), new Vector2(0.72f, 0.72f));
+            // Top-right: SETTINGS gear + red EXIT (the approved lobby look).
+            // Settings moved here from the bottom-right corner.
+            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.08f, 0.25f, 0.20f)); Place(menuSettingsButton.transform, new Vector2(0.73f, 0.905f), new Vector2(0.85f, 0.98f));
+            menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
+            TintButtonLabel(menuSettingsButton, new Color(1f, 0.85f, 0.4f));
+            lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(0.86f, 0.905f), new Vector2(0.985f, 0.98f));
+            lobbyExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Application.Quit(); });
+
+            // Big golden PLAY plaque (the approved lobby look): opens the
+            // join table for the selected room, same as PLAY on the room card.
+            var plaqueRim = MakePanel(menuPanel.transform, new Color(0.55f, 0.38f, 0.05f), Rounded); Place(plaqueRim.transform, new Vector2(0.345f, 0.735f), new Vector2(0.655f, 0.88f));
+            var plaque = MakePanel(menuPanel.transform, new Color(0.93f, 0.73f, 0.22f), Rounded); Place(plaque.transform, new Vector2(0.35f, 0.74f), new Vector2(0.65f, 0.875f));
+            Color plaqueInk = new Color(0.35f, 0.22f, 0.0f);
+            var plaquePlay = MakeLabel(plaque.transform, "play", "PLAY", 46, TextAnchor.MiddleCenter); SetLabelColor(plaquePlay, plaqueInk); Place(plaquePlay.transform, new Vector2(0.05f, 0.48f), new Vector2(0.95f, 0.96f));
+            var plaqueName = MakeText(plaque.transform, "TIEN LEN", 22, TextAnchor.MiddleCenter); plaqueName.fontStyle = FontStyle.Bold; plaqueName.color = plaqueInk; Place(plaqueName.transform, new Vector2(0.05f, 0.24f), new Vector2(0.95f, 0.48f));
+            var plaqueSub = MakeText(plaque.transform, "Classic Vietnamese Card Game  •  2-4 Players", 13, TextAnchor.MiddleCenter); plaqueSub.color = plaqueInk; Place(plaqueSub.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.24f));
+            lobbyPlayButton = plaque.gameObject.AddComponent<Button>(); lobbyPlayButton.targetGraphic = plaque;
+            lobbyPlayButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
+            var sub = MakeLabel(menuPanel.transform, "subtitle", "Tien Len Mien Nam - Card Game", 18, TextAnchor.MiddleCenter); Place(sub.transform, new Vector2(0.32f, 0.698f), new Vector2(0.68f, 0.732f));
+            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.28f, 0.655f), new Vector2(0.72f, 0.695f));
 
             BuildRoomCards(menuPanel.transform);
-            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.115f), new Vector2(0.72f, 0.16f));
-            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.105f), new Vector2(0.76f, 0.165f)); roomLabel.gameObject.SetActive(false); }
+            BuildMiniGames(menuPanel.transform);
+            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.255f), new Vector2(0.72f, 0.295f));
+            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.25f), new Vector2(0.76f, 0.30f)); roomLabel.gameObject.SetActive(false); }
 
             // Bottom-left: Friend / Inbox (placeholders with an honest message)
-            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.025f), new Vector2(0.115f, 0.10f));
+            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.01f), new Vector2(0.115f, 0.075f));
             friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoFriend(); });
-            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.025f), new Vector2(0.22f, 0.10f));
+            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.01f), new Vector2(0.22f, 0.075f));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
 
-            // Bottom-right: Free Coins (ad) + Settings
-            var freeCoinsButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsButton.transform, new Vector2(0.66f, 0.025f), new Vector2(0.83f, 0.10f));
+            // Bottom-right: Free Coins (ad). Settings moved to the top bar.
+            var freeCoinsButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsButton.transform, new Vector2(0.68f, 0.01f), new Vector2(0.98f, 0.075f));
             freeCoinsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; AdManager.Instance.ShowRewarded(ok => { if (ok) { CoinWallet.Add(200); RefreshAll(); if (menuMessageText != null) menuMessageText.text = Kh ? "+200" : "+200 coins"; } }); });
-            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.35f, 0.35f, 0.42f)); Place(menuSettingsButton.transform, new Vector2(0.84f, 0.025f), new Vector2(0.98f, 0.10f));
-            menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
 
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
@@ -438,9 +473,9 @@ namespace TienLen.UI
             var chipSp = ArtSprite("chip");
             for (int i = 0; i < 3; i++)
             {
-                float x0 = 0.1475f + i * 0.245f;
+                float x0 = 0.175f + i * 0.245f;
                 var cardImg = MakePanel(parent, new Color(0.06f, 0.38f, 0.36f), Rounded);
-                Place(cardImg.transform, new Vector2(x0, 0.155f), new Vector2(x0 + 0.205f, 0.665f)); // vertical rectangle, card-like proportions
+                Place(cardImg.transform, new Vector2(x0, 0.30f), new Vector2(x0 + 0.185f, 0.665f)); // vertical rectangle, card-like proportions (shortened in V21 to make room for the mini-games row below)
                 roomCardImages[i] = cardImg;
                 var btn = cardImg.gameObject.AddComponent<Button>(); btn.targetGraphic = cardImg;
                 int idx = i;
@@ -470,11 +505,126 @@ namespace TienLen.UI
                     Place(cim.transform, new Vector2(0.35f, 0.155f), new Vector2(0.65f, 0.33f));
                 }
                 var play = MakeButton(cardImg.transform, "play", "PLAY", 170, 52, 22, new Color(0.95f, 0.65f, 0.05f));
-                Place(play.transform, new Vector2(0.16f, 0.025f), new Vector2(0.84f, 0.135f));
+                Place(play.transform, new Vector2(0.16f, 0.02f), new Vector2(0.84f, 0.15f));
                 play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
                 roomPlayButtons[i] = play;
             }
         }
+
+        // ---------- V21: MINI-GAMES row (approved gold/green lobby look) ----------
+        // Four dark-green cards with a gold rim under the room cards:
+        // Solitaire (playable), Dominoes / Khmer Chess / Mahjong (coming soon).
+        void BuildMiniGames(Transform parent)
+        {
+            var title = MakeLabel(parent, "minigames", "Mini Games", 20, TextAnchor.MiddleLeft);
+            SetLabelColor(title, new Color(1f, 0.85f, 0.4f));
+            Place(title.transform, new Vector2(0.175f, 0.222f), new Vector2(0.45f, 0.252f));
+            miniButtons = new Button[4];
+            string[] en = { "Solitaire", "Dominoes", "Khmer Chess", "Mahjong" };
+            string[] keys = { "solitaire", "dominoes", "ouk", "mahjong" };
+            for (int i = 0; i < 4; i++)
+            {
+                float x0 = 0.175f + i * 0.1875f;
+                var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded);
+                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.159f, 0.224f));
+                var card = MakePanel(parent, new Color(0.04f, 0.20f, 0.17f), Rounded);
+                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.155f, 0.22f));
+                if (i == 0)
+                {
+                    // Solitaire: two real card faces (A spades + K hearts).
+                    var f1 = CardView.FaceSprite(new Card(Suit.Spades, 14));
+                    var f2 = CardView.FaceSprite(new Card(Suit.Hearts, 13));
+                    if (f1 != null) { var im1 = MakePanel(card.transform, Color.white, f1); im1.preserveAspect = true; im1.raycastTarget = false; Place(im1.transform, new Vector2(0.10f, 0.34f), new Vector2(0.46f, 0.94f)); }
+                    if (f2 != null) { var im2 = MakePanel(card.transform, Color.white, f2); im2.preserveAspect = true; im2.raycastTarget = false; Place(im2.transform, new Vector2(0.54f, 0.34f), new Vector2(0.90f, 0.94f)); }
+                }
+                else
+                {
+                    string icon = i == 1 ? "icon_dominoes" : i == 2 ? "icon_ouk" : "icon_mahjong";
+                    var sp = LoadSprite("MiniGames", icon);
+                    if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.28f, 0.32f), new Vector2(0.72f, 0.96f)); }
+                }
+                var nm = MakeLabel(card.transform, keys[i], en[i], 17, TextAnchor.MiddleCenter);
+                SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
+                Place(nm.transform, new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.32f));
+                var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
+                int idx = i;
+                btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
+                miniButtons[i] = btn;
+            }
+        }
+        void OpenMiniGame(int i)
+        {
+            if (i == 0) { OpenSolitaire(); return; }
+            OpenComingSoon(i);
+        }
+        void OpenSolitaire()
+        {
+            if (solitaire == null) return;
+            menuPanel.SetActive(false);
+            solitaire.Show();
+        }
+        // Called by Solitaire's EXIT button and by the mini-game Settings gear.
+        public void ReturnToLobby()
+        {
+            if (solitaire != null) solitaire.Hide();
+            if (menuPanel != null) menuPanel.SetActive(true);
+            RefreshAll();
+        }
+        public void OpenSettings()
+        {
+            if (settingsPanel != null) { settingsPanel.SetActive(true); RefreshSettingsTexts(); }
+        }
+        // Tint a button's caption gold (label picture in Khmer mode, text in English).
+        void TintButtonLabel(Button b, Color c)
+        {
+            if (b == null) return;
+            foreach (var im in b.GetComponentsInChildren<Image>())
+            {
+                if (im.sprite != null && im.sprite != Rounded && im.sprite != Circle) im.color = c;
+            }
+            var t = b.GetComponentInChildren<Text>();
+            if (t != null) t.color = c;
+        }
+
+        // ---------- V21: "coming soon" panel for Dominoes / Chess / Mahjong ----------
+        void BuildComingSoon(Transform parent)
+        {
+            comingSoonPanel = new GameObject("ComingSoon"); comingSoonPanel.transform.SetParent(parent, false);
+            var bg = comingSoonPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
+            Place(comingSoonPanel.transform, new Vector2(0.32f, 0.30f), new Vector2(0.68f, 0.70f));
+            Color brown = new Color(0.30f, 0.13f, 0.08f);
+            comingSoonNameImg = MakePanel(comingSoonPanel.transform, Color.white, null); comingSoonNameImg.preserveAspect = true; comingSoonNameImg.raycastTarget = false;
+            Place(comingSoonNameImg.transform, new Vector2(0.10f, 0.60f), new Vector2(0.90f, 0.88f)); comingSoonNameImg.gameObject.SetActive(false);
+            comingSoonNameText = MakeText(comingSoonPanel.transform, "", 34, TextAnchor.MiddleCenter); comingSoonNameText.fontStyle = FontStyle.Bold; comingSoonNameText.color = brown;
+            Place(comingSoonNameText.transform, new Vector2(0.05f, 0.58f), new Vector2(0.95f, 0.90f));
+            var soon = MakeLabel(comingSoonPanel.transform, "comingsoon", "Coming soon", 30, TextAnchor.MiddleCenter); SetLabelColor(soon, brown);
+            Place(soon.transform, new Vector2(0.10f, 0.38f), new Vector2(0.90f, 0.56f));
+            comingSoonCloseButton = MakeButton(comingSoonPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            Place(comingSoonCloseButton.transform, new Vector2(0.40f, 0.08f), new Vector2(0.60f, 0.30f));
+            comingSoonCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; comingSoonPanel.SetActive(false); });
+            var xT = comingSoonCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
+            comingSoonPanel.SetActive(false);
+        }
+        void OpenComingSoon(int i)
+        {
+            string[] en = { "Solitaire", "Dominoes", "Khmer Chess", "Mahjong" };
+            string[] keys = { "solitaire", "dominoes", "ouk", "mahjong" };
+            if (Kh)
+            {
+                var sp = LabelSprite(keys[i]);
+                comingSoonNameImg.sprite = sp; comingSoonNameImg.gameObject.SetActive(sp != null);
+                comingSoonNameText.gameObject.SetActive(sp == null);
+                if (sp == null) comingSoonNameText.text = en[i];
+            }
+            else
+            {
+                comingSoonNameImg.gameObject.SetActive(false);
+                comingSoonNameText.gameObject.SetActive(true);
+                comingSoonNameText.text = en[i];
+            }
+            comingSoonPanel.SetActive(true);
+        }
+
         void SelectRoom(int i)
         {
             selectedRoom = i;
@@ -919,6 +1069,9 @@ namespace TienLen.UI
         void SetEnergy(bool on) { PlayerPrefs.SetInt("tienlen_energy", on ? 1 : 0); PlayerPrefs.Save(); ApplyEnergy(); }
         void CycleCardType() { PlayerPrefs.SetInt("tienlen_cards", PlayerPrefs.GetInt("tienlen_cards", 0) == 0 ? 1 : 0); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll(); }
         void SwitchLanguage() { PlayerPrefs.SetInt("tienlen_lang", Kh ? 0 : 1); PlayerPrefs.Save(); RebuildUI(); }
+        // Solitaire checks this so its own tap fallback stays quiet while the
+        // shared Settings panel (which sits above it) is open.
+        public bool IsSettingsOpen { get { return settingsPanel != null && settingsPanel.activeSelf; } }
         void RebuildUI()
         {
             foreach (Transform child in transform) Destroy(child.gameObject);
@@ -1011,6 +1164,18 @@ namespace TienLen.UI
                 return;
             }
 
+            // V21: Solitaire handles its own taps while it is open, and the
+            // coming-soon panel only needs its Close button here. (The
+            // Settings panel above is handled first, so it still works
+            // when opened from inside Solitaire.)
+            if (solitaire != null && solitaire.IsOpen) return;
+            if (comingSoonPanel != null && comingSoonPanel.activeSelf)
+            {
+                if (comingSoonCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(comingSoonCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; comingSoonPanel.SetActive(false); }
+                return;
+            }
+
             if (menuPanel != null && menuPanel.activeSelf)
             {
                 // Tap test: any touch on the menu shows "Tap 1", "Tap 2"... in
@@ -1019,6 +1184,10 @@ namespace TienLen.UI
                 if (menuMessageText != null) menuMessageText.text = "Tap " + tapCount;
                 if (menuPlayButton != null && menuPlayButton.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(menuPlayButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenJoinTable(); }
+                else if (lobbyPlayButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyPlayButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; OpenJoinTable(); }
+                else if (lobbyExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyExitButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; Application.Quit(); }
                 else if (menuSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(menuSettingsButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); }
                 else if (profileButton != null && RectTransformUtility.RectangleContainsScreenPoint(profileButton.GetComponent<RectTransform>(), pos, null))
@@ -1035,6 +1204,12 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; DoFriend(); }
                 else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; DoInbox(); }
+                else if (miniButtons != null)
+                {
+                    for (int i = 0; i < 4; i++)
+                        if (miniButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(miniButtons[i].GetComponent<RectTransform>(), pos, null))
+                        { lastManualTap = Time.time; OpenMiniGame(i); break; }
+                }
                 else if (roomButtons != null)
                 {
                     for (int i = 0; i < 3; i++)
