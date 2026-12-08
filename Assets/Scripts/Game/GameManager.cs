@@ -5,9 +5,10 @@ namespace TienLen.Game
     public class GameManager : MonoBehaviour
     {
         // Room stakes, chosen in the menu (UIManager calls SetRoom):
-        //   Fun: lose -100 / win +300    Pro: lose -500 / win +1,500    VIP: lose -2,000 / win +6,000
-        public static int EntryFee = 100;
-        public static int WinReward = 300;
+        //   Fun 1,000/3,000  Pro 10,000/30,000  VIP 50,000/150,000
+        //   ELITE 200,000/600,000  LEGEND 1,000,000/3,000,000 (win = 3x entry)
+        public static int EntryFee = 1000;
+        public static int WinReward = 3000;
         public static string RoomName = "Fun";
         public static void SetRoom(string roomName, int fee, int reward) { RoomName = roomName; EntryFee = fee; WinReward = reward; }
         public List<Player> Players = new List<Player>();

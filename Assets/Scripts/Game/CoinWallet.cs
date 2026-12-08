@@ -5,7 +5,7 @@ namespace TienLen.Game
     public static class CoinWallet
     {
         public const string Key = "tienlen_coins";
-        public const int StartCoins = 1000;
+        public const int StartCoins = 100000;
         public static int Balance { get { return PlayerPrefs.GetInt(Key, StartCoins); } }
         public static void Add(int amount) { PlayerPrefs.SetInt(Key, Mathf.Max(0, Balance + amount)); PlayerPrefs.Save(); }
         public static void Set(int amount) { PlayerPrefs.SetInt(Key, Mathf.Max(0, amount)); PlayerPrefs.Save(); }
