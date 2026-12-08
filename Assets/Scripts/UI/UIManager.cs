@@ -37,7 +37,34 @@ namespace TienLen.UI
         private Button[] miniButtons;
         private GameObject comingSoonPanel; private Button comingSoonCloseButton;
         private Image comingSoonNameImg; private Text comingSoonNameText;
-        private Solitaire solitaire;
+        // V21: mini-game INFO panel (opens before the game itself).
+        private GameObject miniInfoPanel; private Button miniInfoCloseButton, miniInfoPlayButton;
+        private Button[] deckPickButtons = new Button[2];
+        private GameObject[] deckSelTags = new GameObject[2];
+        private Image miniInfoNameImg, miniInfoHowtoImg;
+        private Text miniInfoNameText, miniInfoHowtoText, miniInfoWinValue, miniInfoStatusText;
+        private int miniInfoGame;
+        // V21: shared mini-game RESULTS panel (win/lose) + SHOP (frames/decks for coins).
+        private GameObject miniResultsPanel; private Button miniResultsAgainButton, miniResultsLobbyButton;
+        private Text miniResultsCoinsText, miniResultsStatusText, miniResultsTitleText;
+        private Image miniResultsTitleImg;
+        private readonly Image[] miniConfetti = new Image[36];
+        private readonly float[] miniConfettiSpeed = new float[36];
+        private Coroutine miniConfettiCo;
+        private int lastMiniGame, lastMiniStake, lastMiniWinReward;
+        private GameObject shopReturnPanel;
+        private Button shopCloseButton;
+        private readonly Button[] shopFrameButtons = new Button[9];
+        private readonly Image[] shopFrameAvatars = new Image[9];
+        private readonly Image[] shopFrameRings = new Image[9];
+        private readonly Text[] shopFramePriceTexts = new Text[9];
+        private readonly Button[] shopDeckButtons = new Button[2];
+        private readonly Text[] shopDeckPriceTexts = new Text[2];
+        private Text shopBalanceText;
+        private static readonly int[] ShopFramePrices = { 0, 25000, 25000, 25000, 25000, 25000, 25000, 25000, 25000 };
+        private const int ShopCartoonPrice = 75000;
+        private static readonly string[] ShopPackagePrices = { "£0.99", "£3.99", "£6.99", "£29.99" };
+        private Dominoes dominoes;
         private Button tableSettingsButton, tableExitButton;
         private Button energyToggleButton, cardTypeButton, languageButton;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
@@ -381,11 +408,11 @@ namespace TienLen.UI
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
             BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform);
-            // V21: Solitaire panel (built before Settings/Profile/Check-in so
-            // those panels render above it when opened from inside Solitaire).
-            var solGo = new GameObject("Solitaire"); solGo.transform.SetParent(canvasGo.transform, false);
-            solitaire = solGo.AddComponent<Solitaire>(); solitaire.UI = this; solitaire.Build(canvasGo.transform);
-            BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
+            // V21: Dominoes panel (built before Settings/Profile/Check-in so
+            // those panels render above it when opened from inside Dominoes).
+            var domGo = new GameObject("Dominoes"); domGo.transform.SetParent(canvasGo.transform, false);
+            dominoes = domGo.AddComponent<Dominoes>(); dominoes.UI = this; dominoes.Build(canvasGo.transform);
+            BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
 
@@ -568,37 +595,26 @@ namespace TienLen.UI
         }
 
         // ---------- V21: MINI-GAMES row (approved gold/green lobby look) ----------
-        // Four dark-green cards with a gold rim under the room cards:
-        // Solitaire (playable), Dominoes / Khmer Chess / Mahjong (coming soon).
+        // Two big dark-green cards with a gold rim under the room cards:
+        // Dominoes (playable), Khmer Chess (coming soon).
         void BuildMiniGames(Transform parent)
         {
             var title = MakeLabel(parent, "minigames", "Mini Games", 20, TextAnchor.MiddleLeft);
             SetLabelColor(title, new Color(1f, 0.85f, 0.4f));
-            Place(title.transform, new Vector2(0.175f, 0.222f), new Vector2(0.45f, 0.252f));
-            miniButtons = new Button[4];
-            string[] en = { "Solitaire", "Dominoes", "Khmer Chess", "Mahjong" };
-            string[] keys = { "solitaire", "dominoes", "ouk", "mahjong" };
-            for (int i = 0; i < 4; i++)
+            Place(title.transform, new Vector2(0.27f, 0.222f), new Vector2(0.45f, 0.252f));
+            miniButtons = new Button[2];
+            string[] en = { "Dominoes", "Khmer Chess" };
+            string[] keys = { "dominoes", "ouk" };
+            for (int i = 0; i < 2; i++)
             {
-                float x0 = 0.175f + i * 0.1875f;
+                float x0 = 0.27f + i * 0.26f;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded);
-                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.159f, 0.224f));
+                Place(rim.transform, new Vector2(x0 - 0.004f, 0.081f), new Vector2(x0 + 0.204f, 0.224f));
                 var card = MakePanel(parent, new Color(0.04f, 0.20f, 0.17f), Rounded);
-                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.155f, 0.22f));
-                if (i == 0)
-                {
-                    // Solitaire: two real card faces (A spades + K hearts).
-                    var f1 = CardView.FaceSprite(new Card(Suit.Spades, 14));
-                    var f2 = CardView.FaceSprite(new Card(Suit.Hearts, 13));
-                    if (f1 != null) { var im1 = MakePanel(card.transform, Color.white, f1); im1.preserveAspect = true; im1.raycastTarget = false; Place(im1.transform, new Vector2(0.10f, 0.34f), new Vector2(0.46f, 0.94f)); }
-                    if (f2 != null) { var im2 = MakePanel(card.transform, Color.white, f2); im2.preserveAspect = true; im2.raycastTarget = false; Place(im2.transform, new Vector2(0.54f, 0.34f), new Vector2(0.90f, 0.94f)); }
-                }
-                else
-                {
-                    string icon = i == 1 ? "icon_dominoes" : i == 2 ? "icon_ouk" : "icon_mahjong";
-                    var sp = LoadSprite("MiniGames", icon);
-                    if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.28f, 0.32f), new Vector2(0.72f, 0.96f)); }
-                }
+                Place(card.transform, new Vector2(x0, 0.085f), new Vector2(x0 + 0.20f, 0.22f));
+                string icon = i == 0 ? "icon_dominoes" : "icon_ouk";
+                var sp = LoadSprite("MiniGames", icon);
+                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.28f, 0.32f), new Vector2(0.72f, 0.96f)); }
                 var nm = MakeLabel(card.transform, keys[i], en[i], 17, TextAnchor.MiddleCenter);
                 SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
                 Place(nm.transform, new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.32f));
@@ -610,19 +626,20 @@ namespace TienLen.UI
         }
         void OpenMiniGame(int i)
         {
-            if (i == 0) { OpenSolitaire(); return; }
-            OpenComingSoon(i);
+            // Tapping a mini-game card opens its info panel first (deck
+            // picker + how-to + entry/win); PLAY there starts the game.
+            OpenMiniInfo(i);
         }
-        void OpenSolitaire()
+        void OpenDominoes()
         {
-            if (solitaire == null) return;
+            if (dominoes == null) return;
             menuPanel.SetActive(false);
-            solitaire.Show();
+            dominoes.Show();
         }
-        // Called by Solitaire's EXIT button and by the mini-game Settings gear.
+        // Called by Dominoes' EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
         {
-            if (solitaire != null) solitaire.Hide();
+            if (dominoes != null) dominoes.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
             RefreshAll();
         }
@@ -642,7 +659,7 @@ namespace TienLen.UI
             if (t != null) t.color = c;
         }
 
-        // ---------- V21: "coming soon" panel for Dominoes / Chess / Mahjong ----------
+        // ---------- V21: "coming soon" panel for Khmer Chess ----------
         void BuildComingSoon(Transform parent)
         {
             comingSoonPanel = new GameObject("ComingSoon"); comingSoonPanel.transform.SetParent(parent, false);
@@ -708,7 +725,7 @@ namespace TienLen.UI
             Place(panelBuyButton.transform, new Vector2(0.66f, 0.28f), new Vector2(0.95f, 0.62f));
             ShrinkButtonLabel(panelBuyButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
             var buAmt = MakeText(panelBuyButton.transform, "COIN PACKAGES", 17, TextAnchor.MiddleCenter); buAmt.fontStyle = FontStyle.Bold; buAmt.color = new Color(0.35f, 0.22f, 0f); Place(buAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
-            panelBuyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (coinShopPanel != null) coinShopPanel.SetActive(true); getCoinsPanel.SetActive(false); });
+            panelBuyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenCoinShop(); });
 
             var foot = MakeText(getCoinsPanel.transform, "Rewards stack  •  No purchase required for ad & invite", 14, TextAnchor.MiddleCenter); foot.color = new Color(0.75f, 0.85f, 0.75f); Place(foot.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.13f));
             getCoinsCloseButton = MakeButton(getCoinsPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
@@ -718,38 +735,479 @@ namespace TienLen.UI
             getCoinsPanel.SetActive(false);
         }
 
-        // ---------- V21: COIN SHOP panel (packages only, no real payment) ----------
+        // ---------- V21: SHOP panel (shared by lobby + mini-games) ----------
+        // Coin packages (100K/500K/1M/5M — real-money IAP is a later step, so
+        // tapping one says so honestly) + avatar frames and card decks that
+        // are bought WITH coins. Frame 1 and the Classic deck are free;
+        // other frames cost 25,000 coins, the Cartoon deck 75,000.
+        // Buying also selects the item. Locked items in Profile/Settings
+        // open this shop instead of switching.
         void BuildCoinShop(Transform parent)
         {
             coinShopPanel = new GameObject("CoinShop"); coinShopPanel.transform.SetParent(parent, false);
-            var bg = coinShopPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
-            Place(coinShopPanel.transform, new Vector2(0.20f, 0.15f), new Vector2(0.80f, 0.85f));
+            var rim = coinShopPanel.AddComponent<Image>(); rim.sprite = Rounded; rim.color = new Color(0.85f, 0.68f, 0.25f); rim.type = Image.Type.Sliced;
+            Place(coinShopPanel.transform, new Vector2(0.08f, 0.03f), new Vector2(0.92f, 0.97f));
+            var bg = MakePanel(coinShopPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
+            Color gold = new Color(1f, 0.85f, 0.4f);
             Color brown = new Color(0.30f, 0.13f, 0.08f);
-            var title = MakeLabel(coinShopPanel.transform, "coinpackages", "COIN PACKAGES", 30, TextAnchor.MiddleCenter); SetLabelColor(title, brown);
-            Place(title.transform, new Vector2(0.10f, 0.80f), new Vector2(0.90f, 0.92f));
+            var title = MakeLabel(coinShopPanel.transform, "store", "SHOP", 36, TextAnchor.MiddleCenter); SetLabelColor(title, gold);
+            Place(title.transform, new Vector2(0.30f, 0.90f), new Vector2(0.70f, 0.97f));
+            shopCloseButton = MakeButton(coinShopPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            Place(shopCloseButton.transform, new Vector2(0.94f, 0.90f), new Vector2(0.985f, 0.96f));
+            shopCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseCoinShop(); });
+            var xT = shopCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
+            var pill = MakePanel(coinShopPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(pill.transform, new Vector2(0.30f, 0.835f), new Vector2(0.70f, 0.885f));
+            shopBalanceText = MakeText(pill.transform, "", 20, TextAnchor.MiddleCenter); shopBalanceText.fontStyle = FontStyle.Bold; shopBalanceText.color = new Color(0.25f, 0.15f, 0f); Place(shopBalanceText.transform, Vector2.zero, Vector2.one);
+
+            // Coin packages (display prices only — no real payment yet).
+            var pkTitle = MakeLabel(coinShopPanel.transform, "coinpackages", "COIN PACKAGES", 24, TextAnchor.MiddleLeft); SetLabelColor(pkTitle, gold); Place(pkTitle.transform, new Vector2(0.06f, 0.775f), new Vector2(0.45f, 0.825f));
             string[] amounts = { "100K", "500K", "1M", "5M" };
             packageButtons = new Button[4];
             for (int i = 0; i < 4; i++)
             {
                 float x0 = 0.06f + i * 0.235f;
                 var pk = MakeButton(coinShopPanel.transform, amounts[i] + " coins", 150, 64, 22, new Color(0.93f, 0.73f, 0.22f));
-                Place(pk.transform, new Vector2(x0, 0.35f), new Vector2(x0 + 0.20f, 0.65f));
+                Place(pk.transform, new Vector2(x0, 0.60f), new Vector2(x0 + 0.20f, 0.76f));
                 var amt = pk.GetComponentInChildren<Text>();
-                if (amt != null) { amt.text = amounts[i] + "\ncoins"; amt.color = new Color(0.35f, 0.22f, 0f); }
+                if (amt != null) { Place(amt.transform, new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.95f)); amt.text = amounts[i] + "\ncoins"; amt.color = new Color(0.35f, 0.22f, 0f); }
+                var buyT = MakeText(pk.transform, "BUY", 18, TextAnchor.MiddleCenter); buyT.fontStyle = FontStyle.Bold; buyT.color = new Color(0.35f, 0.22f, 0f); Place(buyT.transform, new Vector2(0.05f, 0.32f), new Vector2(0.95f, 0.60f));
+                var prT = MakeText(pk.transform, ShopPackagePrices[i], 16, TextAnchor.MiddleCenter); prT.color = new Color(0.35f, 0.22f, 0f); Place(prT.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.30f));
                 packageButtons[i] = pk;
                 pk.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (shopStatusText != null) shopStatusText.text = Kh ? "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ" : "Coin purchases come in a later version"; });
             }
-            shopStatusText = MakeText(coinShopPanel.transform, "", 16, TextAnchor.MiddleCenter); shopStatusText.color = brown; Place(shopStatusText.transform, new Vector2(0.30f, 0.06f), new Vector2(0.94f, 0.18f));
+
+            // Avatar frames for coins (frame 1 free, others 25,000).
+            var frTitle = MakeLabel(coinShopPanel.transform, "frame", "Frames", 24, TextAnchor.MiddleLeft); SetLabelColor(frTitle, gold); Place(frTitle.transform, new Vector2(0.06f, 0.535f), new Vector2(0.30f, 0.585f));
+            for (int i = 0; i < 9; i++)
+            {
+                int idx = i;
+                float x0 = 0.06f + i * 0.10f;
+                var item = new GameObject("ShopFrame" + i); item.transform.SetParent(coinShopPanel.transform, false);
+                var ring = item.AddComponent<Image>(); ring.sprite = Rounded; ring.type = Image.Type.Sliced; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
+                Place(item.transform, new Vector2(x0, 0.375f), new Vector2(x0 + 0.088f, 0.52f));
+                shopFrameRings[i] = ring;
+                var av = MakePanel(item.transform, Color.white, AvatarSprite(AvatarNames[PlayerPrefs.GetInt("tienlen_avatar", 0)])); av.preserveAspect = true; Place(av.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
+                shopFrameAvatars[i] = av;
+                var fr = MakePanel(item.transform, Color.white, FrameSprite("frame" + (i + 1))); fr.preserveAspect = true; fr.raycastTarget = false; Place(fr.transform, Vector2.zero, Vector2.one);
+                var btn = item.AddComponent<Button>(); btn.targetGraphic = av; shopFrameButtons[i] = btn;
+                btn.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; BuyFrame(idx); });
+                var pr = MakeText(coinShopPanel.transform, "", 14, TextAnchor.MiddleCenter); pr.fontStyle = FontStyle.Bold; Place(pr.transform, new Vector2(x0, 0.325f), new Vector2(x0 + 0.088f, 0.365f));
+                shopFramePriceTexts[i] = pr;
+            }
+
+            // Card decks for coins (Classic free, Cartoon 75,000).
+            var dkTitle = MakeLabel(coinShopPanel.transform, "cardtype", "Choose card type", 24, TextAnchor.MiddleLeft); SetLabelColor(dkTitle, gold); Place(dkTitle.transform, new Vector2(0.06f, 0.26f), new Vector2(0.45f, 0.31f));
+            string[] deckKeys = { "cardpic", "cardsimple" };
+            string[] deckEn = { "Classic", "Cartoon" };
+            for (int d = 0; d < 2; d++)
+            {
+                int dd = d;
+                float x0 = d == 0 ? 0.06f : 0.52f;
+                var db = MakeButton(coinShopPanel.transform, deckKeys[d], deckEn[d], 300, 64, 20, new Color(0.10f, 0.35f, 0.32f));
+                Place(db.transform, new Vector2(x0, 0.09f), new Vector2(x0 + 0.42f, 0.25f));
+                ShrinkButtonLabel(db, new Vector2(0.05f, 0.68f), new Vector2(0.95f, 0.95f));
+                Card[] fan = { new Card(Suit.Spades, 14), new Card(Suit.Hearts, 13), new Card(Suit.Diamonds, 12) };
+                float[] fx = { 0.26f, 0.44f, 0.62f }; float[] fr2 = { -14f, 0f, 14f };
+                for (int f = 0; f < 3; f++)
+                {
+                    var fsp = DeckFace(d, fan[f]);
+                    if (fsp == null) continue;
+                    var fim = MakePanel(db.transform, Color.white, fsp); fim.preserveAspect = true; fim.raycastTarget = false;
+                    Place(fim.transform, new Vector2(fx[f], 0.30f), new Vector2(fx[f] + 0.12f, 0.65f));
+                    fim.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0, 0, fr2[f]);
+                }
+                var pr = MakeText(db.transform, "", 16, TextAnchor.MiddleCenter); pr.fontStyle = FontStyle.Bold; pr.color = gold; Place(pr.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.28f));
+                shopDeckPriceTexts[d] = pr;
+                shopDeckButtons[d] = db;
+                db.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; BuyDeck(dd); });
+            }
+
+            shopStatusText = MakeText(coinShopPanel.transform, "", 16, TextAnchor.MiddleCenter); shopStatusText.color = gold; Place(shopStatusText.transform, new Vector2(0.30f, 0.015f), new Vector2(0.94f, 0.07f));
             shopBackButton = MakeButton(coinShopPanel.transform, "BACK", 150, 52, 18, new Color(0.05f, 0.55f, 0.5f));
-            Place(shopBackButton.transform, new Vector2(0.06f, 0.06f), new Vector2(0.26f, 0.18f));
-            shopBackButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; coinShopPanel.SetActive(false); if (getCoinsPanel != null) getCoinsPanel.SetActive(true); });
+            Place(shopBackButton.transform, new Vector2(0.06f, 0.015f), new Vector2(0.26f, 0.07f));
+            shopBackButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseCoinShop(); });
             coinShopPanel.SetActive(false);
+        }
+
+        // ---------- SHOP: ownership (bitmasks) + buying with coins ----------
+        // Frames owned: bit i = frame i (bit 0 = frame 1, free). Decks owned:
+        // bit 0 = Classic (free), bit 1 = Cartoon. On first use, whatever
+        // frame/deck the player already has selected is granted as owned,
+        // so nobody loses what they already use.
+        bool IsFrameOwned(int i)
+        {
+            if (!PlayerPrefs.HasKey("tienlen_frames_owned"))
+                PlayerPrefs.SetInt("tienlen_frames_owned", 1 | (1 << Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8)));
+            return (PlayerPrefs.GetInt("tienlen_frames_owned", 1) & (1 << i)) != 0;
+        }
+        void SetFrameOwned(int i) { PlayerPrefs.SetInt("tienlen_frames_owned", PlayerPrefs.GetInt("tienlen_frames_owned", 1) | (1 << i)); PlayerPrefs.Save(); }
+        bool IsDeckOwned(int d)
+        {
+            if (!PlayerPrefs.HasKey("tienlen_decks_owned"))
+                PlayerPrefs.SetInt("tienlen_decks_owned", 1 | (1 << Mathf.Clamp(PlayerPrefs.GetInt("tienlen_cards", 0), 0, 1)));
+            return (PlayerPrefs.GetInt("tienlen_decks_owned", 1) & (1 << d)) != 0;
+        }
+        void SetDeckOwned(int d) { PlayerPrefs.SetInt("tienlen_decks_owned", PlayerPrefs.GetInt("tienlen_decks_owned", 1) | (1 << d)); PlayerPrefs.Save(); }
+
+        void BuyFrame(int i)
+        {
+            if (IsFrameOwned(i)) { SelectFrame(i); RefreshShop(); return; }
+            int price = ShopFramePrices[i];
+            if (CoinWallet.Balance < price)
+            {
+                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(price) : "Not enough coins — need " + FmtCoins(price);
+                return;
+            }
+            CoinWallet.Add(-price); SetFrameOwned(i); SelectFrame(i); RefreshAll(); RefreshShop();
+            if (shopStatusText != null) shopStatusText.text = Kh ? "បានទិញស៊ុមហើយ!" : "Frame bought!";
+        }
+        void BuyDeck(int d)
+        {
+            if (IsDeckOwned(d)) { SelectDeck(d); RefreshShop(); return; }
+            if (CoinWallet.Balance < ShopCartoonPrice)
+            {
+                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(ShopCartoonPrice) : "Not enough coins — need " + FmtCoins(ShopCartoonPrice);
+                return;
+            }
+            CoinWallet.Add(-ShopCartoonPrice); SetDeckOwned(d); SelectDeck(d); RefreshAll(); RefreshShop();
+            if (shopStatusText != null) shopStatusText.text = Kh ? "បានទិញបៀរហើយ!" : "Deck bought!";
+        }
+
+        // Open the shop from anywhere (lobby Store, Get Coins BUY, a locked
+        // frame in Profile, a locked deck in Settings / the info panel).
+        // The panel that was open is hidden and re-shown by Back / X.
+        void OpenCoinShop()
+        {
+            if (coinShopPanel == null) return;
+            shopReturnPanel = null;
+            if (getCoinsPanel != null && getCoinsPanel.activeSelf) { shopReturnPanel = getCoinsPanel; getCoinsPanel.SetActive(false); }
+            else if (profilePanel != null && profilePanel.activeSelf) { shopReturnPanel = profilePanel; profilePanel.SetActive(false); }
+            else if (settingsPanel != null && settingsPanel.activeSelf) { shopReturnPanel = settingsPanel; settingsPanel.SetActive(false); }
+            else if (miniInfoPanel != null && miniInfoPanel.activeSelf) { shopReturnPanel = miniInfoPanel; miniInfoPanel.SetActive(false); }
+            RefreshShop();
+            coinShopPanel.SetActive(true);
+        }
+        void CloseCoinShop()
+        {
+            if (coinShopPanel != null) coinShopPanel.SetActive(false);
+            if (shopReturnPanel != null) { shopReturnPanel.SetActive(true); shopReturnPanel = null; }
+        }
+        void RefreshShop()
+        {
+            if (shopBalanceText != null) shopBalanceText.text = Kh ? "កាក់៖ " + FmtCoins(CoinWallet.Balance) : "COINS: " + FmtCoins(CoinWallet.Balance);
+            if (shopStatusText != null) shopStatusText.text = "";
+            int curFrame = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8);
+            int curDeck = PlayerPrefs.GetInt("tienlen_cards", 0);
+            var avSp = GetAvatarSprite();
+            for (int i = 0; i < 9; i++)
+            {
+                if (shopFrameAvatars[i] != null && avSp != null) shopFrameAvatars[i].sprite = avSp;
+                if (shopFrameRings[i] != null) shopFrameRings[i].enabled = i == curFrame;
+                if (shopFramePriceTexts[i] != null)
+                {
+                    if (IsFrameOwned(i)) { shopFramePriceTexts[i].text = i == curFrame ? (Kh ? "បានជ្រើស" : "SELECTED") : (Kh ? "មានហើយ" : "OWNED"); shopFramePriceTexts[i].color = new Color(0.4f, 0.9f, 0.5f); }
+                    else if (ShopFramePrices[i] == 0) { shopFramePriceTexts[i].text = Kh ? "ឥតគិតថ្លៃ" : "FREE"; shopFramePriceTexts[i].color = new Color(1f, 0.85f, 0.4f); }
+                    else { shopFramePriceTexts[i].text = FmtCoins(ShopFramePrices[i]); shopFramePriceTexts[i].color = new Color(1f, 0.85f, 0.4f); }
+                }
+            }
+            Color gold = new Color(0.95f, 0.73f, 0.22f); Color teal = new Color(0.10f, 0.35f, 0.32f);
+            for (int d = 0; d < 2; d++)
+            {
+                if (shopDeckButtons[d] != null)
+                {
+                    var img = shopDeckButtons[d].GetComponent<Image>();
+                    if (img != null) img.color = d == curDeck ? gold : teal;
+                    var cb = shopDeckButtons[d].colors;
+                    cb.normalColor = d == curDeck ? gold : teal;
+                    cb.highlightedColor = d == curDeck ? new Color(1f, 0.8f, 0.35f) : new Color(0.14f, 0.45f, 0.42f);
+                    cb.pressedColor = new Color(0.85f, 0.6f, 0.15f);
+                    shopDeckButtons[d].colors = cb;
+                }
+                if (shopDeckPriceTexts[d] != null)
+                {
+                    if (IsDeckOwned(d)) { shopDeckPriceTexts[d].text = d == curDeck ? (Kh ? "បានជ្រើស" : "SELECTED") : (Kh ? "មានហើយ" : "OWNED"); shopDeckPriceTexts[d].color = new Color(0.4f, 0.9f, 0.5f); }
+                    else if (d == 0) { shopDeckPriceTexts[d].text = Kh ? "ឥតគិតថ្លៃ" : "FREE"; shopDeckPriceTexts[d].color = gold; }
+                    else { shopDeckPriceTexts[d].text = FmtCoins(ShopCartoonPrice); shopDeckPriceTexts[d].color = gold; }
+                }
+            }
+        }
+
+        // ---------- V21: MINI-GAME INFO panel (before the game itself) ----------
+        // Title, how-to, win reward, deck picker (Classic/Cartoon — the same
+        // two decks as Tien Len), big PLAY. Mini-games are FREE: no coin
+        // selector, no entry fee, no balance check (coin selection stays
+        // ONLY for the Tien Len rooms). The mini-game win reward is still
+        // to be decided by the user, so it shows +0 for now.
+        void BuildMiniInfo(Transform parent)
+        {
+            miniInfoPanel = new GameObject("MiniInfo"); miniInfoPanel.transform.SetParent(parent, false);
+            var bg = miniInfoPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
+            Place(miniInfoPanel.transform, new Vector2(0.20f, 0.10f), new Vector2(0.80f, 0.90f));
+            Color brown = new Color(0.30f, 0.13f, 0.08f);
+            Color gold = new Color(1f, 0.85f, 0.4f);
+            miniInfoNameImg = MakePanel(miniInfoPanel.transform, Color.white, null); miniInfoNameImg.preserveAspect = true; miniInfoNameImg.raycastTarget = false;
+            Place(miniInfoNameImg.transform, new Vector2(0.10f, 0.84f), new Vector2(0.90f, 0.95f)); miniInfoNameImg.gameObject.SetActive(false);
+            miniInfoNameText = MakeText(miniInfoPanel.transform, "", 34, TextAnchor.MiddleCenter); miniInfoNameText.fontStyle = FontStyle.Bold; miniInfoNameText.color = brown;
+            Place(miniInfoNameText.transform, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.95f));
+            miniInfoHowtoImg = MakePanel(miniInfoPanel.transform, Color.white, null); miniInfoHowtoImg.preserveAspect = true; miniInfoHowtoImg.raycastTarget = false;
+            Place(miniInfoHowtoImg.transform, new Vector2(0.05f, 0.75f), new Vector2(0.95f, 0.83f)); miniInfoHowtoImg.gameObject.SetActive(false);
+            miniInfoHowtoText = MakeText(miniInfoPanel.transform, "", 18, TextAnchor.MiddleCenter); miniInfoHowtoText.color = brown;
+            Place(miniInfoHowtoText.transform, new Vector2(0.05f, 0.75f), new Vector2(0.95f, 0.83f));
+
+            // Win reward pill (mini-games are FREE — no entry fee, no coin
+            // selector; the reward amount is still to be decided by the
+            // user, so it shows +0 for now).
+            var winPill = MakePanel(miniInfoPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(winPill.transform, new Vector2(0.06f, 0.62f), new Vector2(0.94f, 0.72f));
+            var winL = MakeLabel(winPill.transform, "winreward", "WIN REWARD", 16, TextAnchor.MiddleLeft); SetLabelColor(winL, gold); Place(winL.transform, new Vector2(0.05f, 0.10f), new Vector2(0.48f, 0.90f));
+            miniInfoWinValue = MakeText(winPill.transform, "", 18, TextAnchor.MiddleLeft); miniInfoWinValue.fontStyle = FontStyle.Bold; miniInfoWinValue.color = gold; Place(miniInfoWinValue.transform, new Vector2(0.52f, 0.05f), new Vector2(0.95f, 0.95f));
+
+            // Deck picker: Classic / Cartoon, same two decks as Tien Len.
+            var deckTitle = MakeLabel(miniInfoPanel.transform, "cardtype", "Choose card type", 20, TextAnchor.MiddleCenter); SetLabelColor(deckTitle, brown); Place(deckTitle.transform, new Vector2(0.10f, 0.52f), new Vector2(0.90f, 0.58f));
+            string[] deckKeys = { "cardpic", "cardsimple" };
+            string[] deckEn = { "Classic", "Cartoon" };
+            for (int d = 0; d < 2; d++)
+            {
+                float x0 = d == 0 ? 0.06f : 0.52f;
+                var db = MakeButton(miniInfoPanel.transform, deckKeys[d], deckEn[d], 300, 64, 20, new Color(0.10f, 0.35f, 0.32f));
+                Place(db.transform, new Vector2(x0, 0.28f), new Vector2(x0 + 0.42f, 0.50f));
+                ShrinkButtonLabel(db, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.30f));
+                Card[] fan = { new Card(Suit.Spades, 14), new Card(Suit.Hearts, 13), new Card(Suit.Diamonds, 12) };
+                float[] fx = { 0.26f, 0.44f, 0.62f }; float[] fr = { -14f, 0f, 14f };
+                for (int f = 0; f < 3; f++)
+                {
+                    var fsp = DeckFace(d, fan[f]);
+                    if (fsp == null) continue;
+                    var fim = MakePanel(db.transform, Color.white, fsp); fim.preserveAspect = true; fim.raycastTarget = false;
+                    Place(fim.transform, new Vector2(fx[f], 0.38f), new Vector2(fx[f] + 0.12f, 0.92f));
+                    fim.GetComponent<RectTransform>().localRotation = Quaternion.Euler(0, 0, fr[f]);
+                }
+                var tag = MakePanel(db.transform, new Color(0.95f, 0.73f, 0.22f), Rounded); Place(tag.transform, new Vector2(0.66f, 0.80f), new Vector2(0.97f, 0.97f));
+                var tagL = MakeLabel(tag.transform, "selected", "SELECTED", 14, TextAnchor.MiddleCenter); SetLabelColor(tagL, brown); Place(tagL.transform, new Vector2(0.02f, 0.05f), new Vector2(0.98f, 0.95f));
+                deckSelTags[d] = tag.gameObject;
+                int dd = d;
+                db.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SelectDeck(dd); });
+                deckPickButtons[d] = db;
+            }
+
+            miniInfoStatusText = MakeText(miniInfoPanel.transform, "", 15, TextAnchor.MiddleCenter); miniInfoStatusText.color = new Color(0.85f, 0.2f, 0.15f); Place(miniInfoStatusText.transform, new Vector2(0.05f, 0.135f), new Vector2(0.95f, 0.16f));
+            miniInfoPlayButton = MakeButton(miniInfoPanel.transform, "play", "PLAY", 300, 64, 22, new Color(0.95f, 0.65f, 0.05f));
+            Place(miniInfoPlayButton.transform, new Vector2(0.25f, 0.02f), new Vector2(0.75f, 0.11f));
+            miniInfoPlayButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; MiniInfoPlay(); });
+            miniInfoCloseButton = MakeButton(miniInfoPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            Place(miniInfoCloseButton.transform, new Vector2(0.90f, 0.88f), new Vector2(0.97f, 0.96f));
+            miniInfoCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; miniInfoPanel.SetActive(false); });
+            var xT = miniInfoCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
+            miniInfoPanel.SetActive(false);
+        }
+        // ---------- V21: shared mini-game RESULTS panel (win/lose) ----------
+        // Gold YOU WIN (+coins won, confetti) or red YOU LOSE (-entry coins),
+        // with PLAY AGAIN (same stake — entry deducted again) and LOBBY.
+        // Dominoes calls ShowMiniGameResult; future mini-games use it too.
+        void BuildMiniResults(Transform parent)
+        {
+            miniResultsPanel = new GameObject("MiniResults"); miniResultsPanel.transform.SetParent(parent, false);
+            var rim = miniResultsPanel.AddComponent<Image>(); rim.sprite = Rounded; rim.color = new Color(0.85f, 0.68f, 0.25f); rim.type = Image.Type.Sliced;
+            Place(miniResultsPanel.transform, new Vector2(0.26f, 0.18f), new Vector2(0.74f, 0.82f));
+            var bg = MakePanel(miniResultsPanel.transform, new Color(0.05f, 0.35f, 0.32f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
+            miniResultsTitleImg = MakePanel(miniResultsPanel.transform, Color.white, null); miniResultsTitleImg.preserveAspect = true; miniResultsTitleImg.raycastTarget = false;
+            Place(miniResultsTitleImg.transform, new Vector2(0.10f, 0.68f), new Vector2(0.90f, 0.88f)); miniResultsTitleImg.gameObject.SetActive(false);
+            miniResultsTitleText = MakeText(miniResultsPanel.transform, "YOU WIN!", 44, TextAnchor.MiddleCenter); miniResultsTitleText.fontStyle = FontStyle.Bold; miniResultsTitleText.color = new Color(1f, 0.85f, 0.4f);
+            Place(miniResultsTitleText.transform, new Vector2(0.10f, 0.68f), new Vector2(0.90f, 0.88f));
+            miniResultsCoinsText = MakeText(miniResultsPanel.transform, "", 36, TextAnchor.MiddleCenter); miniResultsCoinsText.fontStyle = FontStyle.Bold; miniResultsCoinsText.color = new Color(1f, 0.85f, 0.4f);
+            Place(miniResultsCoinsText.transform, new Vector2(0.10f, 0.45f), new Vector2(0.90f, 0.62f));
+            miniResultsStatusText = MakeText(miniResultsPanel.transform, "", 16, TextAnchor.MiddleCenter); miniResultsStatusText.color = new Color(1f, 0.6f, 0.5f);
+            Place(miniResultsStatusText.transform, new Vector2(0.05f, 0.30f), new Vector2(0.95f, 0.38f));
+            miniResultsAgainButton = MakeButton(miniResultsPanel.transform, "playagain", "PLAY AGAIN", 300, 64, 22, new Color(0.95f, 0.65f, 0.05f));
+            Place(miniResultsAgainButton.transform, new Vector2(0.08f, 0.10f), new Vector2(0.48f, 0.28f));
+            miniResultsAgainButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; MiniResultsPlayAgain(); });
+            miniResultsLobbyButton = MakeButton(miniResultsPanel.transform, "mainmenu", "LOBBY", 300, 64, 22, new Color(0.05f, 0.55f, 0.5f));
+            Place(miniResultsLobbyButton.transform, new Vector2(0.52f, 0.10f), new Vector2(0.92f, 0.28f));
+            miniResultsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; HideMiniGameResult(); ReturnToLobby(); });
+            // Confetti pieces (gold/teal/white/red), hidden until a win.
+            Color[] confettiColors = { new Color(1f, 0.85f, 0.4f), new Color(0.1f, 0.8f, 0.7f), Color.white, new Color(1f, 0.4f, 0.4f), new Color(0.95f, 0.65f, 0.05f) };
+            for (int i = 0; i < miniConfetti.Length; i++)
+            {
+                var p = MakePanel(miniResultsPanel.transform, confettiColors[i % confettiColors.Length], Rounded);
+                p.raycastTarget = false; p.gameObject.SetActive(false);
+                Place(p.transform, new Vector2(0.03f, 0.94f), new Vector2(0.05f, 0.98f));
+                miniConfetti[i] = p;
+            }
+            miniResultsPanel.SetActive(false);
+        }
+        // coinsDelta: +win reward on a win, -entry fee on a loss.
+        public void ShowMiniGameResult(bool won, int coinsDelta)
+        {
+            if (miniResultsPanel == null) return;
+            Color gold = new Color(1f, 0.85f, 0.4f);
+            Color red = new Color(1f, 0.35f, 0.3f);
+            if (Kh)
+            {
+                var sp = LabelSprite(won ? "winyou" : "loseyou");
+                if (miniResultsTitleImg != null) { miniResultsTitleImg.sprite = sp; miniResultsTitleImg.color = won ? gold : red; miniResultsTitleImg.gameObject.SetActive(sp != null); }
+                if (miniResultsTitleText != null) miniResultsTitleText.gameObject.SetActive(sp == null);
+                if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = won ? "YOU WIN!" : "YOU LOSE"; miniResultsTitleText.color = won ? gold : red; }
+            }
+            else
+            {
+                if (miniResultsTitleImg != null) miniResultsTitleImg.gameObject.SetActive(false);
+                if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = won ? "YOU WIN!" : "YOU LOSE"; miniResultsTitleText.color = won ? gold : red; }
+            }
+            if (miniResultsCoinsText != null)
+            {
+                miniResultsCoinsText.text = won
+                    ? "+" + FmtCoins(coinsDelta) + (Kh ? " កាក់ឈ្នះ" : " COINS WON")
+                    : FmtCoins(coinsDelta) + (Kh ? " កាក់" : " COINS");
+                miniResultsCoinsText.color = won ? gold : red;
+            }
+            if (miniResultsStatusText != null) miniResultsStatusText.text = "";
+            miniResultsPanel.SetActive(true);
+            if (won) StartConfetti();
+        }
+        public void HideMiniGameResult()
+        {
+            if (miniConfettiCo != null) { StopCoroutine(miniConfettiCo); miniConfettiCo = null; }
+            for (int i = 0; i < miniConfetti.Length; i++) if (miniConfetti[i] != null) miniConfetti[i].gameObject.SetActive(false);
+            if (miniResultsPanel != null) miniResultsPanel.SetActive(false);
+        }
+        void MiniResultsPlayAgain()
+        {
+            if (lastMiniGame == 0)
+            {
+                if (lastMiniStake > 0)
+                {
+                    if (CoinWallet.Balance < lastMiniStake)
+                    {
+                        if (miniResultsStatusText != null) miniResultsStatusText.text = Kh ? "កាក់មិនគ្រប់ — ចុច LOBBY" : "Not enough coins — tap LOBBY";
+                        return;
+                    }
+                    CoinWallet.Add(-lastMiniStake);
+                }
+                HideMiniGameResult();
+                if (dominoes != null) { dominoes.NewGame(); dominoes.RefreshCoins(); }
+                RefreshAll();
+            }
+            else { HideMiniGameResult(); }
+        }
+        void StartConfetti()
+        {
+            if (miniConfettiCo != null) StopCoroutine(miniConfettiCo);
+            for (int i = 0; i < miniConfetti.Length; i++)
+            {
+                if (miniConfetti[i] == null) continue;
+                miniConfetti[i].gameObject.SetActive(true);
+                float x = UnityEngine.Random.Range(0.03f, 0.93f);
+                Place(miniConfetti[i].transform, new Vector2(x, 0.94f), new Vector2(x + 0.02f, 0.98f));
+                miniConfettiSpeed[i] = UnityEngine.Random.Range(0.25f, 0.55f);
+            }
+            miniConfettiCo = StartCoroutine(MiniConfettiCo());
+        }
+        System.Collections.IEnumerator MiniConfettiCo()
+        {
+            float t = 0f;
+            while (t < 3.5f)
+            {
+                t += Time.deltaTime;
+                for (int i = 0; i < miniConfetti.Length; i++)
+                {
+                    if (miniConfetti[i] == null || !miniConfetti[i].gameObject.activeSelf) continue;
+                    var rt = miniConfetti[i].GetComponent<RectTransform>();
+                    float y0 = rt.anchorMin.y - miniConfettiSpeed[i] * Time.deltaTime;
+                    float x0 = rt.anchorMin.x + Mathf.Sin((t * 2f + i) * 1.7f) * 0.002f;
+                    if (y0 < 0.05f) y0 = 0.98f; // loop while the celebration lasts
+                    Place(rt, new Vector2(x0, y0), new Vector2(x0 + 0.02f, y0 + 0.04f));
+                }
+                yield return null;
+            }
+            for (int i = 0; i < miniConfetti.Length; i++) if (miniConfetti[i] != null) miniConfetti[i].gameObject.SetActive(false);
+            miniConfettiCo = null;
+        }
+        // Card face from one deck directly (ignores the current deck pref),
+        // so both decks can be previewed side by side. 0 = Classic, 1 = Cartoon.
+        Sprite DeckFace(int deck, Card card)
+        {
+            string folder = deck == 1 ? "Cards2" : "Cards";
+            string name = "card" + card.Suit + card.RankText;
+            var tex = Resources.Load<Texture2D>(folder + "/" + name);
+            return tex != null ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f) : null;
+        }
+        void OpenMiniInfo(int i)
+        {
+            miniInfoGame = i;
+            lastMiniWinReward = 0; // placeholder — the user still has to confirm the mini-game win reward
+            RefreshMiniInfo();
+            miniInfoPanel.SetActive(true);
+        }
+        void RefreshMiniInfo()
+        {
+            string[] en = { "Dominoes", "Khmer Chess" };
+            string[] keys = { "dominoes", "ouk" };
+            string[] enHowto = {
+                "Match tiles by number. Win by playing all your tiles first.",
+                "Khmer chess — checkmate the enemy king to win."
+            };
+            if (Kh)
+            {
+                var sp = LabelSprite(keys[miniInfoGame]);
+                miniInfoNameImg.sprite = sp; miniInfoNameImg.gameObject.SetActive(sp != null);
+                miniInfoNameText.gameObject.SetActive(sp == null);
+                if (sp == null) miniInfoNameText.text = en[miniInfoGame];
+                var hw = LabelSprite("howto_" + keys[miniInfoGame]);
+                miniInfoHowtoImg.sprite = hw; miniInfoHowtoImg.gameObject.SetActive(hw != null);
+                miniInfoHowtoText.gameObject.SetActive(hw == null);
+                if (hw == null) miniInfoHowtoText.text = enHowto[miniInfoGame];
+            }
+            else
+            {
+                miniInfoNameImg.gameObject.SetActive(false); miniInfoNameText.gameObject.SetActive(true); miniInfoNameText.text = en[miniInfoGame];
+                miniInfoHowtoImg.gameObject.SetActive(false); miniInfoHowtoText.gameObject.SetActive(true); miniInfoHowtoText.text = enHowto[miniInfoGame];
+            }
+            if (miniInfoWinValue != null) miniInfoWinValue.text = miniInfoGame == 0 ? "+" + FmtCoins(lastMiniWinReward) : (Kh ? "ឆាប់ៗនេះ" : "Coming soon");
+            if (miniInfoStatusText != null) miniInfoStatusText.text = "";
+            RefreshMiniInfoDeck();
+        }
+        void RefreshMiniInfoDeck()
+        {
+            int sel = PlayerPrefs.GetInt("tienlen_cards", 0);
+            Color gold = new Color(0.95f, 0.73f, 0.22f); Color teal = new Color(0.10f, 0.35f, 0.32f);
+            for (int d = 0; d < 2; d++)
+            {
+                if (deckPickButtons[d] == null) continue;
+                var img = deckPickButtons[d].GetComponent<Image>();
+                if (img != null) img.color = d == sel ? gold : teal;
+                var cb = deckPickButtons[d].colors;
+                cb.normalColor = d == sel ? gold : teal;
+                cb.highlightedColor = d == sel ? new Color(1f, 0.8f, 0.35f) : new Color(0.14f, 0.45f, 0.42f);
+                cb.pressedColor = new Color(0.85f, 0.6f, 0.15f);
+                deckPickButtons[d].colors = cb;
+                if (deckSelTags[d] != null) deckSelTags[d].SetActive(d == sel);
+            }
+        }
+        void SelectDeck(int d)
+        {
+            if (!IsDeckOwned(d)) { OpenCoinShop(); return; }
+            PlayerPrefs.SetInt("tienlen_cards", d); PlayerPrefs.Save();
+            RefreshSettingsTexts(); RefreshMiniInfoDeck(); RefreshAll();
+        }
+        void MiniInfoPlay()
+        {
+            if (miniInfoGame == 0)
+            {
+                // Dominoes is FREE: no entry fee, no balance check.
+                lastMiniGame = 0; lastMiniStake = 0;
+                miniInfoPanel.SetActive(false);
+                OpenDominoes();
+            }
+            else
+            {
+                miniInfoPanel.SetActive(false);
+                OpenComingSoon(miniInfoGame);
+            }
         }
 
         void OpenComingSoon(int i)
         {
-            string[] en = { "Solitaire", "Dominoes", "Khmer Chess", "Mahjong" };
-            string[] keys = { "solitaire", "dominoes", "ouk", "mahjong" };
+            string[] en = { "Dominoes", "Khmer Chess" };
+            string[] keys = { "dominoes", "ouk" };
             if (Kh)
             {
                 var sp = LabelSprite(keys[i]);
@@ -792,7 +1250,7 @@ namespace TienLen.UI
         // ---------- lobby button actions (shared by clicks + fallback taps) ----------
         // The shop is not live yet (Unity Purchasing is not configured), so
         // say so honestly instead of leaving a silent button.
-        void DoStore() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.CoinsSmall); }
+        void DoStore() { OpenCoinShop(); }
         void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
         void DoFriend() { if (menuMessageText != null) menuMessageText.text = Kh ? "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ" : "Friend list: coming in a later version"; }
         void DoInbox() { if (menuMessageText != null) menuMessageText.text = Kh ? "ប្រអប់សារទទេ" : "Inbox is empty"; }
@@ -817,7 +1275,7 @@ namespace TienLen.UI
                 if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "+5,000 កាក់!" : "+5,000 coins!";
             });
         }
-        void OpenGetCoins()
+        public void OpenGetCoins()
         {
             if (getCoinsPanel == null) return;
             if (getCoinsBalanceText != null) getCoinsBalanceText.text = "COIN BALANCE: " + FmtCoins(CoinWallet.Balance);
@@ -826,6 +1284,24 @@ namespace TienLen.UI
             getCoinsPanel.SetActive(true);
         }
         void CloseGetCoins() { if (getCoinsPanel != null) getCoinsPanel.SetActive(false); if (coinShopPanel != null) coinShopPanel.SetActive(false); }
+
+        // Public accessors for the mini-games (Dominoes top bar, results panel).
+        public Sprite GetAvatarSprite() { return AvatarSprite(AvatarNames[Mathf.Clamp(PlayerPrefs.GetInt("tienlen_avatar", 0), 0, 8)]); }
+        public Sprite GetFrameSprite() { return FrameSprite("frame" + (Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8) + 1)); }
+        public bool IsOverlayOpen
+        {
+            get
+            {
+                return (settingsPanel != null && settingsPanel.activeSelf)
+                    || (profilePanel != null && profilePanel.activeSelf)
+                    || (checkinPanel != null && checkinPanel.activeSelf)
+                    || (getCoinsPanel != null && getCoinsPanel.activeSelf)
+                    || (coinShopPanel != null && coinShopPanel.activeSelf)
+                    || (miniInfoPanel != null && miniInfoPanel.activeSelf)
+                    || (miniResultsPanel != null && miniResultsPanel.activeSelf)
+                    || (comingSoonPanel != null && comingSoonPanel.activeSelf);
+            }
+        }
         void ShareInviteLink()
         {
             // The game is not on Google Play yet, so the invite link is the
@@ -885,7 +1361,7 @@ namespace TienLen.UI
             if (profileNameInput != null && profileNameInput.text != s) profileNameInput.text = s;
             RefreshPlayerName();
         }
-        void OpenProfile() { RefreshPlayerName(); RefreshProfilePanel(); profilePanel.SetActive(true); }
+        public void OpenProfile() { RefreshPlayerName(); RefreshProfilePanel(); profilePanel.SetActive(true); }
         void RefreshProfilePanel()
         {
             ApplyProfileVisuals();
@@ -920,7 +1396,11 @@ namespace TienLen.UI
             }
         }
         void SelectAvatar(int i) { PlayerPrefs.SetInt("tienlen_avatar", i); PlayerPrefs.Save(); ApplyProfileVisuals(); }
-        void SelectFrame(int i) { PlayerPrefs.SetInt("tienlen_frame", i); PlayerPrefs.Save(); ApplyProfileVisuals(); }
+        void SelectFrame(int i)
+        {
+            if (!IsFrameOwned(i)) { OpenCoinShop(); return; }
+            PlayerPrefs.SetInt("tienlen_frame", i); PlayerPrefs.Save(); ApplyProfileVisuals();
+        }
 
         void BuildProfile(Transform parent)
         {
@@ -1273,9 +1753,14 @@ namespace TienLen.UI
         }
         void ApplyEnergy() { Application.targetFrameRate = PlayerPrefs.GetInt("tienlen_energy", 0) == 1 ? 30 : 60; }
         void SetEnergy(bool on) { PlayerPrefs.SetInt("tienlen_energy", on ? 1 : 0); PlayerPrefs.Save(); ApplyEnergy(); }
-        void CycleCardType() { PlayerPrefs.SetInt("tienlen_cards", PlayerPrefs.GetInt("tienlen_cards", 0) == 0 ? 1 : 0); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll(); }
+        void CycleCardType()
+        {
+            int next = PlayerPrefs.GetInt("tienlen_cards", 0) == 0 ? 1 : 0;
+            if (!IsDeckOwned(next)) { OpenCoinShop(); return; }
+            PlayerPrefs.SetInt("tienlen_cards", next); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll();
+        }
         void SwitchLanguage() { PlayerPrefs.SetInt("tienlen_lang", Kh ? 0 : 1); PlayerPrefs.Save(); RebuildUI(); }
-        // Solitaire checks this so its own tap fallback stays quiet while the
+        // Dominoes checks this so its own tap fallback stays quiet while the
         // shared Settings panel (which sits above it) is open.
         public bool IsSettingsOpen { get { return settingsPanel != null && settingsPanel.activeSelf; } }
         void RebuildUI()
@@ -1370,11 +1855,10 @@ namespace TienLen.UI
                 return;
             }
 
-            // V21: Solitaire handles its own taps while it is open, and the
-            // coming-soon panel only needs its Close button here. (The
-            // Settings panel above is handled first, so it still works
-            // when opened from inside Solitaire.)
-            if (solitaire != null && solitaire.IsOpen) return;
+            // V21: overlay panels are handled before the Dominoes guard, so
+            // Profile / Shop / Results still work when opened from inside
+            // Dominoes. (Settings / Profile / Check-in above are already
+            // handled first for the same reason.)
             if (comingSoonPanel != null && comingSoonPanel.activeSelf)
             {
                 if (comingSoonCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(comingSoonCloseButton.GetComponent<RectTransform>(), pos, null))
@@ -1398,15 +1882,56 @@ namespace TienLen.UI
             if (coinShopPanel != null && coinShopPanel.activeSelf)
             {
                 if (shopBackButton != null && RectTransformUtility.RectangleContainsScreenPoint(shopBackButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; coinShopPanel.SetActive(false); if (getCoinsPanel != null) getCoinsPanel.SetActive(true); }
+                { lastManualTap = Time.time; CloseCoinShop(); }
+                else if (shopCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(shopCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; CloseCoinShop(); }
                 else if (packageButtons != null)
                 {
+                    bool hit = false;
                     for (int i = 0; i < packageButtons.Length; i++)
                         if (packageButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(packageButtons[i].GetComponent<RectTransform>(), pos, null))
-                        { lastManualTap = Time.time; if (shopStatusText != null) shopStatusText.text = Kh ? "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ" : "Coin purchases come in a later version"; break; }
+                        { lastManualTap = Time.time; if (shopStatusText != null) shopStatusText.text = Kh ? "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ" : "Coin purchases come in a later version"; hit = true; break; }
+                    if (!hit && shopFrameButtons != null)
+                        for (int i = 0; i < 9; i++)
+                            if (shopFrameButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(shopFrameButtons[i].GetComponent<RectTransform>(), pos, null))
+                            { lastManualTap = Time.time; BuyFrame(i); hit = true; break; }
+                    if (!hit && shopDeckButtons != null)
+                        for (int d = 0; d < 2; d++)
+                            if (shopDeckButtons[d] != null && RectTransformUtility.RectangleContainsScreenPoint(shopDeckButtons[d].GetComponent<RectTransform>(), pos, null))
+                            { lastManualTap = Time.time; BuyDeck(d); break; }
                 }
                 return;
             }
+
+            // V21: mini-game info panel (close / PLAY / deck picker / stake).
+            if (miniInfoPanel != null && miniInfoPanel.activeSelf)
+            {
+                if (miniInfoCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(miniInfoCloseButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; miniInfoPanel.SetActive(false); }
+                else if (miniInfoPlayButton != null && RectTransformUtility.RectangleContainsScreenPoint(miniInfoPlayButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; MiniInfoPlay(); }
+                else
+                {
+                    if (deckPickButtons != null)
+                        for (int d = 0; d < 2; d++)
+                            if (deckPickButtons[d] != null && RectTransformUtility.RectangleContainsScreenPoint(deckPickButtons[d].GetComponent<RectTransform>(), pos, null))
+                            { lastManualTap = Time.time; SelectDeck(d); break; }
+                }
+                return;
+            }
+
+            // V21: shared mini-game results panel (win/lose).
+            if (miniResultsPanel != null && miniResultsPanel.activeSelf)
+            {
+                if (miniResultsAgainButton != null && RectTransformUtility.RectangleContainsScreenPoint(miniResultsAgainButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; MiniResultsPlayAgain(); }
+                else if (miniResultsLobbyButton != null && RectTransformUtility.RectangleContainsScreenPoint(miniResultsLobbyButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; HideMiniGameResult(); ReturnToLobby(); }
+                return;
+            }
+
+            // V21: Dominoes handles its own taps while it is open.
+            if (dominoes != null && dominoes.IsOpen) return;
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
@@ -1438,7 +1963,7 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; DoInbox(); }
                 else if (miniButtons != null)
                 {
-                    for (int i = 0; i < 4; i++)
+                    for (int i = 0; i < miniButtons.Length; i++)
                         if (miniButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(miniButtons[i].GetComponent<RectTransform>(), pos, null))
                         { lastManualTap = Time.time; OpenMiniGame(i); break; }
                 }
