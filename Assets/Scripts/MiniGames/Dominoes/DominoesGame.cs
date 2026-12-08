@@ -152,6 +152,9 @@ namespace TienLen.MiniGames.Dominoes
             var prt = panel.GetComponent<RectTransform>();
             prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
             prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
+            // Hide FIRST: if anything below throws, the panel must never be
+            // left covering the lobby (that was the FINAL-build boot bug).
+            panel.SetActive(false);
 
             // Top bar: title, moves/time, profile avatar, coins, settings, EXIT
             var title = MakeText(panel.transform, "DOMINOES", 40, TextAnchor.MiddleLeft);
@@ -237,10 +240,13 @@ namespace TienLen.MiniGames.Dominoes
             // Cards layer (chain + hand, rebuilt every move)
             var cl = new GameObject("Cards");
             cl.transform.SetParent(panel.transform, false);
-            cardLayer = cl.transform;
             var clrt = cl.AddComponent<RectTransform>();
             clrt.anchorMin = Vector2.zero; clrt.anchorMax = Vector2.one;
             clrt.offsetMin = Vector2.zero; clrt.offsetMax = Vector2.zero;
+            // NOTE: assign cardLayer AFTER AddComponent<RectTransform> — the
+            // Transform cached before that call is the pre-conversion one and
+            // is invalid afterwards (Rebuild threw NRE on it every call).
+            cardLayer = clrt.transform;
             // End zones (invisible tap targets over the two ends of the chain)
             leftEndBtn = MakeEndButton();
             rightEndBtn = MakeEndButton();
@@ -360,7 +366,7 @@ namespace TienLen.MiniGames.Dominoes
             RefreshProfileAvatar();
             SetStatus("");
         }
-        public void Hide() { panel.SetActive(false); }
+        public void Hide() { if (panel != null) panel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
 
         private void RefreshProfileAvatar()
@@ -397,7 +403,7 @@ namespace TienLen.MiniGames.Dominoes
                 ? (IsKh ? "អ្នកឈ្នះ!" : "You win!")
                 : botNames[winner] + (IsKh ? " ឈ្នះ" : " wins"));
             // Free play: no coins change hands yet (win reward still undecided).
-            if (UI != null) UI.ShowMiniGameResult(winner == 0, 0);
+            if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : 0);
         }
 
         private void EndBlocked()
@@ -555,11 +561,14 @@ namespace TienLen.MiniGames.Dominoes
         // ---------- rendering ----------
         private void Rebuild()
         {
+            if (cardLayer == null) { Debug.LogError("Dominoes Rebuild: cardLayer is null, skipping"); return; }
             foreach (Transform child in cardLayer) Destroy(child.gameObject);
             views.Clear();
             if (leftEndBtn != null) leftEndBtn.gameObject.SetActive(false);
             if (rightEndBtn != null) rightEndBtn.gameObject.SetActive(false);
             // Chain: one centred row, tiles shrink as the chain grows.
+            try
+            {
             if (engine.Chain.Count > 0)
             {
                 float tw = Mathf.Min(120f, 1780f / engine.Chain.Count);
@@ -593,7 +602,11 @@ namespace TienLen.MiniGames.Dominoes
                     rightEndBtn.transform.SetAsLastSibling();
                 }
             }
+            }
+            catch (System.Exception e) { Debug.LogError("Dominoes Rebuild chain failed: " + e.Message + "\n" + e.StackTrace); }
             // Human hand (bottom, centred).
+            try
+            {
             int n = engine.Hands[0].Count;
             float hw = n * HandTileW + (n - 1) * 8f;
             float hx = (1920f - hw) / 2f;
@@ -620,6 +633,8 @@ namespace TienLen.MiniGames.Dominoes
                 views.Add(new DomView { go = go, bg = bg, handIndex = i });
                 hx += HandTileW + 8f;
             }
+            }
+            catch (System.Exception e) { Debug.LogError("Dominoes Rebuild hand failed: " + e.Message + "\n" + e.StackTrace); }
             // Bot names / counts / turn highlight.
             for (int b = 0; b < 3; b++)
             {
@@ -660,7 +675,7 @@ namespace TienLen.MiniGames.Dominoes
                 if (engine.CurrentPlayer != 0)
                 {
                     botTimer -= Time.deltaTime;
-                    if (botTimer <= 0f) BotTurn();
+                    if (botTimer <= 0f) { try { BotTurn(); } catch (System.Exception e) { Debug.LogError("Dominoes BotTurn failed: " + e.Message + "\n" + e.StackTrace); botTimer = 0.9f; } }
                 }
             }
             // A shared panel above this one handles its own taps.

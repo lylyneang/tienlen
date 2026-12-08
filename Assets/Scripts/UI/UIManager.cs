@@ -413,12 +413,22 @@ namespace TienLen.UI
             // FINAL (team build): the three MiniGames modules, built before
             // Settings/Profile/Check-in so those panels render above them
             // when opened from inside a mini-game.
+            // Each module build is isolated: if one throws, the lobby and
+            // the other panels must still build (the FINAL-build boot bug
+            // was Dominoes throwing inside Build, aborting all of BuildUI
+            // and leaving its panel covering the lobby).
             var domGo = new GameObject("Dominoes"); domGo.transform.SetParent(canvasGo.transform, false);
-            dominoes = domGo.AddComponent<TienLen.MiniGames.Dominoes.DominoesGame>(); dominoes.UI = this; dominoes.Build(canvasGo.transform);
+            try { dominoes = domGo.AddComponent<TienLen.MiniGames.Dominoes.DominoesGame>(); dominoes.UI = this; dominoes.Build(canvasGo.transform); }
+            catch (System.Exception e) { Debug.LogError("Dominoes Build failed: " + e.Message + "\n" + e.StackTrace); }
+            finally { if (dominoes != null) dominoes.Hide(); }
             var oukGo = new GameObject("KhmerChess"); oukGo.transform.SetParent(canvasGo.transform, false);
-            khmerChess = oukGo.AddComponent<TienLen.MiniGames.Ouk.OukGame>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform);
+            try { khmerChess = oukGo.AddComponent<TienLen.MiniGames.Ouk.OukGame>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform); }
+            catch (System.Exception e) { Debug.LogError("Ouk Build failed: " + e.Message + "\n" + e.StackTrace); }
+            finally { if (khmerChess != null) khmerChess.Hide(); }
             var snkGo = new GameObject("Snooker"); snkGo.transform.SetParent(canvasGo.transform, false);
-            snooker = snkGo.AddComponent<TienLen.MiniGames.SnookerGame>(); snooker.UI = this; snooker.Build(canvasGo.transform);
+            try { snooker = snkGo.AddComponent<TienLen.MiniGames.SnookerGame>(); snooker.UI = this; snooker.Build(canvasGo.transform); }
+            catch (System.Exception e) { Debug.LogError("Snooker Build failed: " + e.Message + "\n" + e.StackTrace); }
+            finally { if (snooker != null) snooker.Hide(); }
             BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
         }
@@ -1106,6 +1116,12 @@ namespace TienLen.UI
             }
             if (miniResultsStatusText != null) miniResultsStatusText.text = "";
             miniResultsPanel.SetActive(true);
+            // Win reward: credit the wallet here (the panel only displays the amount).
+            if (won && coinsDelta > 0)
+            {
+                CoinWallet.Add(coinsDelta);
+                if (coinText != null) coinText.text = FmtCoins(CoinWallet.Balance);
+            }
             if (won) StartConfetti();
         }
         public void HideMiniGameResult()

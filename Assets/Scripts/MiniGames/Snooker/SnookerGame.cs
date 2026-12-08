@@ -210,6 +210,9 @@ namespace TienLen.MiniGames
             var bg = panel.AddComponent<Image>();
             var wood = Resources.Load<Texture2D>("Art/wood"); bg.sprite = wood != null ? Sprite.Create(wood, new Rect(0, 0, wood.width, wood.height), new Vector2(0.5f, 0.5f), 100f) : null; bg.color = Color.white;
             var prt = panel.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
+            // Hide FIRST: if anything below throws, the panel must never be
+            // left covering the lobby (that was the FINAL-build boot bug).
+            panel.SetActive(false);
 
             var title = MakeText(panel.transform, "SNOOKER", 40, TextAnchor.MiddleLeft); title.fontStyle = FontStyle.Bold;
             PlacePx(title.transform, 30, 12, 420, 70);
@@ -336,7 +339,7 @@ namespace TienLen.MiniGames
 
         public void Show() { if (gameOver) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshScore(); UpdateGuide(); SetStatus(""); }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
-        public void Hide() { panel.SetActive(false); }
+        public void Hide() { if (panel != null) panel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
         private void RefreshProfileAvatar()
         {
@@ -516,7 +519,7 @@ namespace TienLen.MiniGames
             RefreshScore();
             SetStatus(winner == 0 ? (IsKh ? "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6" : "You win! You potted all 6 balls") : (IsKh ? "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6" : "Bot wins! Bot potted all 6 balls"));
             if (winner == 0) SoundManager.Win(); else SoundManager.Lose();
-            if (UI != null) UI.ShowMiniGameResult(winner == 0, 0);
+            if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : 0);
         }
         private void BotTurn()
         {

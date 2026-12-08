@@ -131,6 +131,9 @@ namespace TienLen.MiniGames.Ouk
             if (wood != null) bg.sprite = Sprite.Create(wood, new Rect(0, 0, wood.width, wood.height), new Vector2(0.5f, 0.5f), 100f);
             bg.color = wood != null ? Color.white : new Color(0.05f, 0.16f, 0.13f);
             var prt = panel.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
+            // Hide FIRST: if anything below throws, the panel must never be
+            // left covering the lobby (that was the FINAL-build boot bug).
+            panel.SetActive(false);
 
             var title = MakeText(panel.transform, "KHMER CHESS", 40, TextAnchor.MiddleLeft); title.fontStyle = FontStyle.Bold;
             PlacePx(title.transform, 30, 12, 500, 70);
@@ -180,8 +183,11 @@ namespace TienLen.MiniGames.Ouk
             PlacePx(statusText.transform, 660, 105, 1240, 50);
 
             // Board squares (row 0 = rank 8 at the top).
-            var bl = new GameObject("Board"); bl.transform.SetParent(panel.transform, false); boardLayer = bl.transform;
+            var bl = new GameObject("Board"); bl.transform.SetParent(panel.transform, false);
             var blrt = bl.AddComponent<RectTransform>(); blrt.anchorMin = Vector2.zero; blrt.anchorMax = Vector2.one; blrt.offsetMin = Vector2.zero; blrt.offsetMax = Vector2.zero;
+            // NOTE: assign boardLayer AFTER AddComponent<RectTransform> — the
+            // Transform cached before that call is the pre-conversion one.
+            boardLayer = blrt.transform;
             Color light = new Color(0.93f, 0.87f, 0.70f), dark = new Color(0.16f, 0.45f, 0.30f);
             for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++)
             {
@@ -198,8 +204,10 @@ namespace TienLen.MiniGames.Ouk
                 d.gameObject.SetActive(false);
                 destDots[i] = d;
             }
-            var pl = new GameObject("Pieces"); pl.transform.SetParent(panel.transform, false); pieceLayer = pl.transform;
+            var pl = new GameObject("Pieces"); pl.transform.SetParent(panel.transform, false);
             var plrt = pl.AddComponent<RectTransform>(); plrt.anchorMin = Vector2.zero; plrt.anchorMax = Vector2.one; plrt.offsetMin = Vector2.zero; plrt.offsetMax = Vector2.zero;
+            // Same NOTE as boardLayer: assign after AddComponent.
+            pieceLayer = plrt.transform;
 
             // Right panel: captured pieces + move log.
             var infoTitle = MakeText(panel.transform, IsKh ? "បៀរដែលចាប់បាន" : "Captured", 22, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
@@ -259,7 +267,7 @@ namespace TienLen.MiniGames.Ouk
             panel.SetActive(true);
             RefreshCoins(); RefreshProfileAvatar();
             SetStatus("");
-            if (!infoShown) infoPanel.SetActive(true);
+            if (!infoShown && infoPanel != null) infoPanel.SetActive(true);
         }
 
         public void ShowInfo() { if (panel != null) { panel.SetActive(true); infoPanel.SetActive(true); } }
@@ -353,7 +361,7 @@ namespace TienLen.MiniGames.Ouk
         private void EndGame(bool humanWon, bool isDraw)
         {
             if (humanWon) SoundManager.Win(); else if (!isDraw) SoundManager.Lose();
-            if (UI != null) { UI.ShowMiniGameResult(humanWon, 0, isDraw); return; }
+            if (UI != null) { UI.ShowMiniGameResult(humanWon, humanWon ? 5000 : 0, isDraw); return; }
             if (resultPanel == null) return;
             resultTitleText.text = isDraw ? (IsKh ? "ស្មើ!" : "DRAW!") : (humanWon ? (IsKh ? "អ្នកឈ្នះ!" : "YOU WIN!") : (IsKh ? "បុតឈ្នះ!" : "BOT WINS!"));
             resultTitleText.color = humanWon ? new Color(1f, 0.85f, 0.4f) : (isDraw ? Color.white : new Color(1f, 0.45f, 0.4f));
@@ -413,6 +421,7 @@ namespace TienLen.MiniGames.Ouk
         // ---------- rendering ----------
         private void Rebuild()
         {
+            if (pieceLayer == null) { Debug.LogError("Ouk Rebuild: pieceLayer is null, skipping"); return; }
             foreach (Transform child in pieceLayer) Destroy(child.gameObject);
             for (int i = 0; i < 64; i++) if (destDots[i] != null) destDots[i].gameObject.SetActive(false);
             if (selFrame != null) selFrame.gameObject.SetActive(false);
