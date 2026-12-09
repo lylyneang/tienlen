@@ -56,6 +56,24 @@ namespace TienLen.UI
             h = Screen.height / scale;
         }
 
+        // ---- Round 8 (Neang's phone test): Android safe-area insets in
+        // canvas units. On a real phone the status bar covers the top of
+        // the screen and the nav/gesture bar covers the right edge, so
+        // top bars placed at y=12 sit underneath the clock and battery
+        // icons. On desktop / WebGL Screen.safeArea is the whole screen
+        // and every inset is 0, so layouts there are unchanged.
+        public static void SafeInsets(out float top, out float right, out float bottom, out float left)
+        {
+            float w, h; CanvasSize(out w, out h);
+            Rect sa = Screen.safeArea;
+            float scale = Screen.width / w;
+            if (scale < 0.01f) scale = 1f;
+            left = sa.xMin / scale;
+            right = (Screen.width - sa.xMax) / scale;
+            bottom = sa.yMin / scale;
+            top = (Screen.height - sa.yMax) / scale;
+        }
+
         // ---- Room polish (round 5): glossy 9-slice button art ----
         private static Sprite goldGlossSprite, redGlossSprite;
         public static Sprite GlossSprite(bool gold)

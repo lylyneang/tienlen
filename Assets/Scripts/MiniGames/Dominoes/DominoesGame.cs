@@ -27,6 +27,9 @@ namespace TienLen.MiniGames.Dominoes
         // Room centring (match 0.5 scaler): on wider screens the canvas
         // is wider than 1920, so the room shifts right by ox.
         private float ox;
+        // Round 8: bottom safe-area inset (Android gesture bar), applied
+        // to the bottom-anchored hand tiles.
+        private float safeBottom;
 
         // ----- state -----
         private readonly DominoEngine engine = new DominoEngine();
@@ -173,11 +176,19 @@ namespace TienLen.MiniGames.Dominoes
             // Room centring (match 0.5 scaler).
             float cw, ch; CardView.CanvasSize(out cw, out ch);
             ox = Mathf.Max(0f, (cw - 1920f) / 2f);
+            // Round 8 safe area: shift the title row below the Android
+            // status bar and the right cluster left clear of the nav bar.
+            // On desktop/WebGL all insets are 0 and nothing moves.
+            float sT, sR, sB, sL; CardView.SafeInsets(out sT, out sR, out sB, out sL);
+            safeBottom = sB;
+            float headShift = Mathf.Min(sT, 28f);
+            float profX = 1290f, coinsX = 1480f, setX = 1720f, exitX = 1820f;
+            if (sR > 0.5f) { exitX = 1920f - sR - 100f; setX = exitX - 100f; coinsX = setX - 230f; profX = coinsX - 80f; }
 
             // Top bar: title, moves/time, profile avatar, coins, settings, EXIT
             var title = MakeText(panel.transform, "DOMINOES", 40, TextAnchor.MiddleLeft);
             title.fontStyle = FontStyle.Bold;
-            PlacePx(title.transform, 30 + ox, 12, 420, 70);
+            PlacePx(title.transform, 30 + sL + ox, 12 + headShift, 420, 70);
             if (IsKh)
             {
                 var sp = LabelSprite("dominoes");
@@ -186,16 +197,16 @@ namespace TienLen.MiniGames.Dominoes
                     title.gameObject.SetActive(false);
                     var ti = MakePanel(panel.transform, Color.white, sp);
                     ti.preserveAspect = true; ti.raycastTarget = false;
-                    PlacePx(ti.transform, 30 + ox, 18, 260, 60);
+                    PlacePx(ti.transform, 30 + sL + ox, 18 + headShift, 260, 60);
                 }
             }
             movesText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter);
-            PlacePx(movesText.transform, 700 + ox, 18, 520, 60);
+            PlacePx(movesText.transform, 700 + ox, 18 + headShift, 520, 60);
             var profGo = new GameObject("ProfileBtn");
             profGo.transform.SetParent(panel.transform, false);
             var profImg = profGo.AddComponent<Image>();
             profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.32f, 0.07f, 0.08f); profImg.type = Image.Type.Sliced;
-            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64);
+            PlacePx(profGo.transform, profX + ox, 12 + headShift, 64, 64);
             profileAvatarImg = MakePanel(profGo.transform, Color.white, null);
             profileAvatarImg.preserveAspect = true; profileAvatarImg.raycastTarget = false;
             PlacePx(profileAvatarImg.transform, 4, 4, 56, 56);
@@ -207,19 +218,19 @@ namespace TienLen.MiniGames.Dominoes
             profileBtn.onClick.AddListener(() => { if (UI != null) UI.OpenProfile(); });
             coinsText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter);
             coinsText.fontStyle = FontStyle.Bold; coinsText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
+            PlacePx(coinsText.transform, coinsX + ox, 18 + headShift, 220, 60);
             var coinsGo = new GameObject("CoinsBtn");
             coinsGo.transform.SetParent(panel.transform, false);
             var coinsImg = coinsGo.AddComponent<Image>();
             coinsImg.color = new Color(0, 0, 0, 0);
-            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60);
+            PlacePx(coinsGo.transform, coinsX + ox, 18 + headShift, 220, 60);
             coinsBtn = coinsGo.AddComponent<Button>();
             coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", setX + ox, 14 + headShift, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
             var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
-            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
+            exitBtn = MakeButton(panel.transform, "exit", "EXIT", exitX + ox, 14 + headShift, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
 
             // Action row: PASS / DRAW / SORT + status message
@@ -236,7 +247,7 @@ namespace TienLen.MiniGames.Dominoes
             // Bot areas (name + face-down tile + count)
             string[] botLabels = { "Bot 1", "Bot 2", "Bot 3" };
             float[] bx = { 40f + ox, 800f + ox, 1690f + ox };
-            float[] by = { 300f, 150f, 300f };
+            float[] by = { 300f, 150f + headShift, 300f };
             for (int i = 0; i < 3; i++)
             {
                 botNameTexts[i] = MakeText(panel.transform, botLabels[i], 22, TextAnchor.MiddleCenter);
@@ -687,7 +698,7 @@ namespace TienLen.MiniGames.Dominoes
                 // PlacePx y=HandY 950 — below the visible area on any
                 // display shorter than 1005 game units, so the hand
                 // tiles never rendered). Selected tile sits 12 higher.
-                PlaceBottom(go.transform, hx, 20f + lift, HandTileW, HandTileH);
+                PlaceBottom(go.transform, hx, 20f + lift + safeBottom, HandTileW, HandTileH);
                 var b = go.AddComponent<Button>();
                 b.targetGraphic = bg;
                 int idx = i;

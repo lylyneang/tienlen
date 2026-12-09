@@ -215,6 +215,13 @@ namespace TienLen.MiniGames.Ouk
             CardView.CanvasSize(out roomW, out roomH);
             ox = Mathf.Max(0f, (roomW - 1920f) / 2f);
             SQ = Mathf.Clamp((int)((roomH - BY - 40) / 8), 84, 108);
+            // Round 8 safe area: shift the title row below the Android
+            // status bar and the right cluster left clear of the nav bar.
+            // On desktop/WebGL all insets are 0 and nothing moves.
+            float sT, sR, sB, sL; CardView.SafeInsets(out sT, out sR, out sB, out sL);
+            float headShift = Mathf.Min(sT, 28f);
+            float profX = 1290f, coinsX = 1480f, setX = 1720f, exitX = 1820f;
+            if (sR > 0.5f) { exitX = 1920f - sR - 100f; setX = exitX - 100f; coinsX = setX - 230f; profX = coinsX - 80f; }
             int panelW = 840;
             BX = Mathf.Max(40, (int)((roomW - (8 * SQ + 40 + panelW)) / 2f));
             int panelX = BX + 8 * SQ + 40;
@@ -230,7 +237,7 @@ namespace TienLen.MiniGames.Ouk
             panel.SetActive(false);
 
             var title = MakeText(panel.transform, "KHMER CHESS", 40, TextAnchor.MiddleLeft); title.fontStyle = FontStyle.Bold;
-            PlacePx(title.transform, 30 + ox, 12, 500, 70);
+            PlacePx(title.transform, 30 + sL + ox, 12 + headShift, 500, 70);
             if (IsKh)
             {
                 var sp = LabelSprite("ouk");
@@ -238,15 +245,15 @@ namespace TienLen.MiniGames.Ouk
                 {
                     title.gameObject.SetActive(false);
                     var ti = MakePanel(panel.transform, Color.white, sp); ti.preserveAspect = true; ti.raycastTarget = false;
-                    PlacePx(ti.transform, 30 + ox, 18, 300, 60);
+                    PlacePx(ti.transform, 30 + sL + ox, 18 + headShift, 300, 60);
                 }
             }
             turnText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); turnText.fontStyle = FontStyle.Bold; turnText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(turnText.transform, 700 + ox, 18, 520, 60);
+            PlacePx(turnText.transform, 700 + ox, 18 + headShift, 520, 60);
 
             var profGo = new GameObject("ProfileBtn"); profGo.transform.SetParent(panel.transform, false);
             var profImg = profGo.AddComponent<Image>(); profImg.sprite = CardView.RoundedSprite; profImg.color = new Color(0.32f, 0.07f, 0.08f); profImg.type = Image.Type.Sliced;
-            PlacePx(profGo.transform, 1290 + ox, 12, 64, 64);
+            PlacePx(profGo.transform, profX + ox, 12 + headShift, 64, 64);
             profileAvatarImg = MakePanel(profGo.transform, Color.white, null); profileAvatarImg.preserveAspect = true; profileAvatarImg.raycastTarget = false;
             PlacePx(profileAvatarImg.transform, 4, 4, 56, 56);
             profileFrameImg = MakePanel(profGo.transform, Color.white, null); profileFrameImg.preserveAspect = true; profileFrameImg.raycastTarget = false;
@@ -255,17 +262,17 @@ namespace TienLen.MiniGames.Ouk
             profileBtn.onClick.AddListener(() => { if (UI != null) UI.OpenProfile(); });
 
             coinsText = MakeText(panel.transform, "", 24, TextAnchor.MiddleCenter); coinsText.fontStyle = FontStyle.Bold; coinsText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(coinsText.transform, 1480 + ox, 18, 220, 60);
+            PlacePx(coinsText.transform, coinsX + ox, 18 + headShift, 220, 60);
             var coinsGo = new GameObject("CoinsBtn"); coinsGo.transform.SetParent(panel.transform, false);
             var coinsImg = coinsGo.AddComponent<Image>(); coinsImg.color = new Color(0, 0, 0, 0);
-            PlacePx(coinsGo.transform, 1480 + ox, 18, 220, 60);
+            PlacePx(coinsGo.transform, coinsX + ox, 18 + headShift, 220, 60);
             coinsBtn = coinsGo.AddComponent<Button>(); coinsBtn.targetGraphic = coinsImg;
             coinsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenGetCoins(); });
 
-            settingsBtn = MakeButton(panel.transform, "settings", "Settings", 1720 + ox, 14, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
+            settingsBtn = MakeButton(panel.transform, "settings", "Settings", setX + ox, 14 + headShift, 100, 64, 15, new Color(0.38f, 0.09f, 0.09f)); // dark red + gold, like the lobby Settings (was slate grey-blue)
             var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
-            exitBtn = MakeButton(panel.transform, "exit", "EXIT", 1820 + ox, 14, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
+            exitBtn = MakeButton(panel.transform, "exit", "EXIT", exitX + ox, 14 + headShift, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
             exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); else Hide(); });
 
             undoBtn = MakeButton(panel.transform, "undo", "UNDO", 80 + ox, 96, 170, 64, 20, new Color(0.25f, 0.3f, 0.4f));

@@ -76,6 +76,18 @@ namespace TienLen.MiniGames
                     }
                 }
             }
+            // Round 8: a collision can shove a ball slightly PAST a
+            // cushion for one frame (the clamp above runs before the
+            // collisions). Clamp again so a ball can never come to rest
+            // outside the table, even after a hard cushion shove.
+            for (int i = 0; i < pos.Length; i++)
+            {
+                if (!active[i]) continue;
+                if (pos[i].x < tx0 + BallRadius) pos[i].x = tx0 + BallRadius;
+                if (pos[i].x > tx1 - BallRadius) pos[i].x = tx1 - BallRadius;
+                if (pos[i].y < ty0 + BallRadius) pos[i].y = ty0 + BallRadius;
+                if (pos[i].y > ty1 - BallRadius) pos[i].y = ty1 - BallRadius;
+            }
         }
 
         public static bool AllStopped(Vector2[] vel, bool[] active)
