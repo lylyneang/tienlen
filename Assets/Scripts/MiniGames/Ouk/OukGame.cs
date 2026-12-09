@@ -37,7 +37,13 @@ namespace TienLen.MiniGames.Ouk
         // clamped to 84..108 and the board + side panel are centred.
         private int SQ = 84, BX = 80;
         private const int BY = 170;
+        private const int SidePanelW = 840;
         private float roomW = 1920f, roomH = 1080f, ox;
+        private int panelX;
+        // Refs re-placed by LayoutBoard() when the canvas size changes.
+        private Image boardRim;
+        private Transform sideFrameRt, sideBgRt, sideTitleRt, capturedRt, movesRt;
+        private float lastLayoutW = -1f, lastLayoutH = -1f;
 
         private readonly OukBoard board = new OukBoard();
         private bool gameOver;
@@ -212,9 +218,7 @@ namespace TienLen.MiniGames.Ouk
             // Room geometry from the real canvas (match 0.5 scaler): on
             // wider screens the canvas is wider AND shorter than 1080, so
             // the board is sized to fit and everything is centred with ox.
-            CardView.CanvasSize(out roomW, out roomH);
-            ox = Mathf.Max(0f, (roomW - 1920f) / 2f);
-            SQ = Mathf.Clamp((int)((roomH - BY - 40) / 8), 84, 108);
+            ComputeGeometry();
             // Round 8 safe area: shift the title row below the Android
             // status bar and the right cluster left clear of the nav bar.
             // On desktop/WebGL all insets are 0 and nothing moves.
@@ -222,9 +226,6 @@ namespace TienLen.MiniGames.Ouk
             float headShift = Mathf.Min(sT, 28f);
             float profX = 1290f, coinsX = 1480f, setX = 1720f, exitX = 1820f;
             if (sR > 0.5f) { exitX = 1920f - sR - 100f; setX = exitX - 100f; coinsX = setX - 230f; profX = coinsX - 80f; }
-            int panelW = 840;
-            BX = Mathf.Max(40, (int)((roomW - (8 * SQ + 40 + panelW)) / 2f));
-            int panelX = BX + 8 * SQ + 40;
 
             panel = new GameObject("OukPanel"); panel.transform.SetParent(canvas, false);
             var bg = panel.AddComponent<Image>();
@@ -286,8 +287,8 @@ namespace TienLen.MiniGames.Ouk
 
             // Gold rim behind the board (premium frame) + dark-red side
             // panel with a gold frame for Captured / Moves.
-            var rim = MakePanel(panel.transform, new Color(0.85f, 0.65f, 0.15f), CardView.RoundedSprite);
-            PlacePx(rim.transform, BX - 16, BY - 16, 8 * SQ + 32, 8 * SQ + 32);
+            boardRim = MakePanel(panel.transform, new Color(0.85f, 0.65f, 0.15f), CardView.RoundedSprite);
+            PlacePx(boardRim.transform, BX - 16, BY - 16, 8 * SQ + 32, 8 * SQ + 32);
             // Board squares (row 0 = rank 8 at the top).
             var bl = new GameObject("Board"); bl.transform.SetParent(panel.transform, false);
             var blrt = bl.AddComponent<RectTransform>(); blrt.anchorMin = Vector2.zero; blrt.anchorMax = Vector2.one; blrt.offsetMin = Vector2.zero; blrt.offsetMax = Vector2.zero;
@@ -318,20 +319,75 @@ namespace TienLen.MiniGames.Ouk
             // Right panel: captured pieces + move log, inside a framed
             // dark-red panel (gold frame, red+gold theme).
             var sideFrame = MakePanel(panel.transform, new Color(0.85f, 0.65f, 0.15f), CardView.RoundedSprite);
+            sideFrameRt = sideFrame.transform;
             PlacePx(sideFrame.transform, panelX - 8, BY - 8, 856, 8 * SQ + 32);
             var sideBg = MakePanel(panel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
+            sideBgRt = sideBg.transform;
             PlacePx(sideBg.transform, panelX, BY, 840, 8 * SQ + 16);
             var infoTitle = MakeText(panel.transform, IsKh ? "បៀរដែលចាប់បាន" : "Captured", 24, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
+            sideTitleRt = infoTitle.transform;
             PlacePx(infoTitle.transform, panelX + 30, BY + 30, 780, 44);
             capturedText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft);
+            capturedRt = capturedText.transform;
             PlacePx(capturedText.transform, panelX + 30, BY + 84, 780, 130);
             movesText = MakeText(panel.transform, "", 20, TextAnchor.MiddleLeft);
+            movesRt = movesText.transform;
             PlacePx(movesText.transform, panelX + 30, BY + 230, 780, 8 * SQ - 260);
+            // First layout pass (same values as the placements above) +
+            // remember the canvas size so a later change re-fits the board.
+            LayoutBoard();
+            lastLayoutW = roomW; lastLayoutH = roomH;
 
             BuildInfoPanel();
             BuildResultPanel();
             NewGame();
             panel.SetActive(false);
+        }
+
+        // Board geometry from the CURRENT canvas size (defect #6: the
+        // old Build-time-only sizing kept SQ=108 from a 1080-tall canvas
+        // and the bottom rank ran off the 943 px viewport). The lower
+        // clamp is 48, not 84, so the board still fits on short
+        // landscape phones; the width clamp keeps the side panel on
+        // screen too.
+        private void ComputeGeometry()
+        {
+            CardView.CanvasSize(out roomW, out roomH);
+            ox = Mathf.Max(0f, (roomW - 1920f) / 2f);
+            int fitH = (int)(roomH - BY - 40);
+            int fitW = (int)(roomW - 80f - SidePanelW);
+            SQ = Mathf.Clamp(Mathf.Min(fitH, fitW) / 8, 48, 108);
+            BX = Mathf.Max(40, (int)((roomW - (8 * SQ + 40 + SidePanelW)) / 2f));
+            panelX = BX + 8 * SQ + 40;
+        }
+
+        // Re-place the gold rim, all 64 squares and the side panel from
+        // the current SQ / BX / panelX. Pieces, selection frames and
+        // dots are placed by Rebuild() from the same fields.
+        private void LayoutBoard()
+        {
+            if (boardRim != null) PlacePx(boardRim.transform, BX - 16, BY - 16, 8 * SQ + 32, 8 * SQ + 32);
+            for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++)
+                if (squares[r * 8 + c] != null) PlacePx(squares[r * 8 + c].transform, BX + c * SQ, BY + r * SQ, SQ, SQ);
+            if (sideFrameRt != null) PlacePx(sideFrameRt, panelX - 8, BY - 8, 856, 8 * SQ + 32);
+            if (sideBgRt != null) PlacePx(sideBgRt, panelX, BY, 840, 8 * SQ + 16);
+            if (sideTitleRt != null) PlacePx(sideTitleRt, panelX + 30, BY + 30, 780, 44);
+            if (capturedRt != null) PlacePx(capturedRt, panelX + 30, BY + 84, 780, 130);
+            if (movesRt != null) PlacePx(movesRt, panelX + 30, BY + 230, 780, Mathf.Max(60, 8 * SQ - 260));
+        }
+
+        // Re-fit the board when the canvas size changed since the last
+        // layout (e.g. Build ran before the viewport settled). Cheap
+        // no-op otherwise; called from Show()/ShowInfo() and Update().
+        private void ApplyLayoutIfChanged()
+        {
+            if (panel == null) return;
+            float w, h; CardView.CanvasSize(out w, out h);
+            if (Mathf.Approximately(w, lastLayoutW) && Mathf.Approximately(h, lastLayoutH)) return;
+            lastLayoutW = w; lastLayoutH = h;
+            ComputeGeometry();
+            LayoutBoard();
+            Rebuild();
         }
 
         private void BuildInfoPanel()
@@ -389,12 +445,13 @@ namespace TienLen.MiniGames.Ouk
         {
             if (gameOver) NewGame();
             panel.SetActive(true);
+            ApplyLayoutIfChanged();
             RefreshCoins(); RefreshProfileAvatar();
             SetStatus("");
             if (!infoShown && infoPanel != null) infoPanel.SetActive(true);
         }
 
-        public void ShowInfo() { if (panel != null) { panel.SetActive(true); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); } }
+        public void ShowInfo() { if (panel != null) { panel.SetActive(true); ApplyLayoutIfChanged(); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); } }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
         public void Hide() { if (panel != null) panel.SetActive(false); }
 
@@ -625,6 +682,7 @@ namespace TienLen.MiniGames.Ouk
         void Update()
         {
             if (panel == null || !panel.activeSelf) return;
+            ApplyLayoutIfChanged();
             if (UI != null && UI.IsOverlayOpen) return;
             if (infoPanel != null && infoPanel.activeSelf) return;
             if (resultPanel != null && resultPanel.activeSelf) return;

@@ -245,18 +245,18 @@ namespace TienLen.UI
 
             if (clickable)
             {
+                // The Button stays ONLY for press visuals (targetGraphic
+                // tints the card while it is pressed). It must NOT toggle
+                // selection: UIManager.Update() is the single selection
+                // path (14 px hit margin). Two paths double-toggled in
+                // the overlap bands between adjacent cards — Update
+                // picked the leftmost card, the Button the topmost — so
+                // ONE tap toggled TWO cards and the played combo was not
+                // what the player tapped (the extra card breaks
+                // straights/pairs and makes singles invalid). The old
+                // HitPad is gone too: the Update() margin already
+                // covers the bottom edge it was added for.
                 view.Button = go.AddComponent<Button>(); view.Button.targetGraphic = view.bg;
-                view.Button.onClick.AddListener(() => { if (Time.time - view.lastManualTapTime < 0.5f) return; view.Selected = !view.Selected; view.Refresh(); SoundManager.Card(); if (view.OnClicked != null) view.OnClicked(view); });
-                // Hit pad: a transparent rect LARGER than the card
-                // (10 px on the sides/top, 28 px at the bottom) so the
-                // whole card — including its bottom edge — is always
-                // tappable. (14 px at the bottom still left the bottom
-                // ~20 px dead: a tap at the card's bottom edge missed.)
-                // Child graphics route their clicks to the parent Button.
-                var padGo = new GameObject("HitPad"); padGo.transform.SetParent(go.transform, false);
-                var pad = padGo.AddComponent<Image>(); pad.sprite = RoundedSprite; pad.color = new Color(0, 0, 0, 0); pad.raycastTarget = true;
-                var prt = padGo.GetComponent<RectTransform>(); prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
-                prt.offsetMin = new Vector2(-10, -28); prt.offsetMax = new Vector2(10, 10);
             }
             view.Refresh(); return view;
         }

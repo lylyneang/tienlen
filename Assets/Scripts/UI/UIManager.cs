@@ -598,10 +598,14 @@ namespace TienLen.UI
             inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.01f), new Vector2(0.22f, 0.075f));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
 
-            // Bottom-right: Free Coins (ad, +5,000 coins per completed view).
+            // Bottom-right: Free Coins. Opens the same GET FREE COINS
+            // panel as the top coins bar (Watch Ad +5,000 / Invite /
+            // Buy) — it used to fire WatchAdForCoins() directly, which
+            // is a silent no-op where no ad is ready (WebGL), so the
+            // bar looked dead and no panel ever opened.
             freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.68f, 0.01f), new Vector2(0.98f, 0.075f));
             var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
-            freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
+            freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
 
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
@@ -2112,6 +2116,32 @@ namespace TienLen.UI
                 return;
             }
 
+            // Defect #3: the Snooker info panel's X is a 54x54 target
+            // owned by SnookerGame.cs, and taps a few px outside it do
+            // nothing — the play-test clicked 2 px past its right edge
+            // (measured: red X pixels end at screen x=1318, the clicks
+            // landed at x=1320) and the panel stayed open. Give the X
+            // a forgiving manual hit test here, before the IsOpen /
+            // IsInfoOpen early-returns below swallow the tap: the X
+            // sits at canvas (1290+ox, 220) 54x54, top-anchored, in
+            // SnookerGame's 1920-wide layout, so recompute that rect
+            // from the live canvas size with a 20 px margin and close
+            // back to the lobby on a hit. Taps squarely on the X
+            // still fire SnookerGame's own onClick as before.
+            if (snooker != null && snooker.IsInfoOpen)
+            {
+                float cw3, ch3; CardView.CanvasSize(out cw3, out ch3);
+                float sc3 = cw3 > 0.01f ? Screen.width / cw3 : 1f;
+                float ox3 = Mathf.Max(0f, (cw3 - 1920f) / 2f);
+                float m3 = 20f;
+                float x0 = (1290f + ox3) * sc3 - m3;
+                float x1 = (1290f + 54f + ox3) * sc3 + m3;
+                float y1 = Screen.height - 220f * sc3 + m3;
+                float y0 = Screen.height - (220f + 54f) * sc3 - m3;
+                if (pos.x >= x0 && pos.x <= x1 && pos.y >= y0 && pos.y <= y1)
+                { lastManualTap = Time.time; ReturnToLobby(); return; }
+            }
+
             // V21: Dominoes handles its own taps while it is open.
             if (dominoes != null && dominoes.IsOpen) return;
             if (khmerChess != null && khmerChess.IsOpen) return;
@@ -2146,7 +2176,7 @@ namespace TienLen.UI
                 else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; DoInbox(); }
                 else if (freeCoinsLobbyButton != null && RectTransformUtility.RectangleContainsScreenPoint(freeCoinsLobbyButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; WatchAdForCoins(); }
+                { lastManualTap = Time.time; OpenGetCoins(); }
                 else if (miniButtons != null)
                 {
                     for (int i = 0; i < miniButtons.Length; i++)

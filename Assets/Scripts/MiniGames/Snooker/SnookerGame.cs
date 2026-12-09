@@ -76,9 +76,24 @@ namespace TienLen.MiniGames
         // Fine-aim (item 5): slow-drag precision + nudge buttons.
         // Speed is measured in table units / second, so the threshold
         // is the same on every phone regardless of screen pixels.
+        // Defect #1/#2 fix: a drag's meaning is decided on the press
+        // that starts it (dragMode) by a UI raycast (PointerTargetAt),
+        // never by "inside tableRect" — the bottom-row buttons overlap
+        // the felt on short screens, so a SHOOT tap used to swing the
+        // aim toward the button before OnShoot fired. While dragging,
+        // the aim turns by the change in the pointer's angle around the
+        // cue ball (relative aim), never by snapping to the finger
+        // mid-drag: the old snap is what flipped the sign and jumped
+        // up to 6.5x per sweep.
         private const float FineAimScale = 0.3f;    // slow drag moves the aim at 30% of the finger
         private const float FineAimSpeed = 350f;    // below this drag speed = slow (precision) drag
         private const float FineAimStepDeg = 0.5f;  // nudge button step per tap
+        private const float MinAimRadius = 40f;     // finger closer than this to the cue ball holds the aim: the angle there is meaningless
+        private const float AimFullSpeed = 1000f;   // drag speed at/above which the aim tracks the finger 1:1
+        private enum DragMode { None, Aim, Power }
+        private DragMode dragMode = DragMode.None;
+        private float lastPointerAngle;             // pointer angle around the cue ball at the last drag frame (deg, table space)
+        private float dragSpeedSmooth;              // smoothed pointer speed, table units / s
         private Vector2 lastAimTable;
         private float lastAimTime = -1f;
         private bool fineAimHintShown;
@@ -134,6 +149,8 @@ namespace TienLen.MiniGames
         // line under the status line.
         private Text lastShotText;
         private Button shootBtn, exitBtn, settingsBtn;
+        private Button resignBtn; // defect #4: abandon the game, back to the info panel
+        private Transform resignRt;
         private Button profileBtn, coinsBtn;
         private Image profileAvatarImg, profileFrameImg;
         // Round 8: bot + human seat chips in the score row (the phone
@@ -930,6 +947,17 @@ namespace TienLen.MiniGames
                 t.color = (i + 1 == 1 || i + 1 == 2 || i + 1 == 5) ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
                 var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             }
+            // RESIGN (defect #4): abandon the current game and go back
+            // to the info panel (fresh game, opponent choice, Practice).
+            // Right end of the score row: clear of the tracker (ends
+            // x=1684) and of the top-bar buttons (y<80). The button is
+            // inert once the game is over (ResignGame guards it, and the
+            // results overlay covers it), so PLAY AGAIN / LOBBY are
+            // untouched.
+            resignBtn = MakeButton(panel.transform, null, IsKh ? "ចុះចាញ់" : "RESIGN", 1700 + ox, 100, 100, 50, 15, new Color(0.38f, 0.09f, 0.09f));
+            resignRt = resignBtn.transform;
+            var resT = resignBtn.GetComponentInChildren<Text>(); if (resT != null) resT.color = new Color(1f, 0.85f, 0.4f);
+            resignBtn.onClick.AddListener(() => { SoundManager.Click(); ResignGame(); });
             // Potted-ball tray (Lead 2): rail along the right edge of
             // the table; the tracker row above stays as it is.
             BuildTray();
@@ -1056,12 +1084,15 @@ namespace TienLen.MiniGames
             var cueT = cueBtn.GetComponentInChildren<Text>(); if (cueT != null) cueT.color = new Color(1f, 0.85f, 0.4f);
             cueBtn.onClick.AddListener(() => { SoundManager.Click(); if (cuePopup != null) cuePopup.SetActive(!cuePopup.activeSelf); });
             // Fine-aim nudge buttons (item 5): rotate the aim by a small
-            // fixed step per tap. They sit in the empty gap between the
-            // power % text (ends x=970) and CUE (starts x=1100), in the
-            // bottom row below the table (table ends y=930), so they are
-            // outside tableRect and a tap on them can never start or
-            // disturb a table aim-drag. Key is null so no Khmer label
-            // sprite replaces the "<" / ">" glyph.
+            // fixed step per tap (exactly FineAimStepDeg, one onClick per
+            // tap — a Button never repeats while held). They sit in the
+            // bottom row, which overlaps the table's bottom edge on
+            // short screens, so what keeps a tap on them from disturbing
+            // the aim is the Update() raycast guard (PointerTargetAt),
+            // not their position: the old "outside tableRect" assumption
+            // was wrong, and a tap here used to swing the aim toward the
+            // button (defect #1/#2: ~144 deg from one tap). Key is null
+            // so no Khmer label sprite replaces the "<" / ">" glyph.
             nudgeLeftBtn = MakeButton(panel.transform, null, "<", 978 + ox, 968, 54, 60, 28, new Color(0.38f, 0.09f, 0.09f));
             PlaceBottom(nudgeLeftBtn.transform, 978 + ox, 52 + safeBottom, 54, 60); nudgeLeftRt = nudgeLeftBtn.transform;
             var nudgeLT = nudgeLeftBtn.GetComponentInChildren<Text>(); if (nudgeLT != null) nudgeLT.color = new Color(1f, 0.85f, 0.4f);
@@ -1424,6 +1455,7 @@ namespace TienLen.MiniGames
             if (botLevelStarImg != null) PlacePx(botLevelStarImg.transform, 1000 + ox, 110, 36, 36);
             if (targetText != null) PlacePx(targetText.transform, 1040 + ox, 100, 356, 56);
             for (int i = 0; i < 6; i++) if (trackerImgs[i] != null) PlacePx(trackerImgs[i].transform, 1400 + ox + i * 48, 102, 44, 44);
+            if (resignRt != null) PlacePx(resignRt, 1700 + ox, 100, 100, 50);
             PlaceTray();
             if (rimRt != null) PlacePx(rimRt, tX0 - 26, TY0 - 26, (tX1 - tX0) + 52, (TY1 - TY0) + 52);
             if (tableRect != null) PlacePx(tableRect, tX0, TY0, tX1 - tX0, TY1 - TY0);
@@ -1502,7 +1534,7 @@ namespace TienLen.MiniGames
             score[0] = 0; score[1] = 0;
             humanTurn = true; gameOver = false; simulating = false; started = false; botTimer = -1f; botAiming = false;
             practice = false; // a fresh table is always a normal game; practice is only (re)set by StartGame / NewGameDirect
-            aiming = false; power = 0.55f; aimDir = Vector2.right; lastAimTime = -1f;
+            aiming = false; dragMode = DragMode.None; dragSpeedSmooth = 0f; power = 0.55f; aimDir = Vector2.right; lastAimTime = -1f;
             spinOffset = Vector2.zero; RefreshSpinDot(); // fresh game: spin centred
             cueIndex = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_cue", 0), 0, 3);
             ApplyCueColours(); RefreshCueSelection();
@@ -1524,6 +1556,18 @@ namespace TienLen.MiniGames
             SetStatus("");
             RefreshScore(); // turn text: PRACTICE in practice mode
             UpdateGuide();
+        }
+        // RESIGN (defect #4): abandon the current game and return to the
+        // info panel for a fresh game (opponent choice + Practice). No
+        // coin change, no results panel: the game simply never finished.
+        // NewGame resets everything (balls, turn, bot timer, spin) and
+        // shows the info panel, so resigning mid-roll or during the
+        // bot's aim display is safe too. Once the game is over this does
+        // nothing — the results panel owns PLAY AGAIN / LOBBY then.
+        private void ResignGame()
+        {
+            if (!started || gameOver) return;
+            NewGame();
         }
 
         private void UpdatePowerFill()
@@ -1666,6 +1710,66 @@ namespace TienLen.MiniGames
             fineAimHintShown = true;
             SetStatus(IsKh ? "អូសយឺតៗ = កំណត់លម្អិត" : "Slow drag = fine aim");
         }
+        // What is under the pointer: the table felt, the power bar, or
+        // other UI. A UI raycast (not a tableRect test) decides: the
+        // bottom-row buttons overlap the felt on short screens, so
+        // "inside tableRect" wrongly called a SHOOT tap a table tap
+        // (defect #1). The raycast returns hits front-to-back; the first
+        // hit that matters wins. Buttons and the power bar block; pocket
+        // rings, trim, the tray and the will-hit label are non-interactive
+        // decoration and are skipped, so aiming still works when the
+        // finger is over a pocket. Dialogs / the info panel block too
+        // (their full-screen dim backgrounds), which is what also stops
+        // an open/close tap on SPIN or CUE from swinging the aim.
+        private enum PointerTarget { Other, Table, PowerBar }
+        private PointerTarget PointerTargetAt(Vector2 screenPos)
+        {
+            if (EventSystem.current == null)
+            {
+                // No EventSystem (should never happen while buttons work):
+                // fall back to the rect test, minus the power bar.
+                if (tableRect == null) return PointerTarget.Other;
+                if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, screenPos, null)) return PointerTarget.PowerBar;
+                return RectTransformUtility.RectangleContainsScreenPoint(tableRect, screenPos, null) ? PointerTarget.Table : PointerTarget.Other;
+            }
+            var ped = new PointerEventData(EventSystem.current);
+            ped.position = screenPos;
+            var results = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(ped, results);
+            foreach (var r in results)
+            {
+                GameObject go = r.gameObject;
+                if (tableRect != null && go == tableRect.gameObject) return PointerTarget.Table;
+                if (go.GetComponent<Button>() != null) return PointerTarget.Other;
+                if (powerBarRt != null && go == powerBarRt.gameObject) return PointerTarget.PowerBar;
+                if (go == panel) return PointerTarget.Other;
+                if (spinDialog != null && go == spinDialog) return PointerTarget.Other;
+                if (cuePopup != null && go == cuePopup) return PointerTarget.Other;
+                if (infoPanel != null && go == infoPanel) return PointerTarget.Other;
+                if (howToPanel != null && go == howToPanel) return PointerTarget.Other;
+                // Anything else is decoration over the felt: keep scanning.
+            }
+            return PointerTarget.Other;
+        }
+        private void SetPowerFromScreen(Vector2 screenPos)
+        {
+            if (powerBarRt == null) return;
+            Vector2 local;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(powerBarRt, screenPos, null, out local)) return;
+            float w = powerBarRt.rect.width;
+            power = Mathf.Clamp01((local.x + w / 2f) / w);
+            UpdatePowerFill();
+            RefreshScore();
+        }
+        // Fine-aim gain (defect #2): 0.3x at or below the fine-aim speed
+        // threshold, ramping smoothly to 1x at AimFullSpeed. A step change
+        // mid-drag felt like a jump; the ramp keeps one drag predictable.
+        private static float AimScaleForSpeed(float speed)
+        {
+            if (speed <= FineAimSpeed) return FineAimScale;
+            if (speed >= AimFullSpeed) return 1f;
+            return Mathf.Lerp(FineAimScale, 1f, (speed - FineAimSpeed) / (AimFullSpeed - FineAimSpeed));
+        }
         // Bot shots (BotTurn) call this overload: spin is always zero.
         private void Shoot(Vector2 dir, float p) { Shoot(dir, p, Vector2.zero); }
         // Human shots pass the spin-dialog strike point. Sets the cue
@@ -1724,9 +1828,23 @@ namespace TienLen.MiniGames
             int shooter = humanTurn ? 0 : 1;
             bool targetPotted = shotTarget >= 0 && pottedThisShot.Contains(shotTarget);
             bool cuePotted = pottedThisShot.Contains(0);
+            // Wrong-ball foul (defect #8): the first ball the cue ball
+            // strikes decides it, not only the balls potted. The old code
+            // only knew about potted balls, so hitting the wrong ball
+            // first and potting nothing fell through to the generic
+            // "missed" text and the foul was never named. FirstHitBall is
+            // recorded by the physics on the first cue-ball contact of
+            // the shot (see SnookerPhysics).
+            int firstHit = SnookerPhysics.FirstHitBall;
+            bool wrongFirst = firstHit > 0 && firstHit != shotTarget;
+            // A pot only counts when the right ball was struck first:
+            // potting the target after hitting the wrong ball first is
+            // still a foul, so the target is re-spotted like any other
+            // foul ball and the turn passes.
+            bool targetCounts = targetPotted && !wrongFirst;
             // Score the target ball if potted. Ball 6 is the last ball in
             // order, so potting it wins the game.
-            if (targetPotted)
+            if (targetCounts)
             {
                 score[shooter]++;
                 if (shotTarget == 6)
@@ -1735,16 +1853,18 @@ namespace TienLen.MiniGames
                     return;
                 }
             }
-            // Non-target balls are re-spotted (foul).
+            // Non-target balls are re-spotted (foul) — including the
+            // target itself when it was potted off a wrong first hit.
             foreach (int b in pottedThisShot)
             {
-                if (b == shotTarget || b == 0) continue;
+                if (b == 0) continue;
+                if (b == shotTarget && targetCounts) continue;
                 Respot(b);
             }
             if (cuePotted) Respot(0);
             RebuildBalls();
             RefreshScore();
-            bool keepTurn = targetPotted && !cuePotted;
+            bool keepTurn = targetCounts && !cuePotted;
             // Shot feedback (spec item 6): ONE summary path for every
             // shot, so the status line always says what happened
             // (potted / missed / foul) and the small "last shot" line
@@ -1755,7 +1875,9 @@ namespace TienLen.MiniGames
             // with no score change is never a mystery. Rules, scoring
             // and turn passing are untouched - only the text changes.
             // humanTurn is still the shooter here: the turn flips
-            // below, after the summary is built.
+            // below, after the summary is built. (A wrong first hit also
+            // voids a pot made in the same shot — see targetCounts above
+            // — so a foul is never just text when the target went in.)
             string who = humanTurn ? (IsKh ? "អ្នក" : "You") : (IsKh ? "បុត" : "Bot");
             int next = LowestBall();
             string summary, shortText;
@@ -1768,6 +1890,16 @@ namespace TienLen.MiniGames
             {
                 summary = IsKh ? "ហ្វូល! បាល់សត្រូវបាញ់ចូល - បាល់សដាក់វិញ" : "Foul! Cue ball potted - cue ball re-spotted";
                 shortText = IsKh ? "ចុងក្រោយ៖ ហ្វូល — បាល់សចូល" : "Last: Foul — cue ball potted";
+            }
+            else if (wrongFirst)
+            {
+                // The foul message names the ball actually hit first and
+                // the real target — this is the branch defect #8 was
+                // missing: it used to read as a plain miss.
+                summary = IsKh
+                    ? "ហ្វូល! បាល់លេខ " + KhDigit(firstHit) + " មិនមែនគោលដៅ - ត្រូវបាញ់លេខ " + KhDigit(next)
+                    : "Foul! Ball " + firstHit + " is not the target - aim at ball " + next;
+                shortText = IsKh ? "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ " + KhDigit(firstHit) : "Last: Foul — wrong ball " + firstHit;
             }
             else if (!targetPotted && pottedThisShot.Count > 0)
             {
@@ -1902,53 +2034,93 @@ namespace TienLen.MiniGames
                 mpos = Input.mousePosition;
                 down = Input.GetMouseButtonDown(0); held = Input.GetMouseButton(0);
             }
-            if (!down && !held) { aiming = false; lastAimTime = -1f; return; }
-            // Power bar drag?
-            if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, mpos, null))
+            if (!down && !held) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+            // A new press decides what the drag does, by what is actually
+            // under the pointer (defect #1): only a press that STARTS on
+            // the felt may aim, only one that starts on the power bar may
+            // set power. A press on any button — SHOOT, CUE, SPIN, the
+            // nudge buttons, EXIT, ... — starts neither, so the button's
+            // own click runs with the aim exactly as displayed. The old
+            // code tested only "inside tableRect", but the bottom row
+            // overlaps the felt (the row is bottom-anchored, the table
+            // ends at y=930 of a 1009-unit canvas on a 943-tall screen),
+            // so a SHOOT tap first swung the aim toward the button and
+            // OnShoot then fired along the swung aim. The drag keeps its
+            // mode until release, so sliding off the table mid-drag (or
+            // onto a button) cannot change what the drag does either.
+            if (down)
             {
-                Vector2 local;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(powerBarRt, mpos, null, out local))
+                PointerTarget target = PointerTargetAt(mpos);
+                if (target == PointerTarget.Table)
                 {
-                    float w = powerBarRt.rect.width;
-                    power = Mathf.Clamp01((local.x + w / 2f) / w);
-                    UpdatePowerFill(); RefreshScore();
+                    Vector2 tp0 = ScreenToTable(mpos);
+                    if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+                    dragMode = DragMode.Aim;
+                    aiming = true;
+                    // Tap-to-aim: the aim points from the cue ball toward
+                    // the finger, as the guide shows. The drag references
+                    // are seeded from the same point, so the first move
+                    // frame continues from here instead of jumping.
+                    Vector2 d0 = tp0 - pos[0];
+                    if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
+                    lastAimTable = tp0;
+                    lastPointerAngle = Mathf.Atan2(d0.y, d0.x) * Mathf.Rad2Deg;
+                    dragSpeedSmooth = 0f;
+                    lastAimTime = Time.time;
+                    return;
                 }
+                if (target == PointerTarget.PowerBar)
+                {
+                    dragMode = DragMode.Power;
+                    SetPowerFromScreen(mpos);
+                    return;
+                }
+                dragMode = DragMode.None;
+                aiming = false;
+                lastAimTime = -1f;
                 return;
             }
-            // Aim drag on the table only (not on buttons / the power bar).
-            // The nudge buttons sit below the table, outside tableRect,
-            // so a tap on them lands here as "not on the table" and never
-            // starts or disturbs an aim-drag.
-            if (tableRect == null || !RectTransformUtility.RectangleContainsScreenPoint(tableRect, mpos, null)) { aiming = false; lastAimTime = -1f; return; }
+            if (dragMode == DragMode.Power) { SetPowerFromScreen(mpos); return; }
+            if (dragMode != DragMode.Aim || !aiming) return;
+            // Aim drag, continued from the table press that started it.
             Vector2 tp = ScreenToTable(mpos);
-            if (tp.x < 0) { aiming = false; lastAimTime = -1f; return; }
-            if (!aiming && !down) return;
-            aiming = true;
-            Vector2 d = tp - this.pos[0];
-            if (d.magnitude > 5f)
+            if (tp.x < 0) return; // conversion failed: hold the aim, keep the drag alive
+            Vector2 d = tp - pos[0];
+            float now = Time.time;
+            float dt = lastAimTime >= 0f ? now - lastAimTime : 0f;
+            if (d.magnitude > MinAimRadius)
             {
-                // Fine-aim (item 5): a SLOW drag rotates the aim by only
-                // FineAimScale of the finger's angular move around the cue
-                // ball, so tiny corrections are possible on a phone; a
-                // fast drag snaps the aim 1:1 to the finger as before.
-                float now = Time.time;
-                float dt = now - lastAimTime;
-                bool havePrev = lastAimTime >= 0f && dt > 0f && dt < 0.5f;
-                if (havePrev)
+                // Relative aim (defect #2): rotate the aim by the change
+                // in the pointer's angle around the cue ball — never by
+                // snapping the aim straight to the finger mid-drag. The
+                // delta is the finger's own motion, so the aim can only
+                // ever turn the way the finger turns: no sign flips, no
+                // jumps. The old code snapped 1:1 to the finger on any
+                // fast frame (and re-snapped after any >0.5 s hitch), so
+                // the aim jumped against the drag direction and up to
+                // 6.5x per sweep; near the cue ball a few pixels of
+                // finger travel also meant tens of degrees, which is why
+                // short drags jumped most.
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                if (lastAimTime >= 0f)
                 {
-                    Vector2 prevD = lastAimTable - this.pos[0];
-                    float dragSpeed = (tp - lastAimTable).magnitude / dt;
-                    if (dragSpeed < FineAimSpeed && prevD.magnitude > 5f)
+                    float deltaAng = Mathf.DeltaAngle(lastPointerAngle, ang);
+                    // One frame may turn at most 45 deg: a teleported
+                    // pointer (touch jump, frame hitch) must not whip
+                    // the aim around.
+                    deltaAng = Mathf.Clamp(deltaAng, -45f, 45f);
+                    float instSpeed = dt > 0.0001f ? (tp - lastAimTable).magnitude / dt : 0f;
+                    dragSpeedSmooth = dragSpeedSmooth <= 0f ? instSpeed : Mathf.Lerp(dragSpeedSmooth, instSpeed, 0.5f);
+                    // Fine aim: a slow drag scales the angle delta down
+                    // (0.3x), a fast drag tracks 1:1. The scale ramps
+                    // smoothly with speed, so there is no gain jump
+                    // mid-drag when the finger speeds up or slows down.
+                    float scale = AimScaleForSpeed(dragSpeedSmooth);
+                    if (Mathf.Abs(deltaAng) > 0.001f)
                     {
-                        float deltaAng = Mathf.DeltaAngle(Mathf.Atan2(prevD.y, prevD.x) * Mathf.Rad2Deg, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-                        aimDir = RotateVec(aimDir, deltaAng * FineAimScale).normalized;
+                        aimDir = RotateVec(aimDir, deltaAng * scale).normalized;
                         UpdateGuide();
-                        ShowFineAimHint();
-                    }
-                    else
-                    {
-                        aimDir = d.normalized;
-                        UpdateGuide();
+                        if (scale < 0.99f) ShowFineAimHint();
                     }
                 }
                 else
@@ -1956,8 +2128,18 @@ namespace TienLen.MiniGames
                     aimDir = d.normalized;
                     UpdateGuide();
                 }
-                lastAimTable = tp; lastAimTime = now;
+                lastPointerAngle = ang;
             }
+            else if (d.magnitude > 5f)
+            {
+                // Finger inside the dead zone around the cue ball: the
+                // angle there is meaningless (a few pixels = tens of
+                // degrees), so hold the aim — but keep the reference
+                // angle current, so re-emerging on the other side of the
+                // ball does not whip the aim around.
+                lastPointerAngle = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+            }
+            lastAimTable = tp; lastAimTime = now;
         }
     }
 }

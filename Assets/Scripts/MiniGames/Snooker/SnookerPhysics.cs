@@ -71,11 +71,21 @@ namespace TienLen.MiniGames
         private static Vector2[] s_spin;
         private static bool s_shotActive;
 
+        // First ball the cue ball strikes in the current shot (-1 = none
+        // yet). Set once per shot, reset by ResetSimState(). The game
+        // reads it in FinishShot to name a wrong-ball foul: hitting the
+        // wrong ball first is a foul even when nothing is potted, and the
+        // old code only knew about potted balls, so that foul fell
+        // through to the generic "missed" text. The bot's simulations
+        // also run through Step, but the game only reads this after its
+        // own shot (Shoot resets it first), so sims can never leak in.
+        public static int FirstHitBall { get; private set; } = -1;
+
         // Called by the controller at the start of a real shot so a
         // previous shot's bookkeeping can never leak into the next one
         // (e.g. after the 8 s forced stop, which ends a shot without a
         // final all-stopped step).
-        public static void ResetSimState() { s_shotActive = false; }
+        public static void ResetSimState() { s_shotActive = false; FirstHitBall = -1; }
 
         // Cushion bounce with side spin: reflect the normal component,
         // then add a tangential kick from the spin. Speed is capped at
@@ -226,6 +236,14 @@ namespace TienLen.MiniGames
                         {
                             cueSpeed = vel[cue].magnitude;
                             if (cueSpeed > 1f) cueDir = vel[cue] / cueSpeed;
+                        }
+                        // First contact of the shot: the first numbered
+                        // ball the cue ball strikes. Recorded once; the
+                        // game uses it for the wrong-ball foul.
+                        if (cue >= 0 && FirstHitBall < 0)
+                        {
+                            int other = cue == i ? j : i;
+                            if (other > 0) FirstHitBall = other;
                         }
                         vel[i] += nrm * (vj - vi);
                         vel[j] += nrm * (vi - vj);

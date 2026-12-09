@@ -49,6 +49,11 @@ namespace TienLen.MiniGames.Dominoes
         private Button profileBtn, coinsBtn;
         private Image profileAvatarImg, profileFrameImg;
         private Button leftEndBtn, rightEndBtn;
+        // Chain-end markers (defect #5): gold frames behind the two open
+        // ends + gold badges showing the open pip value on each end.
+        private Image endFrameL, endFrameR;
+        private GameObject endBadgeL, endBadgeR;
+        private Text endBadgeLText, endBadgeRText;
         private readonly Text[] botNameTexts = new Text[3];
         private readonly Text[] botCountTexts = new Text[3];
         private Text boneyardText;
@@ -283,6 +288,20 @@ namespace TienLen.MiniGames.Dominoes
             leftEndBtn = MakeEndButton();
             rightEndBtn = MakeEndButton();
 
+            // Chain-end markers (defect #5): gold frames behind the two
+            // open ends + gold badges with the open pip value, so both
+            // ends are obvious at a glance. Created once, re-placed
+            // every Rebuild. Frames sit just below the tile layer,
+            // badges just above it.
+            endFrameL = MakePanel(panel.transform, new Color(0.95f, 0.73f, 0.22f), CardView.RoundedSprite);
+            endFrameL.raycastTarget = false; endFrameL.gameObject.SetActive(false);
+            endFrameR = MakePanel(panel.transform, new Color(0.95f, 0.73f, 0.22f), CardView.RoundedSprite);
+            endFrameR.raycastTarget = false; endFrameR.gameObject.SetActive(false);
+            endFrameL.transform.SetSiblingIndex(cardLayer.GetSiblingIndex());
+            endFrameR.transform.SetSiblingIndex(cardLayer.GetSiblingIndex());
+            endBadgeL = MakeEndBadge(out endBadgeLText);
+            endBadgeR = MakeEndBadge(out endBadgeRText);
+
             BuildInfoPanel(canvas);
             NewGame();
             panel.SetActive(false);
@@ -300,6 +319,21 @@ namespace TienLen.MiniGames.Dominoes
             b.targetGraphic = img;
             go.SetActive(false);
             return b;
+        }
+
+        private GameObject MakeEndBadge(out Text label)
+        {
+            var go = new GameObject("EndBadge");
+            go.transform.SetParent(panel.transform, false);
+            var img = go.AddComponent<Image>();
+            img.sprite = CardView.RoundedSprite; img.color = new Color(0.95f, 0.73f, 0.22f); img.type = Image.Type.Sliced;
+            img.raycastTarget = false;
+            label = MakeText(go.transform, "", 22, TextAnchor.MiddleCenter);
+            label.fontStyle = FontStyle.Bold; label.color = new Color(0.25f, 0.12f, 0.02f);
+            var lrt = label.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one; lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
+            go.SetActive(false);
+            return go;
         }
 
         // ---------- info panel: short how-to-play + PLAY ----------
@@ -543,6 +577,14 @@ namespace TienLen.MiniGames.Dominoes
             SetStatus(IsKh ? "ចុចលើចុងខាងឆ្វេង ឬខាងស្តាំនៃខ្សែបៀរ" : "Tap the left or right end of the chain to place it");
         }
 
+        private void ShowEndHint(DominoEnd end)
+        {
+            int v = end == DominoEnd.Left ? engine.LeftEnd : engine.RightEnd;
+            SetStatus(end == DominoEnd.Left
+                ? (IsKh ? "ចុងខាងឆ្វេងគឺ " + v + " — ចុចបៀររបស់អ្នកដែលមានលេខ " + v : "Left end is " + v + " - tap one of your tiles with a " + v)
+                : (IsKh ? "ចុងខាងស្តាំគឺ " + v + " — ចុចបៀររបស់អ្នកដែលមានលេខ " + v : "Right end is " + v + " - tap one of your tiles with a " + v));
+        }
+
         private void TryPlaySelected(DominoEnd end)
         {
             if (engine.GameOver || engine.CurrentPlayer != 0) return;
@@ -627,6 +669,10 @@ namespace TienLen.MiniGames.Dominoes
             views.Clear();
             if (leftEndBtn != null) leftEndBtn.gameObject.SetActive(false);
             if (rightEndBtn != null) rightEndBtn.gameObject.SetActive(false);
+            if (endFrameL != null) endFrameL.gameObject.SetActive(false);
+            if (endFrameR != null) endFrameR.gameObject.SetActive(false);
+            if (endBadgeL != null) endBadgeL.SetActive(false);
+            if (endBadgeR != null) endBadgeR.SetActive(false);
             // Chain: one centred row, tiles shrink as the chain grows.
             try
             {
@@ -645,18 +691,27 @@ namespace TienLen.MiniGames.Dominoes
                 for (int i = 0; i < n; i++)
                 {
                     int row = i / perRow;
-                    int col = i % perRow;
+                    int j = i % perRow;
                     int rowCount = Mathf.Min(perRow, n - row * perRow);
                     float rowW = rowCount * tw + (rowCount - 1) * 6f;
+                    // SNAKE (defect #5): even rows run left->right, odd
+                    // rows run right->left, so the chain reads
+                    // continuously instead of jumping back at the row
+                    // wrap (the old two-rows-left->right grid hid the
+                    // ends mid-row). Odd-row tiles are drawn mirrored
+                    // so the touching values still match.
+                    int col = (row % 2 == 0) ? j : (rowCount - 1 - j);
                     float x = ox + (1920f - rowW) / 2f + col * (tw + 6f);
                     float y = ChainY + row * rowH;
                     var ct = engine.Chain[i];
+                    int dispL = ct.Flipped ? ct.Tile.B : ct.Tile.A;
+                    int dispR = ct.Flipped ? ct.Tile.A : ct.Tile.B;
                     var go = new GameObject("Chain_" + i);
                     go.transform.SetParent(cardLayer, false);
                     var bg = go.AddComponent<Image>();
-                    bg.sprite = DominoTileSprites.TileSprite(
-                        ct.Flipped ? ct.Tile.B : ct.Tile.A,
-                        ct.Flipped ? ct.Tile.A : ct.Tile.B);
+                    bg.sprite = row % 2 == 0
+                        ? DominoTileSprites.TileSprite(dispL, dispR)
+                        : DominoTileSprites.TileSprite(dispR, dispL);
                     PlacePx(go.transform, x, y, tw, th);
                     views.Add(new DomView { go = go, bg = bg, isChain = true, chainIndex = i });
                     if (i == 0) { firstX = x; firstY = y; }
@@ -675,6 +730,15 @@ namespace TienLen.MiniGames.Dominoes
                     PlacePx(rightEndBtn.transform, lastX - 8f, lastY - 8f, tw + 16f, th + 16f);
                     rightEndBtn.transform.SetAsLastSibling();
                 }
+                // Gold frames behind the two open ends + badges with the
+                // open pip values, centred on each end tile's OPEN edge:
+                // the left end always faces left; the right end faces
+                // right on an even row, left on a snake return row.
+                bool lastOdd = ((n - 1) / perRow) % 2 == 1;
+                if (endFrameL != null) { PlacePx(endFrameL.transform, firstX - 6f, firstY - 6f, tw + 12f, th + 12f); endFrameL.gameObject.SetActive(true); }
+                if (endFrameR != null) { PlacePx(endFrameR.transform, lastX - 6f, lastY - 6f, tw + 12f, th + 12f); endFrameR.gameObject.SetActive(true); }
+                if (endBadgeL != null) { PlacePx(endBadgeL.transform, firstX - 22f, firstY + th * 0.5f - 22f, 44f, 44f); if (endBadgeLText != null) endBadgeLText.text = engine.LeftEnd.ToString(); endBadgeL.SetActive(true); }
+                if (endBadgeR != null) { PlacePx(endBadgeR.transform, (lastOdd ? lastX - 22f : lastX + tw - 22f), lastY + th * 0.5f - 22f, 44f, 44f); if (endBadgeRText != null) endBadgeRText.text = engine.RightEnd.ToString(); endBadgeR.SetActive(true); }
             }
             }
             catch (System.Exception e) { Debug.LogError("Dominoes Rebuild chain failed: " + e.Message + "\n" + e.StackTrace); }
@@ -798,6 +862,31 @@ namespace TienLen.MiniGames.Dominoes
             {
                 if (Hit(leftEndBtn, pos)) { lastHandledTap = Time.time; TryPlaySelected(DominoEnd.Left); return; }
                 if (Hit(rightEndBtn, pos)) { lastHandledTap = Time.time; TryPlaySelected(DominoEnd.Right); return; }
+            }
+            // Chain taps (defect #5): an end tile plays the selected
+            // tile on that end; a middle tile — or an end with no tile
+            // selected — shows a hint instead of being silently ignored.
+            for (int i = views.Count - 1; i >= 0; i--)
+            {
+                if (!views[i].isChain) continue;
+                var crt = views[i].go.GetComponent<RectTransform>();
+                if (!RectTransformUtility.RectangleContainsScreenPoint(crt, pos, null)) continue;
+                lastHandledTap = Time.time;
+                int ci = views[i].chainIndex;
+                if (ci == 0)
+                {
+                    if (selIndex >= 0) TryPlaySelected(DominoEnd.Left);
+                    else ShowEndHint(DominoEnd.Left);
+                    return;
+                }
+                if (ci == engine.Chain.Count - 1)
+                {
+                    if (selIndex >= 0) TryPlaySelected(DominoEnd.Right);
+                    else ShowEndHint(DominoEnd.Right);
+                    return;
+                }
+                SetStatus(IsKh ? "កណ្តាលខ្សែបៀរ — ចុចចុងពណ៌មាស" : "That's the middle of the chain - tap one of the gold ends");
+                return;
             }
             // Hand tiles first (topmost wins).
             for (int i = views.Count - 1; i >= 0; i--)
