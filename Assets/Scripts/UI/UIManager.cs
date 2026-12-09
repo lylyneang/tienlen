@@ -2149,7 +2149,13 @@ namespace TienLen.UI
             // A module info panel is open (Dominoes' info is a canvas child
             // with the game panel still hidden) — its own buttons handle
             // the tap, so the lobby underneath must stay quiet.
-            if ((dominoes != null && dominoes.IsInfoOpen) || (khmerChess != null && khmerChess.IsInfoOpen) || (snooker != null && snooker.IsInfoOpen)) return;
+            // Ouk/Snooker's info panels are children of their game panels,
+            // so they are only really open when the game panel is open too:
+            // a child left active while its parent is hidden (Snooker's
+            // info panel at boot) used to swallow every tap here — including
+            // all Tien Len card taps — while showing nothing, because
+            // IsInfoOpen reads activeSelf, not visibility.
+            if ((dominoes != null && dominoes.IsInfoOpen) || (khmerChess != null && khmerChess.IsOpen && khmerChess.IsInfoOpen) || (snooker != null && snooker.IsOpen && snooker.IsInfoOpen)) return;
 
             if (menuPanel != null && menuPanel.activeSelf)
             {

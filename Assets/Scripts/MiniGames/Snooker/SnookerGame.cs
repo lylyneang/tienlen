@@ -954,7 +954,7 @@ namespace TienLen.MiniGames
             // inert once the game is over (ResignGame guards it, and the
             // results overlay covers it), so PLAY AGAIN / LOBBY are
             // untouched.
-            resignBtn = MakeButton(panel.transform, null, IsKh ? "ចុះចាញ់" : "RESIGN", 1700 + ox, 100, 100, 50, 15, new Color(0.38f, 0.09f, 0.09f));
+            resignBtn = MakeButton(panel.transform, "resign", IsKh ? "ចុះចាញ់" : "RESIGN", 1700 + ox, 100, 100, 50, 15, new Color(0.38f, 0.09f, 0.09f));
             resignRt = resignBtn.transform;
             var resT = resignBtn.GetComponentInChildren<Text>(); if (resT != null) resT.color = new Color(1f, 0.85f, 0.4f);
             resignBtn.onClick.AddListener(() => { SoundManager.Click(); ResignGame(); });
@@ -1116,6 +1116,17 @@ namespace TienLen.MiniGames
             BuildHowToPanel();
             NewGame();
             panel.SetActive(false);
+            // ROOT CAUSE (Tien Len dead card taps): NewGame() shows the info
+            // panel, so its activeSelf stays true even though the panel is
+            // hidden and nothing is visible. UIManager reads IsInfoOpen
+            // (activeSelf) to keep the lobby quiet while a mini-game info
+            // panel is open, so a hidden-but-active info panel swallowed
+            // EVERY tap in UIManager.Update() — including all Tien Len card
+            // taps — from boot until Snooker was first played (PLAY / X are
+            // the only things that hid it). Hide it here so the flag only
+            // ever reads true while the info panel is actually shown.
+            // (Show() re-shows it on first open; StartGame hides it again.)
+            if (infoPanel != null) infoPanel.SetActive(false);
         }
 
         private void BuildInfoPanel()
@@ -1514,7 +1525,7 @@ namespace TienLen.MiniGames
 
         public void Show() { ApplyOx(); if (gameOver || practice) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); if (howToPanel != null) howToPanel.SetActive(false); RefreshCoins(); RefreshProfileAvatar(); RefreshBotIdentity(); RefreshScore(); UpdateGuide(); SetStatus(""); }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
-        public void Hide() { if (panel != null) panel.SetActive(false); }
+        public void Hide() { if (panel != null) panel.SetActive(false); if (infoPanel != null) infoPanel.SetActive(false); if (howToPanel != null) howToPanel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
         private void RefreshProfileAvatar()
         {
