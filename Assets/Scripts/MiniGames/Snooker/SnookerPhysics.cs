@@ -8,33 +8,196 @@ namespace TienLen.MiniGames
     // at a fixed timestep while a shot is rolling.
     // Coordinate space is the table's pixel space (1920x1080 reference,
     // origin top-left, y down), the same space the UI is built in.
+    //
+    // Friction is TWO-PHASE (research item 8): a ball slides with a
+    // strong exponential decay (SlideRate) right after the cue strike
+    // and after every ball-ball impact, then rolls with a gentle decay
+    // (RollRate) once it is rolling (slide time expired, or speed below
+    // SlideEndSpeed). Hard shots still settle in ~4 s and travel as far
+    // as with the old single-rate damping, but the slowdown now has the
+    // real shape: fast at first, then a long gentle roll. Soft shots
+    // roll straight away (speed already below SlideEndSpeed), so a
+    // gentle tap still travels a useful distance.
+    //
+    // Spin (research item 3): the cue ball carries a strike-point offset
+    // (spin, -1..1 per axis). Follow/draw (spin.y) adds a kick along the
+    // cue ball's travel direction on its FIRST object-ball contact, then
+    // is spent. Side spin (spin.x) kicks the rebound tangentially on
+    // cushion bounces (consistent rotation: the kick sign flips per
+    // cushion side, like a ball spinning about the screen normal) and is
+    // half spent per bounce. Spin decays over time. Every spin effect is
+    // capped so spin can never add energy: post-contact / post-bounce
+    // speed never exceeds the incoming speed.
+    //
+    // Pockets are still a plain distance check (PocketCatchRadius):
+    // tested in the harness — straight pots pot, a ball rolling along a
+    // cushion into the mouth pots like a real ball would, and only a
+    // ball whose centre genuinely overlaps the mouth goes in, so no jaw
+    // arcs were needed.
     public static class SnookerPhysics
     {
         public const float BallRadius = 17f;
         public const float PocketCatchRadius = 30f;
         public const float CushionRestitution = 0.75f;
         public const float StopSpeed = 10f;      // px/s below which a ball stops
-        public const float Damping = 1.15f; // raised from 0.8 so hard shots settle faster (~6 s -> ~4 s)       // exponential velocity decay / s
+        // Two-phase friction (exponential decay /s). Sliding is the
+        // strong rate right after the cue strike and after every
+        // ball-ball impact; rolling is the gentle rate once the ball is
+        // rolling (slide time expired, or speed below SlideEndSpeed).
+        // Values were grid-searched in the harness against the OLD
+        // single-rate model (Damping 1.15): a stronger/longer slide
+        // phase eats too much range and makes long pots unpottable even
+        // at full power, so the slide is deliberately short (0.10 s)
+        // and mild (2.0 vs 1.10) — just enough for the fast-then-gentle
+        // slowdown shape while keeping settle times (~4 s hard shot)
+        // and travel distances within ~5% of the old model.
+        public const float SlideRate = 2.0f;    // exponential decay /s while sliding
+        public const float RollRate = 1.1f;     // exponential decay /s while rolling
+        public const float SlideDuration = 0.1f; // s a ball keeps sliding at most
+        public const float SlideEndSpeed = 900f; // below this a ball is rolling
+        // Spin.
+        public const float FollowKick = 0.45f;   // share of impact speed: follow (+) / draw (-)
+        public const float SideKick = 0.35f;     // tangential kick on cushion per unit side spin
+        public const float SpinDecay = 0.8f;     // /s exponential decay of stored spin
 
-        // Advances the simulation by dt. Potted ball indices are appended
-        // to pottedThisStep (each ball at most once per shot, since potted
-        // balls are deactivated immediately).
+        // Bookkeeping for the legacy (bot) Step overload, which has no
+        // per-shot state of its own: scratch arrays (allocated once) plus
+        // a flag that marks whether a shot is in progress, so the first
+        // step of each bot simulation can start the cue ball sliding
+        // (as a real cue strike does) with zero spin (the bot never
+        // uses spin). The game passes its own state arrays instead.
+        private static bool[] s_sliding;
+        private static float[] s_slideTime;
+        private static Vector2[] s_spin;
+        private static bool s_shotActive;
+
+        // Called by the controller at the start of a real shot so a
+        // previous shot's bookkeeping can never leak into the next one
+        // (e.g. after the 8 s forced stop, which ends a shot without a
+        // final all-stopped step).
+        public static void ResetSimState() { s_shotActive = false; }
+
+        // Cushion bounce with side spin: reflect the normal component,
+        // then add a tangential kick from the spin. Speed is capped at
+        // the pre-bounce speed so spin can never add energy.
+        private static Vector2 BounceX(Vector2 v, float spinX)
+        {
+            float sp = v.magnitude;
+            float vn = v.x;
+            v.x = -vn * CushionRestitution;
+            if (spinX != 0f && vn != 0f)
+            {
+                v.y += (vn > 0f ? spinX : -spinX) * SideKick * Mathf.Abs(vn);
+                if (v.magnitude > sp) v = v.normalized * sp;
+            }
+            return v;
+        }
+        private static Vector2 BounceY(Vector2 v, float spinX)
+        {
+            float sp = v.magnitude;
+            float vn = v.y;
+            v.y = -vn * CushionRestitution;
+            if (spinX != 0f && vn != 0f)
+            {
+                v.x += (vn > 0f ? -spinX : spinX) * SideKick * Mathf.Abs(vn);
+                if (v.magnitude > sp) v = v.normalized * sp;
+            }
+            return v;
+        }
+
+        // Legacy overload (used by SnookerBot's shot simulation): no
+        // spin, sliding state in scratch arrays. The first step of each
+        // simulation starts the cue ball sliding, exactly as a real cue
+        // strike does; leftover scratch state from an earlier simulation
+        // is harmless (sliding only changes the friction rate of balls
+        // that are moving, and spin stays zero because the bot never
+        // sets it).
         public static void Step(Vector2[] pos, Vector2[] vel, bool[] active,
             Vector2[] pockets, float tx0, float ty0, float tx1, float ty1,
             float dt, List<int> pottedThisStep)
         {
-            float damp = Mathf.Exp(-Damping * dt);
+            int n = pos.Length;
+            if (s_sliding == null || s_sliding.Length < n)
+            {
+                s_sliding = new bool[n];
+                s_slideTime = new float[n];
+                s_spin = new Vector2[n];
+            }
+            if (!s_shotActive)
+            {
+                s_sliding[0] = true;
+                s_slideTime[0] = SlideDuration;
+                for (int i = 0; i < n; i++) s_spin[i] = Vector2.zero;
+            }
+            Step(pos, vel, active, pockets, tx0, ty0, tx1, ty1, dt, pottedThisStep,
+                s_sliding, s_slideTime, s_spin);
+        }
+
+        // Advances the simulation by dt. Potted ball indices are appended
+        // to pottedThisStep (each ball at most once per shot, since potted
+        // balls are deactivated immediately).
+        // sliding / slideTime / spin are per-ball state owned by the
+        // caller (index 0 = cue ball, never null). sliding is set by the
+        // caller on the cue strike and re-set here on every ball-ball
+        // impact; spin holds the cue-ball strike-point offset (x = side,
+        // y = follow + / draw -) and is consumed by the physics.
+        // No heap allocations inside the step: only struct math.
+        public static void Step(Vector2[] pos, Vector2[] vel, bool[] active,
+            Vector2[] pockets, float tx0, float ty0, float tx1, float ty1,
+            float dt, List<int> pottedThisStep,
+            bool[] sliding, float[] slideTime, Vector2[] spin)
+        {
+            s_shotActive = true;
+            float spinDamp = Mathf.Exp(-SpinDecay * dt);
             int n = pos.Length;
             for (int i = 0; i < n; i++)
             {
                 if (!active[i]) continue;
                 pos[i] += vel[i] * dt;
-                vel[i] *= damp;
-                if (vel[i].magnitude < StopSpeed) vel[i] = Vector2.zero;
-                if (pos[i].x < tx0 + BallRadius) { pos[i].x = tx0 + BallRadius; vel[i].x = -vel[i].x * CushionRestitution; }
-                if (pos[i].x > tx1 - BallRadius) { pos[i].x = tx1 - BallRadius; vel[i].x = -vel[i].x * CushionRestitution; }
-                if (pos[i].y < ty0 + BallRadius) { pos[i].y = ty0 + BallRadius; vel[i].y = -vel[i].y * CushionRestitution; }
-                if (pos[i].y > ty1 - BallRadius) { pos[i].y = ty1 - BallRadius; vel[i].y = -vel[i].y * CushionRestitution; }
+                float speed = vel[i].magnitude;
+                if (speed > 0f)
+                {
+                    float rate = sliding[i] ? SlideRate : RollRate;
+                    vel[i] *= Mathf.Exp(-rate * dt);
+                    if (vel[i].magnitude < StopSpeed) vel[i] = Vector2.zero;
+                }
+                if (sliding[i])
+                {
+                    slideTime[i] -= dt;
+                    if (slideTime[i] <= 0f || speed < SlideEndSpeed) sliding[i] = false;
+                }
+                if (spin[i].x != 0f || spin[i].y != 0f)
+                {
+                    spin[i].x *= spinDamp;
+                    spin[i].y *= spinDamp;
+                    if (Mathf.Abs(spin[i].x) < 0.01f) spin[i].x = 0f;
+                    if (Mathf.Abs(spin[i].y) < 0.01f) spin[i].y = 0f;
+                }
+                // Cushions. The spin-free path is identical to the old code.
+                if (pos[i].x < tx0 + BallRadius)
+                {
+                    pos[i].x = tx0 + BallRadius;
+                    if (spin[i].x != 0f && vel[i].x < 0f) { vel[i] = BounceX(vel[i], spin[i].x); spin[i].x *= 0.5f; }
+                    else vel[i].x = -vel[i].x * CushionRestitution;
+                }
+                if (pos[i].x > tx1 - BallRadius)
+                {
+                    pos[i].x = tx1 - BallRadius;
+                    if (spin[i].x != 0f && vel[i].x > 0f) { vel[i] = BounceX(vel[i], spin[i].x); spin[i].x *= 0.5f; }
+                    else vel[i].x = -vel[i].x * CushionRestitution;
+                }
+                if (pos[i].y < ty0 + BallRadius)
+                {
+                    pos[i].y = ty0 + BallRadius;
+                    if (spin[i].x != 0f && vel[i].y < 0f) { vel[i] = BounceY(vel[i], spin[i].x); spin[i].x *= 0.5f; }
+                    else vel[i].y = -vel[i].y * CushionRestitution;
+                }
+                if (pos[i].y > ty1 - BallRadius)
+                {
+                    pos[i].y = ty1 - BallRadius;
+                    if (spin[i].x != 0f && vel[i].y > 0f) { vel[i] = BounceY(vel[i], spin[i].x); spin[i].x *= 0.5f; }
+                    else vel[i].y = -vel[i].y * CushionRestitution;
+                }
             }
 
             // Ball-ball collisions: equal mass, elastic along the contact normal.
@@ -55,8 +218,30 @@ namespace TienLen.MiniGames
                     float vj = Vector2.Dot(vel[j], nrm);
                     if (vi - vj > 0f)
                     {
+                        // Cue-ball pre-contact motion, for the spin kick below.
+                        int cue = i == 0 ? i : (j == 0 ? j : -1);
+                        float cueSpeed = 0f;
+                        Vector2 cueDir = Vector2.zero;
+                        if (cue >= 0)
+                        {
+                            cueSpeed = vel[cue].magnitude;
+                            if (cueSpeed > 1f) cueDir = vel[cue] / cueSpeed;
+                        }
                         vel[i] += nrm * (vj - vi);
                         vel[j] += nrm * (vi - vj);
+                        // Follow / draw: after contact the cue ball keeps a
+                        // share of its incoming speed along its travel
+                        // direction (follow) or is pulled back (draw).
+                        // Capped at the incoming speed: spin never adds energy.
+                        if (cue >= 0 && cueSpeed > 1f && spin[cue].y != 0f)
+                        {
+                            vel[cue] += cueDir * (spin[cue].y * FollowKick * cueSpeed);
+                            if (vel[cue].magnitude > cueSpeed) vel[cue] = vel[cue].normalized * cueSpeed;
+                            spin[cue].y = 0f; // follow/draw is spent on first contact
+                        }
+                        // Both balls slide briefly after an impact.
+                        sliding[i] = true; slideTime[i] = SlideDuration;
+                        sliding[j] = true; slideTime[j] = SlideDuration;
                     }
                 }
             }
@@ -87,6 +272,16 @@ namespace TienLen.MiniGames
                 if (pos[i].x > tx1 - BallRadius) pos[i].x = tx1 - BallRadius;
                 if (pos[i].y < ty0 + BallRadius) pos[i].y = ty0 + BallRadius;
                 if (pos[i].y > ty1 - BallRadius) pos[i].y = ty1 - BallRadius;
+            }
+            // A shot is over when nothing is moving any more; the next
+            // Step call after that starts a new shot (used by the legacy
+            // overload to reset its scratch state).
+            if (s_shotActive)
+            {
+                bool moving = false;
+                for (int i = 0; i < n; i++)
+                    if (active[i] && vel[i] != Vector2.zero) { moving = true; break; }
+                if (!moving) s_shotActive = false;
             }
         }
 
