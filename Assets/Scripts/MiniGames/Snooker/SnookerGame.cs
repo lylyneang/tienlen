@@ -302,6 +302,13 @@ namespace TienLen.MiniGames
         private void PlacePx(Transform t, float x, float yTop, float w, float h)
         {
             var rt = t.GetComponent<RectTransform>();
+            // v8 REGRESSION FIX: a bare GameObject (no UI component yet)
+            // has no RectTransform — GetComponent returns null and the
+            // next line threw, aborting the whole Snooker Build (see
+            // BuildSpinDialog). Give it one instead of throwing, so this
+            // class of bug can never kill a Build again. No-op for every
+            // existing caller, which already has a RectTransform.
+            if (rt == null) rt = t.gameObject.AddComponent<RectTransform>();
             rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(0, 1);
             rt.offsetMin = new Vector2(x, -yTop - h); rt.offsetMax = new Vector2(x + w, -yTop);
         }
@@ -842,6 +849,16 @@ namespace TienLen.MiniGames
             // image right — inside a container, so ApplyOx only
             // re-places the container (spinHintRt).
             var hintGo = new GameObject("SpinHint"); hintGo.transform.SetParent(spinDialog.transform, false);
+            // v8 REGRESSION FIX: a bare GameObject has a plain Transform,
+            // not a RectTransform — PlacePx does GetComponent<RectTransform>()
+            // and threw NullReferenceException here, aborting Build() before
+            // the CENTRE / DONE / X buttons were created, before
+            // spinDialog.SetActive(false), and before BuildInfoPanel() — so
+            // Snooker opened straight onto a stuck, unclosable SPIN dialog
+            // with no info panel ("Snooker Build failed" on every boot).
+            // Give the container a RectTransform first (same pattern as
+            // OukGame / DominoesGame / UIManager in this codebase).
+            hintGo.AddComponent<RectTransform>();
             PlacePx(hintGo.transform, 900 + ox, 395, 440, 160); spinHintRt = hintGo.transform;
             string[] spinEn = { "Top: follow -", "Bottom: draw -", "Sides: english -" };
             string[] spinKh = { "spin_top", "spin_bottom", "spin_sides" };
