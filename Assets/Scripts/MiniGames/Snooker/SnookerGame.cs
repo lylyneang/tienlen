@@ -17,10 +17,12 @@ namespace TienLen.MiniGames
     // pots ball 6 (the last ball in order) wins, which is the same as
     // "first to pot all 6 balls" because the order rule forces 1..5 to be
     // gone before 6 can be the target.
-    // Aim (Neang 2026-12-10: the FRONT of the cue determines the
-    // position, the BACK of the cue is what you drag to adjust): the
-    // cue tip points at the target (cue-ball line + target-ball line
-    // + ghost ball); drag the back of the cue to swing the aim.
+    // Aim (Neang 2026-12-10, revised: do NOT set the direction
+    // entirely on the cue anymore): the TARGET POINT on the table
+    // sets the direction — tap/drag a point inside the felt and the
+    // cue points from the cue ball toward it (cue-ball line +
+    // target-ball line + ghost ball). Dragging the back of the cue
+    // still works as a second way to adjust the aim.
     // Power: drag the VERTICAL power bar on the LEFT (or tap +
     // / -), then SHOOT on the right. Spin: tap SPIN, drag the red dot
     // on the big cue ball in the dialog (top = follow,
@@ -36,13 +38,14 @@ namespace TienLen.MiniGames
 
         // Table (Neang 2026-12-10: smaller, so it stops crowding the
         // screen edges and the bottom controls; then moved down +
-        // shortened so the pockets - now FULLY OUTSIDE the table with
-        // a 12-unit gap - clear the score row above (bottom 156) and
-        // stay on-screen below on phones (canvas ~960 tall):
-        // 240..1620 x 248..868. Left margin (0..240) holds the
-        // vertical power column; right margin (1620..1920) holds the
-        // potted-ball tray + the right control column (SHOOT / CUE /
-        // SPIN / nudge).
+        // shortened so the pockets - the gold rings, FULLY OUTSIDE
+        // the table with a 4-unit gap - clear the score row above
+        // (bottom 156) and stay on-screen below on phones (canvas
+        // ~960 tall): 240..1620 x 248..868. (The PHYSICS pockets are
+        // the mouth points on the table edge; see Build.) Left margin
+        // (0..240) holds the vertical power column; right margin
+        // (1620..1920) holds the potted-ball tray + the right control
+        // column (SHOOT / CUE / SPIN / nudge).
         private const float TX0 = 240f, TY0 = 248f, TX1 = 1620f, TY1 = 868f;
         // Left vertical power column: label + % on top, "+" button,
         // vertical bar, "-" button. Column centre x = 120 (+ox on wide
@@ -70,7 +73,8 @@ namespace TienLen.MiniGames
         private readonly Vector2[] pos = new Vector2[BALLS];
         private readonly Vector2[] vel = new Vector2[BALLS];
         private readonly bool[] active = new bool[BALLS];
-        private readonly Vector2[] pockets = new Vector2[6];
+        private readonly Vector2[] pockets = new Vector2[6]; // PHYSICS + aim mouth points: ON the table edge (corners + side midpoints). The bot, the guide and Step() all read these.
+        private readonly Vector2[] pocketVis = new Vector2[6]; // VISUAL ring/hole centres only: outside the table with the gap Neang asked for. Never used by physics or the bot.
         private readonly int[] score = new int[2];
         private readonly List<int> pottedThisShot = new List<int>();
 
@@ -131,7 +135,7 @@ namespace TienLen.MiniGames
         private const float CueGrabStart = R + 2f;  // cue tip (front): the pointer
         private const float CueGrabEnd = R + 520f;  // cue butt end (back): the handle (matches UpdateCueStick p6)
         private const float CueGrabTol = 60f;       // finger tolerance around the cue (design units)
-        private enum DragMode { None, CueButt, Power }
+        private enum DragMode { None, CueButt, TableAim, Power }
         private DragMode dragMode = DragMode.None;
         private float lastPointerAngle;             // pointer angle around the cue ball at the last drag frame (deg, table space)
         private float dragSpeedSmooth;              // smoothed pointer speed, table units / s
@@ -228,15 +232,19 @@ namespace TienLen.MiniGames
         private Button cueBtn;
         private Button nudgeLeftBtn, nudgeRightBtn; // fine-aim nudge (item 5)
         // Nudge hold-to-repeat (v8 fix for D1): holding < / > keeps
-        // rotating 0.5 deg per step, so the buttons are a real fallback
-        // when the aim is stuck far off — a plain tap is still exactly
-        // one 0.5 deg step from the button's own onClick; the repeat
-        // only starts after NudgeRepeatDelay, so a tap never
-        // double-steps.
+        // rotating, so the buttons are a real fallback when the aim
+        // is stuck far off — a plain tap is still exactly one 0.5 deg
+        // step from the button's own onClick; the repeat only starts
+        // after NudgeRepeatDelay, so a tap never double-steps.
+        // 360 deg sweep (Neang 2026-12-10): the repeat step
+        // accelerates while held (0.5 deg, then 2 deg, then 5 deg),
+        // so holding a button sweeps a full circle in ~10 s instead
+        // of ~86 s at a flat 0.5 deg/step.
         private int nudgeHeldDir;              // -1 / 0 / +1 while a nudge button is held
         private float nudgeNextRepeat = -1f;   // next repeat step time while held
+        private float nudgeHeldSince = -1f;    // Time.time the current hold started
         private const float NudgeRepeatDelay = 0.35f;    // hold this long before repeating
-        private const float NudgeRepeatInterval = 0.12f; // then one 0.5 deg step per interval
+        private const float NudgeRepeatInterval = 0.12f; // then one step per interval
         private Image[] infoCueFrames = new Image[4];
         private Image[] popupCueFrames = new Image[4];
         // Round 8: safe-area layout (ComputeSafeLayout, used by both
@@ -1098,31 +1106,42 @@ namespace TienLen.MiniGames
             ox = Mathf.Max(0f, (cw - 1920f) / 2f);
             tX0 = TX0 + ox; tX1 = TX1 + ox;
             ComputeSafeLayout();
-            // Pockets FULLY OUTSIDE the table (Neang 2026-12-10: pockets
-            // must sit outside the table with a visible gap from the
-            // edge). Ring radius 38 + 12 gap = 50 out (side pockets,
-            // straight out); corners move out diagonally so the ring's
-            // closest point to the corner is also 12 clear: 50/sqrt(2)
-            // = 35.4 per axis. The table moved down + shortened (TY0
-            // 180->248, TY1 900->868) so the rings clear the score row
-            // above (bottom 156) and stay on-screen below on phones
-            // (canvas ~960 tall). Physics follows: PocketCatchRadius
-            // was raised (see SnookerPhysics), because the cushion
-            // clamp keeps ball centres >= 20 inside the edge (physics
-            // BallRadius 20), so the closest a ball can get to a
-            // corner pocket centre is (35.4+20)*sqrt(2) = 78.3 and to
-            // a side pocket 50+20 = 70. Bot, guide and tray all read
-            // this same array, so they follow automatically.
-            float pockOut = 38f + 12f;
+            // Pockets: TWO sets of points. The gold rings stay FULLY
+            // OUTSIDE the table (Neang 2026-12-10: pockets must sit
+            // outside the table with a visible gap from the edge; then
+            // "ចូលក្នុងបន្តិចទៅ" - move them IN a little: gap 12 -> 4,
+            // small move in, still clear of the edge, not flush and
+            // not overlapping it). Ring radius 38 + 4 gap = 42 out
+            // (side pockets, straight out); corners move out
+            // diagonally so the ring's closest point to the corner is
+            // also 4 clear: 42/sqrt(2) = 29.7 per axis. The table
+            // moved down + shortened (TY0 180->248, TY1 900->868) so
+            // the rings clear the score row above (bottom 156) and
+            // stay on-screen below on phones (canvas ~960 tall).
+            // The PHYSICS pockets are separate: the mouth points ON
+            // the table edge (corners + side midpoints). The old model
+            // caught balls within 82 of the OUTSIDE ring centres, but
+            // the cushion clamp keeps ball centres >= 20 inside the
+            // edge, so diagonal shots at corners crossed the cushion
+            // and bounced away 2-4 units short of the catch circle —
+            // the Pro bot measured only 32.5% open pots (was 54.1%).
+            // Catching at the mouth (PocketCatchRadius 38, see
+            // SnookerPhysics) fixes it: a ball drops when its centre
+            // enters the mouth. Bot, guide and Step() read pockets[];
+            // the rings/holes read pocketVis[]; nearest home spot is
+            // 300+ from any mouth point, so no accidental pots.
+            float pockOut = 38f + 4f;
             float pockDiag = pockOut / Mathf.Sqrt(2f);
-            pockets[0] = new Vector2(tX0 - pockDiag, TY0 - pockDiag); pockets[1] = new Vector2((tX0 + tX1) / 2, TY0 - pockOut); pockets[2] = new Vector2(tX1 + pockDiag, TY0 - pockDiag);
-            pockets[3] = new Vector2(tX0 - pockDiag, TY1 + pockDiag); pockets[4] = new Vector2((tX0 + tX1) / 2, TY1 + pockOut); pockets[5] = new Vector2(tX1 + pockDiag, TY1 + pockDiag);
+            pocketVis[0] = new Vector2(tX0 - pockDiag, TY0 - pockDiag); pocketVis[1] = new Vector2((tX0 + tX1) / 2, TY0 - pockOut); pocketVis[2] = new Vector2(tX1 + pockDiag, TY0 - pockDiag);
+            pocketVis[3] = new Vector2(tX0 - pockDiag, TY1 + pockDiag); pocketVis[4] = new Vector2((tX0 + tX1) / 2, TY1 + pockOut); pocketVis[5] = new Vector2(tX1 + pockDiag, TY1 + pockDiag);
+            pockets[0] = new Vector2(tX0, TY0); pockets[1] = new Vector2((tX0 + tX1) / 2, TY0); pockets[2] = new Vector2(tX1, TY0);
+            pockets[3] = new Vector2(tX0, TY1); pockets[4] = new Vector2((tX0 + tX1) / 2, TY1); pockets[5] = new Vector2(tX1, TY1);
             // Home spots, scaled into the shorter table (old table
             // 240..1620 x 180..900 -> new 240..1620 x 248..868, y
             // factor 620/720): same relative layout, so the rack shape
             // and the cue-to-ball-1 distance stay familiar. Physics +
             // bot take the table bounds as parameters, so they follow
-            // automatically. Nearest home spot is 313 from its pocket.
+            // automatically. Nearest home spot is 333 from its mouth point.
             home[0] = new Vector2(470 + ox, 558);
             home[1] = new Vector2(1086 + ox, 558); home[2] = new Vector2(1209 + ox, 485); home[3] = new Vector2(1209 + ox, 631);
             home[4] = new Vector2(1357 + ox, 452); home[5] = new Vector2(1357 + ox, 558); home[6] = new Vector2(1357 + ox, 664);
@@ -1254,9 +1273,9 @@ namespace TienLen.MiniGames
             for (int i = 0; i < 6; i++)
             {
                 var ring = MakePanel(panel.transform, gold, CircleSprite()); ring.raycastTarget = false;
-                PlacePx(ring.transform, pockets[i].x - 38, pockets[i].y - 38, 76, 76); pocketRingRts[i] = ring.transform;
+                PlacePx(ring.transform, pocketVis[i].x - 38, pocketVis[i].y - 38, 76, 76); pocketRingRts[i] = ring.transform;
                 var pk = MakePanel(panel.transform, new Color(0.05f, 0.08f, 0.05f), CircleSprite());
-                PlacePx(pk.transform, pockets[i].x - 30, pockets[i].y - 30, 60, 60); pocketRts[i] = pk.transform;
+                PlacePx(pk.transform, pocketVis[i].x - 30, pocketVis[i].y - 30, 60, 60); pocketRts[i] = pk.transform;
             }
             // Silver filigree corner ornaments: one sprite, mirrored to
             // the other three corners, sitting on top of the navy rim.
@@ -1543,7 +1562,7 @@ namespace TienLen.MiniGames
             string[] titlesEn = { "Aim", "Fine Aim", "Spin", "Power", "Pot in Order", "Win", "Fouls", "Bots & Practice" };
             string[] titlesKh = { "តម្រង់ទិស", "កំណត់លម្អិត", "បង្វិលបាល់", "កម្លាំង", "បាញ់តាមលំដាប់", "ឈ្នះ", "ហ្វូល", "បុត និងហ្វឹកហាត់" };
             string[] capsEn = {
-                "Drag the back of the cue to aim - the tip points at the target.",
+                "Tap or drag a point on the table to aim - the cue points at it. Drag the back of the cue to adjust.",
                 "Slow drag, or tap the < > buttons to nudge the aim.",
                 "Tap SPIN, drag the red dot. Top = follow, bottom = draw.",
                 "Drag the vertical power bar on the left (or tap + / -), then press SHOOT on the right.",
@@ -1553,7 +1572,7 @@ namespace TienLen.MiniGames
                 "Sok (Easy), Srey (Medium), Ta (Pro) - or a free Practice table."
             };
             string[] capsKh = {
-                "អូសខាងក្រោយដងដើម្បីតម្រង់ទិស - ចុងដងចង្អុលទៅគោលដៅ។",
+                "ចុច ឬអូសចំណុចលើតុដើម្បីតម្រង់ទិស - ដងចង្អុលទៅចំណុចហ្នឹង។ អូសខាងក្រោយដងដើម្បីកែ។",
                 "អូសយឺតៗ ឬចុចប៊ូតុង < > ដើម្បីកែទិសបន្តិច។",
                 "ចុច SPIN រួចអូសចំណុចក្រហម។ ខាងលើ = តាម, ខាងក្រោម = ទាញថយ។",
                 "អូសរបារកម្លាំង រួចចុច SHOOT ដើម្បីបាញ់។",
@@ -1785,7 +1804,7 @@ namespace TienLen.MiniGames
             if (!Mathf.Approximately(d, 0f))
             {
                 ox = newOx; tX0 = TX0 + ox; tX1 = TX1 + ox;
-                for (int i = 0; i < 6; i++) pockets[i] = new Vector2(pockets[i].x + d, pockets[i].y);
+                for (int i = 0; i < 6; i++) { pockets[i] = new Vector2(pockets[i].x + d, pockets[i].y); pocketVis[i] = new Vector2(pocketVis[i].x + d, pocketVis[i].y); }
                 for (int i = 0; i < BALLS; i++) { home[i] = new Vector2(home[i].x + d, home[i].y); pos[i] = new Vector2(pos[i].x + d, pos[i].y); }
             }
             float boxH = headShift > 0f ? 54f : 60f;
@@ -1821,8 +1840,8 @@ namespace TienLen.MiniGames
             if (trimRightRt != null) PlacePx(trimRightRt, tX1, TY0, 6, TY1 - TY0);
             for (int i = 0; i < 6; i++)
             {
-                if (pocketRingRts[i] != null) PlacePx(pocketRingRts[i], pockets[i].x - 38, pockets[i].y - 38, 76, 76);
-                if (pocketRts[i] != null) PlacePx(pocketRts[i], pockets[i].x - 30, pockets[i].y - 30, 60, 60);
+                if (pocketRingRts[i] != null) PlacePx(pocketRingRts[i], pocketVis[i].x - 38, pocketVis[i].y - 38, 76, 76);
+                if (pocketRts[i] != null) PlacePx(pocketRts[i], pocketVis[i].x - 30, pocketVis[i].y - 30, 60, 60);
             }
             if (powerLabelRt != null) PlacePx(powerLabelRt, PowerColX + ox, PowerLabelY, 120, 40);
             if (powerLabelKhRt != null) PlacePx(powerLabelKhRt, PowerColX + ox, PowerLabelY, 120, 40);
@@ -2052,7 +2071,19 @@ namespace TienLen.MiniGames
                 if (deflectDir.sqrMagnitude > 0.0001f)
                 {
                     deflectDir.Normalize();
-                    SetLine(deflectLine, ghostPos, ghostPos + deflectDir * 120f, 4f);
+                    // Target inside the table only (Neang 2026-12-10):
+                    // the deflection line is clamped to the table
+                    // interior (same 4-way clamp as the cue line) so it
+                    // can never point past the cushions, even when the
+                    // ghost ball sits near a rail. Was a fixed 120f
+                    // with no clamp, so it could hang over the rails.
+                    float defT = 120f;
+                    if (deflectDir.x > 0.01f) defT = Mathf.Min(defT, (tX1 - R - ghostPos.x) / deflectDir.x);
+                    if (deflectDir.x < -0.01f) defT = Mathf.Min(defT, (tX0 + R - ghostPos.x) / deflectDir.x);
+                    if (deflectDir.y > 0.01f) defT = Mathf.Min(defT, (TY1 - R - ghostPos.y) / deflectDir.y);
+                    if (deflectDir.y < -0.01f) defT = Mathf.Min(defT, (TY0 + R - ghostPos.y) / deflectDir.y);
+                    if (defT < 0f) defT = 0f;
+                    SetLine(deflectLine, ghostPos, ghostPos + deflectDir * defT, 4f);
                 }
                 else if (deflectLine != null) deflectLine.gameObject.SetActive(false);
                 if (ghostImg != null)
@@ -2065,7 +2096,13 @@ namespace TienLen.MiniGames
                 if (willHitBg != null)
                 {
                     if (willHitText != null) willHitText.text = IsKh ? "នឹងបុកបាល់ " + KhDigit(targetBall) : "will hit ball " + targetBall;
-                    PlacePx(willHitBg.transform, ghostPos.x - 100f, ghostPos.y - R - 32f, 200f, 30f);
+                    // Target inside the table only (Neang 2026-12-10):
+                    // the label rect is clamped to the table interior
+                    // so it never hangs over the rails/surround when
+                    // the ghost ball sits near an edge.
+                    float labX = Mathf.Clamp(ghostPos.x - 100f, tX0, tX1 - 200f);
+                    float labY = Mathf.Clamp(ghostPos.y - R - 32f, TY0, TY1 - 30f);
+                    PlacePx(willHitBg.transform, labX, labY, 200f, 30f);
                     willHitBg.gameObject.SetActive(true);
                 }
             }
@@ -2114,13 +2151,13 @@ namespace TienLen.MiniGames
             if (b == null) return;
             var trigger = b.gameObject.AddComponent<EventTrigger>();
             var downEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-            downEv.callback.AddListener((data) => { nudgeHeldDir = dir; nudgeNextRepeat = Time.time + NudgeRepeatDelay; });
+            downEv.callback.AddListener((data) => { nudgeHeldDir = dir; nudgeNextRepeat = Time.time + NudgeRepeatDelay; nudgeHeldSince = Time.time; });
             trigger.triggers.Add(downEv);
             var upEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
-            upEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; });
+            upEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; nudgeHeldSince = -1f; });
             trigger.triggers.Add(upEv);
             var exitEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exitEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; });
+            exitEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; nudgeHeldSince = -1f; });
             trigger.triggers.Add(exitEv);
         }
         private static Vector2 RotateVec(Vector2 v, float deg)
@@ -2206,15 +2243,17 @@ namespace TienLen.MiniGames
             for (int i = 0; i < BALLS; i++) { sliding[i] = false; slideTime[i] = 0f; ballSpin[i] = Vector2.zero; }
             sliding[0] = true; slideTime[0] = SnookerPhysics.SlideDuration; ballSpin[0] = spin;
             // Shot power (Neang 2026-12-10: 100% must hit noticeably
-            // harder): speed = 300 + p * 1800, so 100% fires at 2100
-            // px/s (was 1600, +31%) — a full-power shot now crosses the
-            // whole smaller table with energy to spare, while soft shots
-            // stay gentle (p = 0 is still 300, p = 0.2 is 660 vs 560).
-            // Same linear shape, only the ceiling rose; the physics
-            // model itself is untouched. The bot uses the identical
-            // mapping (SnookerBot.SpeedBase/SpeedPerPower), so its
-            // shot simulations still predict the real shot exactly.
-            float speed = 300f + p * 1800f;
+            // harder — second raise): speed = 300 + p * 2200, so 100%
+            // fires at 2500 px/s (was 2100, +19%; was 1600, +56%) —
+            // max travel ~2087 units vs the 1380-unit table, so a
+            // full-power shot crosses the whole table with energy to
+            // spare, while soft shots stay gentle (p = 0 is still 300,
+            // p = 0.2 is 740 vs 660). Same linear shape, only the
+            // ceiling rose; the physics model itself is untouched.
+            // The bot uses the identical mapping
+            // (SnookerBot.SpeedBase/SpeedPerPower), so its shot
+            // simulations still predict the real shot exactly.
+            float speed = 300f + p * 2200f;
             vel[0] = dir.normalized * speed;
             simulating = true; simTime = 0f; acc = 0f;
             HideAim();
@@ -2468,7 +2507,15 @@ namespace TienLen.MiniGames
             if (nudgeHeldDir != 0 && dragMode == DragMode.None && Time.time >= nudgeNextRepeat
                 && (Input.GetMouseButton(0) || Input.touchCount > 0))
             {
-                NudgeAim(nudgeHeldDir * FineAimStepDeg);
+                // 360 deg sweep (Neang 2026-12-10): the repeat step
+                // accelerates while held — 0.5 deg for the first 0.8 s
+                // (precision), 2 deg after that, 5 deg after 2 s — so
+                // holding a button sweeps a full circle in ~10 s
+                // instead of ~86 s at a flat 0.5 deg/step. A tap still
+                // steps exactly 0.5 deg once via onClick.
+                float holdTime = nudgeHeldSince >= 0f ? Time.time - nudgeHeldSince : 0f;
+                float step = holdTime < 0.8f ? FineAimStepDeg : holdTime < 2f ? 2f : 5f;
+                NudgeAim(nudgeHeldDir * step);
                 nudgeNextRepeat = Time.time + NudgeRepeatInterval;
             }
             Vector2 mpos = Vector2.zero; bool down = false, held = false;
@@ -2486,7 +2533,7 @@ namespace TienLen.MiniGames
             if (!down && !held) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
             // A new press decides what the drag does (defect #1, v8
             // fix for D1): the order is power bar -> room buttons ->
-            // CUE grab -> felt tap-to-aim, and every test is pure
+            // CUE grab -> felt TABLE-AIM drag, and every test is pure
             // geometry (bar/button rects, DistToCue, ScreenToTable) —
             // no UI raycast anywhere on this path. The old path ran a
             // canvas-wide raycast (PressHitsButton) before the cue
@@ -2496,12 +2543,15 @@ namespace TienLen.MiniGames
             // 1-10 units from the cue centre-line, far inside the
             // 60-unit tolerance). A press on the CUE grabs the cue
             // (the back of the cue swings the aim, Neang 2026-12-10),
-            // a press on the felt only tap-aims. A press on any room
-            // button starts neither, so the button's own click runs
-            // with the aim exactly as displayed — even when the cue
-            // butt lies underneath the button. The drag keeps its mode
-            // until release, so sliding off the table mid-drag (or onto
-            // a button) cannot change what the drag does either.
+            // a press anywhere else on the felt starts a table-aim
+            // drag (the target point on the table sets the direction,
+            // Neang 2026-12-10 revised: not entirely on the cue
+            // anymore). A press on any room button starts neither, so
+            // the button's own click runs with the aim exactly as
+            // displayed — even when the cue butt lies underneath the
+            // button. The drag keeps its mode until release, so
+            // sliding off the table mid-drag (or onto a button)
+            // cannot change what the drag does either.
             if (down)
             {
                 if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, mpos, null))
@@ -2536,23 +2586,64 @@ namespace TienLen.MiniGames
                     lastAimTime = Time.time;
                     return;
                 }
-                // Tap-to-aim (Neang 2026-12-10: the FRONT of the cue
-                // determines the position): a tap on the felt points
-                // the cue tip at the tap. ScreenToTable returns (-1,-1)
-                // off the felt, so this only fires on the felt. The
-                // drag no longer starts here — rotating the aim is done
-                // by dragging the back of the cue (above) or the < >
-                // nudge buttons.
+                // Table-aim drag (Neang 2026-12-10, revised: do NOT
+                // set the direction entirely on the cue anymore): the
+                // TARGET POINT on the table sets the direction — a tap
+                // on the felt points the cue from the cue ball toward
+                // the tap, and keeping the finger down and dragging
+                // moves the target point live (see the held branch
+                // below). ScreenToTable returns (-1,-1) off the felt,
+                // so a press outside the table does nothing — the
+                // target can only ever be inside the table. The cue
+                // grab above still wins when the press lands within
+                // CueGrabTol of the cue stick, so dragging the back of
+                // the cue still works as a second way to aim; the
+                // drag's mode is fixed at the press and cannot change
+                // mid-drag.
                 Vector2 tp0 = ScreenToTable(mpos);
                 if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
                 Vector2 d0 = tp0 - pos[0];
                 if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
-                dragMode = DragMode.None;
-                aiming = false;
-                lastAimTime = -1f;
+                dragMode = DragMode.TableAim;
+                aiming = true;
+                lastAimTable = tp0;
+                lastAimTime = Time.time;
                 return;
             }
             if (dragMode == DragMode.Power) { SetPowerFromScreen(mpos); return; }
+            if (dragMode == DragMode.TableAim && aiming)
+            {
+                // Table-aim drag, continued: the finger's point on the
+                // felt IS the target — the cue points from the cue ball
+                // toward it, live, and stays where the finger leaves
+                // it on release. The target is clamped inside the
+                // table (Neang: inside only), so sliding off the felt
+                // mid-drag keeps the aim on the nearest inside point
+                // instead of freezing or pointing outside. The aim
+                // follows the target point 1:1 (no slow-drag scale —
+                // the point itself IS the aim, so scaling would make
+                // the cue lag behind the finger); precision comes from
+                // pointing at a distant spot, and the < > nudge
+                // buttons still fine-tune. The per-frame turn is
+                // capped at 45 deg (same teleport guard as the
+                // butt-drag) and the dead zone around the cue ball is
+                // MinAimRadius, so a touch jump can never whip the aim
+                // around. DeltaAngle wraps the -180/+180 boundary
+                // smoothly, so a full 360 deg sweep has no snap.
+                Vector2 tpA = ScreenToTableAnywhere(mpos);
+                if (tpA.x < -1000f) return; // conversion failed: hold the aim, keep the drag alive
+                Vector2 target = new Vector2(Mathf.Clamp(tpA.x, tX0 + R, tX1 - R), Mathf.Clamp(tpA.y, TY0 + R, TY1 - R));
+                Vector2 dT = target - pos[0];
+                if (dT.magnitude > MinAimRadius)
+                {
+                    float targetAng = Mathf.Atan2(dT.y, dT.x) * Mathf.Rad2Deg;
+                    float curAng = Mathf.Atan2(aimDir.y, aimDir.x) * Mathf.Rad2Deg;
+                    float deltaAng = Mathf.Clamp(Mathf.DeltaAngle(curAng, targetAng), -45f, 45f);
+                    if (Mathf.Abs(deltaAng) > 0.001f) { aimDir = RotateVec(aimDir, deltaAng).normalized; UpdateGuide(); }
+                }
+                lastAimTable = tpA; lastAimTime = Time.time;
+                return;
+            }
             if (dragMode != DragMode.CueButt || !aiming) return;
             // Butt drag, continued from the cue grab that started it.
             // The finger may be off the felt (the butt sticks out past

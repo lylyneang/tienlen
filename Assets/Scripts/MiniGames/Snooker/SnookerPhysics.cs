@@ -29,24 +29,33 @@ namespace TienLen.MiniGames
     // capped so spin can never add energy: post-contact / post-bounce
     // speed never exceeds the incoming speed.
     //
-    // Catch radius 82 (Neang 2026-12-10: pockets now sit FULLY OUTSIDE
-    // the table with a 12-unit gap - side pockets 50 out, corners 35.4
-    // out diagonally. The cushion clamp keeps ball centres >= 20 inside
-    // the edge (BallRadius 20), so the closest a ball can ever get to a
-    // corner pocket centre is (35.4+20)*sqrt(2) = 78.3 and to a side
-    // pocket 50+20 = 70; the radius must exceed 78.3, so 82 with a
-    // small margin. Trade-off (verified by computation): the effective
-    // mouth along a cushion is ~43 wide for side pockets (visual hole
-    // is 60 wide, so slightly generous) and a ball rolling along a
-    // cushion is caught ~25 past a corner (its edge just reaching the
-    // mouth - it drops as it arrives, it is not sucked in from afar).
-    // Balls passing below the cushion line (y >= 300) are never caught:
-    // the catch zone is localised to the mouth, so no false pots from
-    // mid-table.
+    // Catch radius 38 — around the pocket MOUTH, not the visual ring
+    // centre (Neang 2026-12-10: the Pro bot hardly hit anything —
+    // measured 32.5% open pots vs 54.1% on the old table, and straight
+    // corner shots missed the catch by 2-4 units). Root cause: the old
+    // model caught a ball within 82 of a pocket centre sitting 42
+    // units OUTSIDE the table, but the cushion clamp keeps ball centres
+    // >= 20 inside the edge, so a ball rolling diagonally at a corner
+    // crossed the cushion line (and bounced away) just before reaching
+    // the catch circle — only approaches within ~22 deg of the diagonal
+    // ever dropped. Real pockets catch at the MOUTH, on the table edge:
+    // the physics pockets are the mouth points (table corners, and the
+    // side-pocket midpoints on the edge), and a ball drops when its
+    // centre comes within 38 of one. The closest a ball centre can ever
+    // get to a corner mouth point is (20,20) = 28.3 (clamped to the
+    // corner), and to a side mouth point 20 (straight on), so 38
+    // catches every ball whose centre enters the mouth (visual hole 60
+    // wide: a ball centre rolling along the cushion drops while within
+    // ~32 of the mouth centre) and nothing else — the nearest home spot
+    // is 300+ from any mouth point, and mid-table balls are hundreds
+    // away. The gold rings stay outside the table with their gap
+    // (visual only, pocketVis in SnookerGame); the bot, the guide and
+    // the physics all read the mouth points, so they follow
+    // automatically.
     public static class SnookerPhysics
     {
         public const float BallRadius = 20f;
-        public const float PocketCatchRadius = 82f;
+        public const float PocketCatchRadius = 38f;
         public const float CushionRestitution = 0.75f;
         public const float StopSpeed = 10f;      // px/s below which a ball stops
         // Two-phase friction (exponential decay /s). Sliding is the
@@ -192,6 +201,25 @@ namespace TienLen.MiniGames
                     if (Mathf.Abs(spin[i].x) < 0.01f) spin[i].x = 0f;
                     if (Mathf.Abs(spin[i].y) < 0.01f) spin[i].y = 0f;
                 }
+                // Pockets FIRST, before the cushions: a pocket is a hole
+                // in the cushion, so a ball heading into the mouth must
+                // drop instead of bouncing off the cushion line. This
+                // runs on the just-moved, unclamped position — a ball
+                // crossing the edge line into the mouth is caught here,
+                // even if its centre ends the step a few units past the
+                // line. The post-collision pocket check below stays for
+                // balls knocked in by an impact.
+                for (int k = 0; k < pockets.Length; k++)
+                {
+                    if (Vector2.Distance(pos[i], pockets[k]) < PocketCatchRadius)
+                    {
+                        active[i] = false;
+                        vel[i] = Vector2.zero;
+                        pottedThisStep.Add(i);
+                        break;
+                    }
+                }
+                if (!active[i]) continue;
                 // Cushions. The spin-free path is identical to the old code.
                 if (pos[i].x < tx0 + BallRadius)
                 {
@@ -229,7 +257,36 @@ namespace TienLen.MiniGames
                     Vector2 d = pos[j] - pos[i];
                     float dist = d.magnitude;
                     if (dist >= 2f * BallRadius || dist <= 0.001f) continue;
+                    // Contact normal at the moment of FIRST contact, not
+                    // at the overlapped position: backtrack along the
+                    // relative velocity to where the centres were exactly
+                    // 2R apart. Using the overlapped line of centres
+                    // makes the object ball's direction swing by degrees
+                    // with sub-step shifts (measured: up to ~20 deg at
+                    // high power on a 55 deg cut), so a 0.2 deg aim error
+                    // — which only changes the overshoot — cost the bot
+                    // several degrees per shot and its sims disagreed
+                    // with the real shot. With this correction the
+                    // direction is exact (0.00 deg off ideal) at any
+                    // power and any sub-step alignment.
+                    Vector2 rv = vel[j] - vel[i];
                     Vector2 nrm = d / dist;
+                    float a2 = Vector2.Dot(rv, rv);
+                    if (a2 > 0.0001f)
+                    {
+                        float b2 = 2f * Vector2.Dot(d, rv);
+                        float c2 = Vector2.Dot(d, d) - 4f * BallRadius * BallRadius;
+                        float disc = b2 * b2 - 4f * a2 * c2;
+                        if (disc >= 0f)
+                        {
+                            float t = (-b2 - Mathf.Sqrt(disc)) / (2f * a2);
+                            if (t <= 0f)
+                            {
+                                Vector2 dc = d + rv * t;
+                                if (dc.sqrMagnitude > 0.0001f) nrm = dc.normalized;
+                            }
+                        }
+                    }
                     float overlap = 2f * BallRadius - dist;
                     pos[i] -= nrm * overlap * 0.5f;
                     pos[j] += nrm * overlap * 0.5f;
@@ -273,7 +330,9 @@ namespace TienLen.MiniGames
                 }
             }
 
-            // Pockets.
+            // Pockets (second pass): balls knocked in by a collision
+            // this step. Balls already caught by the pre-cushion check
+            // above are inactive and skipped here.
             for (int i = 0; i < n; i++)
             {
                 if (!active[i]) continue;

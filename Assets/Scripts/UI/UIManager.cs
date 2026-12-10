@@ -51,9 +51,9 @@ namespace TienLen.UI
         private readonly Image[] miniConfetti = new Image[36];
         private readonly float[] miniConfettiSpeed = new float[36];
         private Coroutine miniConfettiCo;
-        private int lastMiniGame, lastMiniStake, lastMiniWinReward;
+        private int lastMiniGame, lastMiniWinReward;
         // Match sets (Neang's rule): 1 / 3 / 5 games per set, shared by all
-        // 4 games. Play ALL chosen games; most wins takes the set; a draw
+        // 3 games. Play ALL chosen games; most wins takes the set; a draw
         // counts as a played game with no win/loss; a tie at the end
         // (e.g. 1-1 with 1 draw in best-of-3) = set drawn. Coins unchanged.
         private string matchGameKey;
@@ -74,7 +74,6 @@ namespace TienLen.UI
         private static readonly int[] ShopFramePrices = { 0, 25000, 25000, 25000, 25000, 25000, 25000, 25000, 25000 };
         private const int ShopCartoonPrice = 75000;
         private static readonly string[] ShopPackagePrices = { "£0.99", "£3.99", "£6.99", "£29.99" };
-        private TienLen.MiniGames.Dominoes.DominoesGame dominoes;
         private TienLen.MiniGames.Ouk.OukGame khmerChess;
         private TienLen.MiniGames.SnookerGame snooker;
         private Button tableSettingsButton, tableExitButton;
@@ -396,8 +395,8 @@ namespace TienLen.UI
             tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
-            // Live match-set tally (O5): same format as Snooker / Dominoes /
-            // Ouk, top-left of the table screen where the wood is empty
+            // Live match-set tally (O5): same format as Snooker / Ouk,
+            // top-left of the table screen where the wood is empty
             // (top-right holds Settings / Exit, top-centre holds Bot 2's
             // seat). Hidden when no set is active; refreshed in RefreshAll.
             tienlenTallyText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleLeft); tienlenTallyText.fontStyle = FontStyle.Bold; tienlenTallyText.color = new Color(1f, 0.85f, 0.4f);
@@ -444,17 +443,13 @@ namespace TienLen.UI
             passButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPass(); });
 
             BuildMenu(canvasGo.transform); BuildJoinTable(canvasGo.transform);
-            // FINAL (team build): the three MiniGames modules, built before
+            // FINAL (team build): the two MiniGames modules, built before
             // Settings/Profile/Check-in so those panels render above them
             // when opened from inside a mini-game.
             // Each module build is isolated: if one throws, the lobby and
             // the other panels must still build (the FINAL-build boot bug
-            // was Dominoes throwing inside Build, aborting all of BuildUI
+            // was a module throwing inside Build, aborting all of BuildUI
             // and leaving its panel covering the lobby).
-            var domGo = new GameObject("Dominoes"); domGo.transform.SetParent(canvasGo.transform, false);
-            try { dominoes = domGo.AddComponent<TienLen.MiniGames.Dominoes.DominoesGame>(); dominoes.UI = this; dominoes.Build(canvasGo.transform); }
-            catch (System.Exception e) { Debug.LogError("Dominoes Build failed: " + e.Message + "\n" + e.StackTrace); }
-            finally { if (dominoes != null) dominoes.Hide(); }
             var oukGo = new GameObject("KhmerChess"); oukGo.transform.SetParent(canvasGo.transform, false);
             try { khmerChess = oukGo.AddComponent<TienLen.MiniGames.Ouk.OukGame>(); khmerChess.UI = this; khmerChess.Build(canvasGo.transform); }
             catch (System.Exception e) { Debug.LogError("Ouk Build failed: " + e.Message + "\n" + e.StackTrace); }
@@ -708,8 +703,9 @@ namespace TienLen.UI
         }
 
         // ---------- V21/FINAL: MINI-GAMES row (Luxury lobby look) ----------
-        // Three big dark-green cards with a gold rim under the room cards:
-        // Dominoes (playable), Khmer Chess (playable), Snooker (playable).
+        // Two big dark-green cards with a gold rim under the room cards:
+        // Khmer Chess (playable), Snooker (playable). Dominoes was removed
+        // 2026-12-10 (Neang: delete it); the pair is centred in the row.
         // The cards are TALL with a large game-icon image (Neang asked for
         // them bigger and more prominent than the Luxury mockup).
         void BuildMiniGames(Transform parent)
@@ -722,17 +718,17 @@ namespace TienLen.UI
             Place(divL.transform, new Vector2(0.235f, 0.288f), new Vector2(0.39f, 0.292f));
             var divR = MakePanel(parent, new Color(0.85f, 0.68f, 0.25f), null); divR.raycastTarget = false;
             Place(divR.transform, new Vector2(0.61f, 0.288f), new Vector2(0.765f, 0.292f));
-            miniButtons = new Button[3];
-            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
-            string[] keys = { "dominoes", "ouk", "snooker" };
-            for (int i = 0; i < 3; i++)
+            miniButtons = new Button[2];
+            string[] en = { "Khmer Chess", "Snooker" };
+            string[] keys = { "ouk", "snooker" };
+            for (int i = 0; i < 2; i++)
             {
-                float x0 = 0.235f + i * 0.1875f;
+                float x0 = 0.3288f + i * 0.1875f;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded);
                 Place(rim.transform, new Vector2(x0 - 0.004f, 0.088f), new Vector2(x0 + 0.159f, 0.276f));
                 var card = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
                 Place(card.transform, new Vector2(x0, 0.092f), new Vector2(x0 + 0.155f, 0.272f));
-                string icon = i == 0 ? "icon_dominoes" : (i == 1 ? "icon_ouk" : "icon_snooker");
+                string icon = i == 0 ? "icon_ouk" : "icon_snooker";
                 var sp = LoadSprite("MiniGames", icon);
                 if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.04f, 0.26f), new Vector2(0.96f, 0.98f)); }
                 var nm = MakeLabel(card.transform, keys[i], en[i], 19, TextAnchor.MiddleCenter);
@@ -750,16 +746,9 @@ namespace TienLen.UI
             // Tapping a mini-game card opens that module's own info panel
             // first (how-to + PLAY); PLAY there starts the game. Snooker
             // shows its info panel from inside Show() on first open.
-            lastMiniGame = i; lastMiniStake = 0;
-            if (i == 0) { if (dominoes != null) dominoes.ShowInfo(); }
-            else if (i == 1) { if (khmerChess != null) khmerChess.ShowInfo(); }
+            lastMiniGame = i;
+            if (i == 0) { if (khmerChess != null) khmerChess.ShowInfo(); }
             else { if (snooker != null) snooker.Show(); }
-        }
-        void OpenDominoes()
-        {
-            if (dominoes == null) return;
-            menuPanel.SetActive(false);
-            dominoes.Show();
         }
         void OpenKhmerChess()
         {
@@ -773,11 +762,10 @@ namespace TienLen.UI
             menuPanel.SetActive(false);
             snooker.Show();
         }
-        // Called by Dominoes' EXIT button and by the mini-game Settings gear.
+        // Called by a mini-game EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
         {
             EndMatchSet(); // going back to the lobby abandons the set
-            if (dominoes != null) { dominoes.HideInfo(); dominoes.Hide(); }
             if (khmerChess != null) khmerChess.Hide();
             if (snooker != null) snooker.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
@@ -1088,7 +1076,7 @@ namespace TienLen.UI
         // to be decided by the user, so it shows +0 for now.
         // NOTE (match sets): this shared mini-game info panel is LEGACY —
         // OpenMiniInfo is never called; the lobby cards open each module's
-        // OWN info panel (Dominoes.ShowInfo / Ouk.ShowInfo / Snooker.Show),
+        // OWN info panel (Ouk.ShowInfo / Snooker.Show),
         // so NO match-length selector is added here. The three module leads
         // place their selectors in their own info panels and call
         // StartMatchSet / RecordMatchGame (see the match-set contract above).
@@ -1153,8 +1141,8 @@ namespace TienLen.UI
             var xT = miniInfoCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
             miniInfoPanel.SetActive(false);
         }
-        // ---------- MATCH SETS (1 / 3 / 5 games, shared by all 4 games) ----------
-        // Contract for the mini-game modules (Snooker / Dominoes / Ouk leads):
+        // ---------- MATCH SETS (1 / 3 / 5 games, shared by all 3 games) ----------
+        // Contract for the mini-game modules (Snooker / Ouk leads):
         // - call StartMatchSet(gameKey, MatchLenPref(gameKey)) from the info
         //   panel PLAY button, before the first game starts;
         // - call RecordMatchGame(won, isDraw) EXACTLY ONCE per completed
@@ -1190,7 +1178,6 @@ namespace TienLen.UI
             // "tienlen_wins" key (incremented in ShowGameOver), so only
             // the loss is added here; the mini-games get their own W/L keys.
             if (matchGameKey == "tienlen") { if (!won) PlayerPrefs.SetInt("tienlen_losses", PlayerPrefs.GetInt("tienlen_losses", 0) + 1); }
-            else if (matchGameKey == "dominoes") PlayerPrefs.SetInt(won ? "tienlen_w_dominoes" : "tienlen_l_dominoes", PlayerPrefs.GetInt(won ? "tienlen_w_dominoes" : "tienlen_l_dominoes", 0) + 1);
             else if (matchGameKey == "ouk") PlayerPrefs.SetInt(won ? "tienlen_w_ouk" : "tienlen_l_ouk", PlayerPrefs.GetInt(won ? "tienlen_w_ouk" : "tienlen_l_ouk", 0) + 1);
             else if (matchGameKey == "snooker") PlayerPrefs.SetInt(won ? "tienlen_w_snooker" : "tienlen_l_snooker", PlayerPrefs.GetInt(won ? "tienlen_w_snooker" : "tienlen_l_snooker", 0) + 1);
             PlayerPrefs.Save();
@@ -1225,11 +1212,11 @@ namespace TienLen.UI
             PlayerPrefs.SetInt("tienlen_matchlen_" + gameKey, length >= 5 ? 5 : (length >= 3 ? 3 : 1));
             PlayerPrefs.Save();
         }
-        string MiniGameKey(int i) { return i == 0 ? "dominoes" : (i == 1 ? "ouk" : "snooker"); }
+        string MiniGameKey(int i) { return i == 0 ? "ouk" : "snooker"; }
         // ---------- V21: shared mini-game RESULTS panel (win/lose) ----------
         // Gold YOU WIN (+coins won, confetti) or red YOU LOSE (-entry coins),
         // with PLAY AGAIN (same stake — entry deducted again) and LOBBY.
-        // Dominoes calls ShowMiniGameResult; future mini-games use it too.
+        // Ouk / Snooker call ShowMiniGameResult.
         void BuildMiniResults(Transform parent)
         {
             miniResultsPanel = new GameObject("MiniResults"); miniResultsPanel.transform.SetParent(parent, false);
@@ -1352,28 +1339,12 @@ namespace TienLen.UI
             string key = MiniGameKey(lastMiniGame);
             if (lastMiniGame == 0)
             {
-                if (lastMiniStake > 0)
-                {
-                    if (CoinWallet.Balance < lastMiniStake)
-                    {
-                        if (miniResultsStatusText != null) miniResultsStatusText.text = Kh ? "កាក់មិនគ្រប់ — ចុច LOBBY" : "Not enough coins - tap LOBBY";
-                        return;
-                    }
-                    CoinWallet.Add(-lastMiniStake);
-                }
-                HideMiniGameResult();
-                if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
-                if (dominoes != null) { dominoes.NewGame(); dominoes.RefreshCoins(); }
-                RefreshAll();
-            }
-            else if (lastMiniGame == 1)
-            {
                 HideMiniGameResult();
                 if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
                 if (khmerChess != null) { khmerChess.NewGame(); khmerChess.RefreshCoins(); }
                 RefreshAll();
             }
-            else if (lastMiniGame == 2)
+            else if (lastMiniGame == 1)
             {
                 HideMiniGameResult();
                 if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
@@ -1434,10 +1405,9 @@ namespace TienLen.UI
         }
         void RefreshMiniInfo()
         {
-            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
-            string[] keys = { "dominoes", "ouk", "snooker" };
+            string[] en = { "Khmer Chess", "Snooker" };
+            string[] keys = { "ouk", "snooker" };
             string[] enHowto = {
-                "Match tiles by number. Win by playing all your tiles first.",
                 "Khmer chess - checkmate the enemy king to win.",
                 "Pot balls 1-6 in order. Pot = shoot again, miss = turn passes."
             };
@@ -1487,29 +1457,23 @@ namespace TienLen.UI
         void MiniInfoPlay()
         {
             // All mini-games are FREE: no entry fee, no balance check.
-            lastMiniStake = 0;
             miniInfoPanel.SetActive(false);
             if (miniInfoGame == 0)
             {
                 lastMiniGame = 0;
-                OpenDominoes();
-            }
-            else if (miniInfoGame == 1)
-            {
-                lastMiniGame = 1;
                 OpenKhmerChess();
             }
             else
             {
-                lastMiniGame = 2;
+                lastMiniGame = 1;
                 OpenSnooker();
             }
         }
 
         void OpenComingSoon(int i)
         {
-            string[] en = { "Dominoes", "Khmer Chess", "Snooker" };
-            string[] keys = { "dominoes", "ouk", "snooker" };
+            string[] en = { "Khmer Chess", "Snooker" };
+            string[] keys = { "ouk", "snooker" };
             if (Kh)
             {
                 var sp = LabelSprite(keys[i]);
@@ -1593,7 +1557,7 @@ namespace TienLen.UI
         }
         void CloseGetCoins() { if (getCoinsPanel != null) getCoinsPanel.SetActive(false); if (coinShopPanel != null) coinShopPanel.SetActive(false); }
 
-        // Public accessors for the mini-games (Dominoes top bar, results panel).
+        // Public accessors for the mini-games (Ouk / Snooker top bar, results panel).
         public Sprite GetAvatarSprite() { return AvatarSprite(AvatarNames[Mathf.Clamp(PlayerPrefs.GetInt("tienlen_avatar", 0), 0, 8)]); }
         public Sprite GetFrameSprite() { return FrameSprite("frame" + (Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8) + 1)); }
         public bool IsOverlayOpen
@@ -1688,11 +1652,10 @@ namespace TienLen.UI
         string LifetimeRecordText()
         {
             int tw = PlayerPrefs.GetInt("tienlen_wins", 0), tl = PlayerPrefs.GetInt("tienlen_losses", 0);
-            int dw = PlayerPrefs.GetInt("tienlen_w_dominoes", 0), dl = PlayerPrefs.GetInt("tienlen_l_dominoes", 0);
             int ow = PlayerPrefs.GetInt("tienlen_w_ouk", 0), ol = PlayerPrefs.GetInt("tienlen_l_ouk", 0);
             int sw = PlayerPrefs.GetInt("tienlen_w_snooker", 0), sl = PlayerPrefs.GetInt("tienlen_l_snooker", 0);
-            if (Kh) return "ឈ្នះ-ចាញ់៖ ទៀនឡែន " + tw + "-" + tl + " • ដូមីណូ " + dw + "-" + dl + " • អុក " + ow + "-" + ol + " • ស្នូកឃើរ " + sw + "-" + sl;
-            return "Record: Tien Len " + tw + "-" + tl + " • Dominoes " + dw + "-" + dl + " • Ouk " + ow + "-" + ol + " • Snooker " + sw + "-" + sl;
+            if (Kh) return "ឈ្នះ-ចាញ់៖ ទៀនឡែន " + tw + "-" + tl + " • អុក " + ow + "-" + ol + " • ស្នូកឃើរ " + sw + "-" + sl;
+            return "Record: Tien Len " + tw + "-" + tl + " • Ouk " + ow + "-" + ol + " • Snooker " + sw + "-" + sl;
         }
         void ApplyProfileVisuals()
         {
@@ -2129,8 +2092,8 @@ namespace TienLen.UI
             PlayerPrefs.SetInt("tienlen_cards", next); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll();
         }
         void SwitchLanguage() { PlayerPrefs.SetInt("tienlen_lang", Kh ? 0 : 1); PlayerPrefs.Save(); RebuildUI(); }
-        // Dominoes checks this so its own tap fallback stays quiet while the
-        // shared Settings panel (which sits above it) is open.
+        // The mini-games check this so their own tap fallbacks stay quiet
+        // while the shared Settings panel (which sits above them) is open.
         public bool IsSettingsOpen { get { return settingsPanel != null && settingsPanel.activeSelf; } }
         void RebuildUI()
         {
@@ -2224,9 +2187,9 @@ namespace TienLen.UI
                 return;
             }
 
-            // V21: overlay panels are handled before the Dominoes guard, so
+            // V21: overlay panels are handled before the mini-game guard, so
             // Profile / Shop / Results still work when opened from inside
-            // Dominoes. (Settings / Profile / Check-in above are already
+            // a mini-game. (Settings / Profile / Check-in above are already
             // handled first for the same reason.)
             if (comingSoonPanel != null && comingSoonPanel.activeSelf)
             {
@@ -2325,20 +2288,18 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; ReturnToLobby(); return; }
             }
 
-            // V21: Dominoes handles its own taps while it is open.
-            if (dominoes != null && dominoes.IsOpen) return;
+            // V21: a mini-game handles its own taps while it is open.
             if (khmerChess != null && khmerChess.IsOpen) return;
             if (snooker != null && snooker.IsOpen) return;
-            // A module info panel is open (Dominoes' info is a canvas child
-            // with the game panel still hidden) — its own buttons handle
-            // the tap, so the lobby underneath must stay quiet.
+            // A module info panel is open — its own buttons handle the tap,
+            // so the lobby underneath must stay quiet.
             // Ouk/Snooker's info panels are children of their game panels,
             // so they are only really open when the game panel is open too:
             // a child left active while its parent is hidden (Snooker's
             // info panel at boot) used to swallow every tap here — including
             // all Tien Len card taps — while showing nothing, because
             // IsInfoOpen reads activeSelf, not visibility.
-            if ((dominoes != null && dominoes.IsInfoOpen) || (khmerChess != null && khmerChess.IsOpen && khmerChess.IsInfoOpen) || (snooker != null && snooker.IsOpen && snooker.IsInfoOpen)) return;
+            if ((khmerChess != null && khmerChess.IsOpen && khmerChess.IsInfoOpen) || (snooker != null && snooker.IsOpen && snooker.IsInfoOpen)) return;
 
             if (menuPanel != null && menuPanel.activeSelf)
             {

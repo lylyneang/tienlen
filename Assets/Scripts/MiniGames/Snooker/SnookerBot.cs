@@ -33,7 +33,7 @@ namespace TienLen.MiniGames
         private const float Dt = 1f / 120f;
         private const int MaxSimSteps = 960;    // 8 s of table time
         private const float SpeedBase = 300f;   // same mapping as Shoot()
-        private const float SpeedPerPower = 1800f; // raised with Shoot() (Neang 2026-12-10): 100% = 2100 px/s, was 1600 — bot sims must use the same mapping or they mispredict
+        private const float SpeedPerPower = 2200f; // raised with Shoot() (Neang 2026-12-10, 2nd raise): 100% = 2500 px/s, was 2100 — bot sims must use the same mapping or they mispredict
 
         // Aim error per difficulty (radians). Index by DiffEasy/Medium/Pro.
         private static readonly float[] AimErrors = { 0.0436f, 0.0209f, 0.0035f };
@@ -42,6 +42,20 @@ namespace TienLen.MiniGames
         {
             if (difficulty < DiffEasy || difficulty > DiffPro) difficulty = DiffPro;
             return AimErrors[difficulty];
+        }
+
+        // Base power for a shot. The cue ball must cover cueDist, and the
+        // object ball tgtDist on only cutCos of the cue ball's arrival
+        // speed (equal-mass elastic contact transfers cos of the cut
+        // angle), so a thin cut needs proportionally more power. The old
+        // formula ignored the cut and undershot thin/long pots by up to
+        // 0.3 power — the sims then found no pot and the bot played safe
+        // instead of shooting (measured: 17/96 open setups had pBase
+        // below the potting window).
+        private static float PowerBase(float cueDist, float tgtDist, float cutCos)
+        {
+            float eff = cueDist + tgtDist / Mathf.Max(cutCos, 0.3f);
+            return Mathf.Clamp(eff / 1700f + 0.12f, MinPower, 0.92f);
         }
 
         // Diagnostics: which pocket the last shot aimed at (-1 = safety
@@ -66,12 +80,14 @@ namespace TienLen.MiniGames
             float[] pocketScore = new float[pockets.Length];
             float[] cueDist = new float[pockets.Length];
             float[] tgtDist = new float[pockets.Length];
+            float[] cutCosArr = new float[pockets.Length];
             for (int i = 0; i < pockets.Length; i++)
             {
                 Vector2 toPocket = (pockets[i] - targetPos).normalized;
                 ghost[i] = targetPos - toPocket * (2f * ballRadius);
                 Vector2 cueToGhost = (ghost[i] - cuePos).normalized;
                 float cutCos = Mathf.Clamp(Vector2.Dot(cueToGhost, toPocket), -1f, 1f);
+                cutCosArr[i] = cutCos;
                 cueDist[i] = Vector2.Distance(cuePos, ghost[i]);
                 tgtDist[i] = Vector2.Distance(targetPos, pockets[i]);
                 float s = tgtDist[i] + 0.6f * cueDist[i] + 700f * (1f - cutCos);
@@ -90,7 +106,7 @@ namespace TienLen.MiniGames
                     if (pocketScore[i] < pocketScore[best]) best = i;
                 LastPocket = best;
                 dir = (ghost[best] - cuePos).normalized;
-                power = Mathf.Clamp((cueDist[best] + tgtDist[best]) / 1700f + 0.12f, MinPower, 0.92f);
+                power = PowerBase(cueDist[best], tgtDist[best], cutCosArr[best]);
             }
             else
             {
@@ -104,16 +120,17 @@ namespace TienLen.MiniGames
             for (int i = 0; i < pockets.Length; i++)
             {
                 Vector2 aimDir = (ghost[i] - cuePos).normalized;
-                float pBase = Mathf.Clamp((cueDist[i] + tgtDist[i]) / 1700f + 0.12f, MinPower, 0.92f);
+                float pBase = PowerBase(cueDist[i], tgtDist[i], cutCosArr[i]);
                 float[] powers = { pBase, Mathf.Min(pBase + 0.15f, MaxPower), Mathf.Max(pBase * 0.7f, 0.22f) };
                 foreach (float pw in powers)
                 {
                     bool tp, cp, wp;
                     Vector2 cueRest;
+                    int firstHit;
                     Simulate(pos, active, target, pockets, ballRadius,
                         tx0, ty0, tx1, ty1, aimDir, pw,
-                        out tp, out cp, out wp, out cueRest);
-                    float s = OutcomeScore(tp, cp, wp, cueRest, pos, activeAfter,
+                        out tp, out cp, out wp, out cueRest, out firstHit);
+                    float s = OutcomeScore(tp, cp, wp, firstHit, cueRest, pos, activeAfter,
                         target, next, tx0, ty0, tx1, ty1, ballRadius);
                     // Robustness tie-break: among pots, prefer the
                     // straighter / shorter shot (it survives the aim error
@@ -182,14 +199,19 @@ namespace TienLen.MiniGames
         }
 
         // Runs one shot on COPIES of the table state with the real physics.
-        // Reports what got potted and where the cue ball came to rest.
+        // Reports what got potted, where the cue ball came to rest, and
+        // which ball the cue ball struck first (-1 = none). The first hit
+        // matters: hitting the wrong ball first is a foul even when the
+        // target goes in (same ruling as FinishShot), so the caller can
+        // reject shots that would foul.
         private static void Simulate(Vector2[] pos, bool[] active, int target,
             Vector2[] pockets, float ballRadius,
             float tx0, float ty0, float tx1, float ty1,
             Vector2 dir, float power,
             out bool targetPotted, out bool cuePotted, out bool wrongPotted,
-            out Vector2 cueRest)
+            out Vector2 cueRest, out int firstHit)
         {
+            SnookerPhysics.ResetSimState(); // clean FirstHitBall + sliding for this sim
             int n = pos.Length;
             Vector2[] p = new Vector2[n];
             Vector2[] v = new Vector2[n];
@@ -211,17 +233,22 @@ namespace TienLen.MiniGames
                 if (SnookerPhysics.AllStopped(v, a)) break;
             }
             cueRest = p[0];
+            firstHit = SnookerPhysics.FirstHitBall;
         }
 
         // Ranks a simulated outcome. A clean pot wins; a pot with a cue
         // scratch still banks the point but loses the turn; potting ball 6
         // wins outright even on a scratch. Misses score below zero, so
         // ChooseShot only takes a pot attempt when one really goes in.
+        // A wrong first hit is a foul (the pot is void, the ball is
+        // re-spotted, the turn passes — same ruling as FinishShot), so
+        // it scores as badly as a wrong pot.
         private static float OutcomeScore(bool targetPotted, bool cuePotted,
-            bool wrongPotted, Vector2 cueRest, Vector2[] pos, bool[] activeAfter,
+            bool wrongPotted, int firstHit, Vector2 cueRest, Vector2[] pos, bool[] activeAfter,
             int target, int next, float tx0, float ty0, float tx1, float ty1,
             float ballRadius)
         {
+            if (firstHit > 0 && firstHit != target) return -400f;
             if (!targetPotted) return wrongPotted ? -400f : -200f;
             if (target == 6) return 2000f;
             float s = cuePotted ? 500f : 1000f;
