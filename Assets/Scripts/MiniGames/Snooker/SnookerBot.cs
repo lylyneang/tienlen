@@ -33,7 +33,7 @@ namespace TienLen.MiniGames
         private const float Dt = 1f / 120f;
         private const int MaxSimSteps = 960;    // 8 s of table time
         private const float SpeedBase = 300f;   // same mapping as Shoot()
-        private const float SpeedPerPower = 1300f;
+        private const float SpeedPerPower = 1800f; // raised with Shoot() (Neang 2026-12-10): 100% = 2100 px/s, was 1600 — bot sims must use the same mapping or they mispredict
 
         // Aim error per difficulty (radians). Index by DiffEasy/Medium/Pro.
         private static readonly float[] AimErrors = { 0.0436f, 0.0209f, 0.0035f };

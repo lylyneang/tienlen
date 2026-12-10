@@ -57,12 +57,17 @@ namespace TienLen.MiniGames.Ouk
         private int moveCount;
         private bool infoShown;
 
+        // Match set (1/3/5 games): length picked in the info panel, remembered per game.
+        private int matchLen = 1;
+        private readonly Button[] matchLenBtns = new Button[3];
+        private static readonly int[] matchLenVals = { 1, 3, 5 };
+
         private GameObject panel;
         private Transform boardLayer, pieceLayer;
         private Image[] squares = new Image[64];
         private Image selFrame, hintFromFrame, hintToFrame;
         private Image[] destDots = new Image[64];
-        private Text statusText, turnText, movesText, coinsText, capturedText;
+        private Text statusText, turnText, movesText, coinsText, capturedText, tallyText;
         private Button undoBtn, hintBtn, resignBtn, exitBtn, settingsBtn;
         private Button profileBtn, coinsBtn;
         private Image profileAvatarImg, profileFrameImg;
@@ -274,7 +279,7 @@ namespace TienLen.MiniGames.Ouk
             var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", exitX + ox, 14 + headShift, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
-            exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); else Hide(); });
+            exitBtn.onClick.AddListener(() => { if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } else Hide(); });
 
             undoBtn = MakeButton(panel.transform, "undo", "UNDO", 80 + ox, 96, 170, 64, 20, new Color(0.25f, 0.3f, 0.4f));
             undoBtn.onClick.AddListener(OnUndo);
@@ -283,7 +288,12 @@ namespace TienLen.MiniGames.Ouk
             resignBtn = MakeButton(panel.transform, "resign", "RESIGN", 450 + ox, 96, 170, 64, 20, new Color(0.85f, 0.25f, 0.2f));
             resignBtn.onClick.AddListener(OnResign);
             statusText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft); statusText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(statusText.transform, 660 + ox, 100, 1240, 56);
+            PlacePx(statusText.transform, 660 + ox, 100, 800, 56);
+            // Live match-set tally (right end of the status row, hidden when no set is active).
+            tallyText = MakeText(panel.transform, "", 22, TextAnchor.MiddleRight);
+            tallyText.fontStyle = FontStyle.Bold; tallyText.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(tallyText.transform, 1480 + ox, 100, 420, 56);
+            tallyText.gameObject.SetActive(false);
 
             // Gold rim behind the board (premium frame) + dark-red side
             // panel with a gold frame for Captured / Moves.
@@ -411,12 +421,27 @@ namespace TienLen.MiniGames.Ouk
                 ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nលេងឥតគិតថ្លៃ — មិនត្រូវការកាក់ទេ។"
                 : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play - no coins needed.";
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
-            PlacePx(body.transform, 560 + ox, 340, 800, 360);
+            PlacePx(body.transform, 560 + ox, 340, 800, 300);
+            // Match length selector (1 / 3 / 5 games in the set): row sits
+            // between the how-to text and PLAY so PLAY stays on screen.
+            matchLen = PlayerPrefs.GetInt("tienlen_matchlen_ouk", 1);
+            if (matchLen != 1 && matchLen != 3 && matchLen != 5) matchLen = 1;
+            var matchLabel = MakeText(infoPanel.transform, IsKh ? "ចំនួនហ្គេម៖" : "Games:", 22, TextAnchor.MiddleCenter);
+            matchLabel.fontStyle = FontStyle.Bold; matchLabel.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(matchLabel.transform, 660 + ox, 655, 220, 60);
+            for (int i = 0; i < 3; i++)
+            {
+                var b = MakeButton(infoPanel.transform, null, (i == 0 ? "1" : (i == 1 ? "3" : "5")), 900 + i * 120 + ox, 655, 100, 60, 22, new Color(0.25f, 0.3f, 0.4f));
+                int v = matchLenVals[i];
+                b.onClick.AddListener(() => SetMatchLen(v));
+                matchLenBtns[i] = b;
+            }
+            RefreshMatchLenButtons();
             var play = MakeButton(infoPanel.transform, null, "PLAY", 810 + ox, 730, 300, 80, 30, new Color(0.85f, 0.65f, 0.15f));
-            play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; NewGame(); RefreshCoins(); RefreshProfileAvatar(); });
+            play.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); infoShown = true; if (UI != null) UI.StartMatchSet("ouk", matchLen); NewGame(); RefreshCoins(); RefreshProfileAvatar(); });
             // X (close): go back to the lobby without pressing PLAY.
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1330 + ox, 240, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
-            closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
+            closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } });
             var xT = closeBtn.GetComponentInChildren<Text>();
             if (xT != null) xT.color = Color.white;
             infoPanel.SetActive(false);
@@ -436,7 +461,7 @@ namespace TienLen.MiniGames.Ouk
             var again = MakeButton(resultPanel.transform, null, "PLAY AGAIN", 700 + ox, 600, 250, 70, 22, new Color(0.85f, 0.65f, 0.15f));
             again.onClick.AddListener(() => { SoundManager.Click(); resultPanel.SetActive(false); NewGame(); });
             var lobby = MakeButton(resultPanel.transform, null, "LOBBY", 970 + ox, 600, 250, 70, 22, new Color(0.25f, 0.3f, 0.4f));
-            lobby.onClick.AddListener(() => { SoundManager.Click(); resultPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); else Hide(); });
+            lobby.onClick.AddListener(() => { SoundManager.Click(); resultPanel.SetActive(false); if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } else Hide(); });
             resultPanel.SetActive(false);
         }
 
@@ -448,10 +473,11 @@ namespace TienLen.MiniGames.Ouk
             ApplyLayoutIfChanged();
             RefreshCoins(); RefreshProfileAvatar();
             SetStatus("");
+            RefreshTally();
             if (!infoShown && infoPanel != null) infoPanel.SetActive(true);
         }
 
-        public void ShowInfo() { if (panel != null) { panel.SetActive(true); ApplyLayoutIfChanged(); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); } }
+        public void ShowInfo() { if (panel != null) { panel.SetActive(true); ApplyLayoutIfChanged(); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshTally(); } }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
         public void Hide() { if (panel != null) panel.SetActive(false); }
 
@@ -469,6 +495,42 @@ namespace TienLen.MiniGames.Ouk
 
         private void SetStatus(string s) { if (statusText != null) statusText.text = s; }
 
+        // Live set tally in the top bar: shown only while a match set is active.
+        private void RefreshTally()
+        {
+            if (tallyText == null) return;
+            if (UI != null && UI.MatchSetActive)
+            {
+                tallyText.gameObject.SetActive(true);
+                tallyText.text = UI.MatchSetTallyText();
+            }
+            else tallyText.gameObject.SetActive(false);
+        }
+
+        // Match-length selector (info panel): selected button gold, others dark.
+        private void RefreshMatchLenButtons()
+        {
+            for (int i = 0; i < matchLenBtns.Length; i++)
+            {
+                var b = matchLenBtns[i];
+                if (b == null) continue;
+                var img = b.GetComponent<Image>();
+                if (img == null) continue;
+                Color c = matchLenVals[i] == matchLen ? new Color(0.95f, 0.65f, 0.05f) : new Color(0.25f, 0.3f, 0.4f);
+                Color ic;
+                img.sprite = CardView.ButtonSpriteFor(c, out ic);
+                img.color = ic;
+            }
+        }
+
+        private void SetMatchLen(int len)
+        {
+            matchLen = len;
+            PlayerPrefs.SetInt("tienlen_matchlen_ouk", len);
+            PlayerPrefs.Save();
+            RefreshMatchLenButtons();
+        }
+
         private void SetTurn()
         {
             if (turnText != null) turnText.text = gameOver ? "" : (board.WhiteToMove ? (IsKh ? "វេនអ្នក" : "Your turn") : (IsKh ? "វេនបុត" : "Bot's turn"));
@@ -484,7 +546,7 @@ namespace TienLen.MiniGames.Ouk
             if (resultPanel != null) resultPanel.SetActive(false);
             if (UI != null) UI.HideMiniGameResult();
             SetStatus(IsKh ? "អ្នកលេងស មុន — ចុចបៀររបស់អ្នក" : "You play White - tap one of your pieces");
-            SetTurn(); Rebuild();
+            SetTurn(); RefreshTally(); Rebuild();
         }
 
         private bool IsPromotion(OukMove m)
@@ -544,6 +606,10 @@ namespace TienLen.MiniGames.Ouk
         private void EndGame(bool humanWon, bool isDraw)
         {
             if (humanWon) SoundManager.Win(); else if (!isDraw) SoundManager.Lose();
+            // Record this game in the match set BEFORE the result panel shows the tally.
+            // A draw records as a played game with no win/loss.
+            if (UI != null) UI.RecordMatchGame(humanWon, isDraw);
+            RefreshTally();
             if (UI != null) { UI.ShowMiniGameResult(humanWon, humanWon ? 5000 : 0, isDraw); return; }
             if (resultPanel == null) return;
             resultTitleText.text = isDraw ? (IsKh ? "ស្មើ!" : "DRAW!") : (humanWon ? (IsKh ? "អ្នកឈ្នះ!" : "YOU WIN!") : (IsKh ? "បុតឈ្នះ!" : "BOT WINS!"));

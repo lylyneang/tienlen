@@ -52,6 +52,16 @@ namespace TienLen.UI
         private readonly float[] miniConfettiSpeed = new float[36];
         private Coroutine miniConfettiCo;
         private int lastMiniGame, lastMiniStake, lastMiniWinReward;
+        // Match sets (Neang's rule): 1 / 3 / 5 games per set, shared by all
+        // 4 games. Play ALL chosen games; most wins takes the set; a draw
+        // counts as a played game with no win/loss; a tie at the end
+        // (e.g. 1-1 with 1 draw in best-of-3) = set drawn. Coins unchanged.
+        private string matchGameKey;
+        private int matchLength = 1, matchWins, matchLosses, matchDraws;
+        private bool matchActive;
+        private static readonly int[] MatchSetLengths = { 1, 3, 5 };
+        private Button[] matchLenButtons = new Button[3];
+        private Text miniResultsTallyText, miniResultsFinalText, profileRecordText;
         private GameObject shopReturnPanel;
         private Button shopCloseButton;
         private readonly Button[] shopFrameButtons = new Button[9];
@@ -383,7 +393,7 @@ namespace TienLen.UI
             tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
             tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
             Place(tableExitButton.transform, new Vector2(0.943f - safeRightPad, 0.905f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.98f - safeTopPad));
-            tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
+            tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
             turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.265f), new Vector2(0.70f, 0.325f));
@@ -759,6 +769,7 @@ namespace TienLen.UI
         // Called by Dominoes' EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
         {
+            EndMatchSet(); // going back to the lobby abandons the set
             if (dominoes != null) { dominoes.HideInfo(); dominoes.Hide(); }
             if (khmerChess != null) khmerChess.Hide();
             if (snooker != null) snooker.Hide();
@@ -1068,6 +1079,12 @@ namespace TienLen.UI
         // selector, no entry fee, no balance check (coin selection stays
         // ONLY for the Tien Len rooms). The mini-game win reward is still
         // to be decided by the user, so it shows +0 for now.
+        // NOTE (match sets): this shared mini-game info panel is LEGACY —
+        // OpenMiniInfo is never called; the lobby cards open each module's
+        // OWN info panel (Dominoes.ShowInfo / Ouk.ShowInfo / Snooker.Show),
+        // so NO match-length selector is added here. The three module leads
+        // place their selectors in their own info panels and call
+        // StartMatchSet / RecordMatchGame (see the match-set contract above).
         void BuildMiniInfo(Transform parent)
         {
             miniInfoPanel = new GameObject("MiniInfo"); miniInfoPanel.transform.SetParent(parent, false);
@@ -1129,6 +1146,79 @@ namespace TienLen.UI
             var xT = miniInfoCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
             miniInfoPanel.SetActive(false);
         }
+        // ---------- MATCH SETS (1 / 3 / 5 games, shared by all 4 games) ----------
+        // Contract for the mini-game modules (Snooker / Dominoes / Ouk leads):
+        // - call StartMatchSet(gameKey, MatchLenPref(gameKey)) from the info
+        //   panel PLAY button, before the first game starts;
+        // - call RecordMatchGame(won, isDraw) EXACTLY ONCE per completed
+        //   game, BEFORE ShowMiniGameResult (the results panel shows the
+        //   tally recorded so far). Practice games must NOT call it.
+        // - PLAY AGAIN / LOBBY are handled here (MiniResultsPlayAgain /
+        //   ReturnToLobby): mid-set PLAY AGAIN continues the same set,
+        //   PLAY AGAIN after the set is over starts a new set of the same
+        //   length, LOBBY abandons the set.
+        public bool MatchSetActive { get { return matchActive; } }
+        public bool MatchSetOver { get { return matchActive && (matchWins + matchLosses + matchDraws) >= matchLength; } }
+        public int MatchGamesLeft { get { return matchActive ? Mathf.Max(0, matchLength - matchWins - matchLosses - matchDraws) : 0; } }
+        public int MatchSetLength { get { return matchLength; } }
+        public void StartMatchSet(string gameKey, int length)
+        {
+            matchGameKey = gameKey;
+            matchLength = length >= 5 ? 5 : (length >= 3 ? 3 : 1);
+            matchWins = 0; matchLosses = 0; matchDraws = 0;
+            matchActive = true;
+        }
+        public void RecordMatchGame(bool won, bool isDraw)
+        {
+            if (isDraw)
+            {
+                // A draw counts as a played game with no win/loss, and
+                // records no lifetime win or loss for either side.
+                if (matchActive) matchDraws++;
+                PlayerPrefs.Save();
+                return;
+            }
+            if (matchActive) { if (won) matchWins++; else matchLosses++; }
+            // Lifetime record. Tien Len wins already use the existing
+            // "tienlen_wins" key (incremented in ShowGameOver), so only
+            // the loss is added here; the mini-games get their own W/L keys.
+            if (matchGameKey == "tienlen") { if (!won) PlayerPrefs.SetInt("tienlen_losses", PlayerPrefs.GetInt("tienlen_losses", 0) + 1); }
+            else if (matchGameKey == "dominoes") PlayerPrefs.SetInt(won ? "tienlen_w_dominoes" : "tienlen_l_dominoes", PlayerPrefs.GetInt(won ? "tienlen_w_dominoes" : "tienlen_l_dominoes", 0) + 1);
+            else if (matchGameKey == "ouk") PlayerPrefs.SetInt(won ? "tienlen_w_ouk" : "tienlen_l_ouk", PlayerPrefs.GetInt(won ? "tienlen_w_ouk" : "tienlen_l_ouk", 0) + 1);
+            else if (matchGameKey == "snooker") PlayerPrefs.SetInt(won ? "tienlen_w_snooker" : "tienlen_l_snooker", PlayerPrefs.GetInt(won ? "tienlen_w_snooker" : "tienlen_l_snooker", 0) + 1);
+            PlayerPrefs.Save();
+        }
+        public void EndMatchSet()
+        {
+            matchActive = false;
+            matchGameKey = null;
+            matchWins = 0; matchLosses = 0; matchDraws = 0;
+        }
+        public string MatchSetTallyText()
+        {
+            if (!matchActive) return "";
+            if (Kh) return "ឈ្នះ " + matchWins + " - " + matchLosses + " ចាញ់ • នៅសល់ " + MatchGamesLeft + " ហ្គេម";
+            return "W " + matchWins + " - " + matchLosses + " L • " + MatchGamesLeft + " left";
+        }
+        public string MatchSetFinalText()
+        {
+            if (!MatchSetOver) return "";
+            if (Kh) return matchWins > matchLosses ? "ឈ្នះសិត " + matchWins + "-" + matchLosses + "!" : (matchLosses > matchWins ? "ចាញ់សិត " + matchWins + "-" + matchLosses : "សិតស្មើ " + matchWins + "-" + matchLosses);
+            return matchWins > matchLosses ? "SET WON " + matchWins + "-" + matchLosses + "!" : (matchLosses > matchWins ? "SET LOST " + matchWins + "-" + matchLosses : "SET DRAW " + matchWins + "-" + matchLosses);
+        }
+        // Remembered set length per game (1/3/5, default 1). Public so the
+        // mini-game modules can read it for their own selectors.
+        public int MatchLenPref(string gameKey)
+        {
+            int v = PlayerPrefs.GetInt("tienlen_matchlen_" + gameKey, 1);
+            return v >= 5 ? 5 : (v >= 3 ? 3 : 1);
+        }
+        public void SetMatchLenPref(string gameKey, int length)
+        {
+            PlayerPrefs.SetInt("tienlen_matchlen_" + gameKey, length >= 5 ? 5 : (length >= 3 ? 3 : 1));
+            PlayerPrefs.Save();
+        }
+        string MiniGameKey(int i) { return i == 0 ? "dominoes" : (i == 1 ? "ouk" : "snooker"); }
         // ---------- V21: shared mini-game RESULTS panel (win/lose) ----------
         // Gold YOU WIN (+coins won, confetti) or red YOU LOSE (-entry coins),
         // with PLAY AGAIN (same stake — entry deducted again) and LOBBY.
@@ -1147,6 +1237,14 @@ namespace TienLen.UI
             Place(miniResultsCoinsText.transform, new Vector2(0.10f, 0.45f), new Vector2(0.90f, 0.62f));
             miniResultsStatusText = MakeText(miniResultsPanel.transform, "", 16, TextAnchor.MiddleCenter); miniResultsStatusText.color = new Color(1f, 0.6f, 0.5f);
             Place(miniResultsStatusText.transform, new Vector2(0.05f, 0.30f), new Vector2(0.95f, 0.38f));
+            // Match-set lines: the final set result sits right under the
+            // title (shown only when the set is over), the live tally
+            // sits under the coins line after every game.
+            miniResultsFinalText = MakeText(miniResultsPanel.transform, "", 20, TextAnchor.MiddleCenter); miniResultsFinalText.fontStyle = FontStyle.Bold; miniResultsFinalText.color = new Color(1f, 0.85f, 0.4f);
+            Place(miniResultsFinalText.transform, new Vector2(0.05f, 0.625f), new Vector2(0.95f, 0.675f));
+            miniResultsFinalText.gameObject.SetActive(false);
+            miniResultsTallyText = MakeText(miniResultsPanel.transform, "", 17, TextAnchor.MiddleCenter); miniResultsTallyText.color = new Color(1f, 0.85f, 0.4f);
+            Place(miniResultsTallyText.transform, new Vector2(0.05f, 0.385f), new Vector2(0.95f, 0.445f));
             miniResultsAgainButton = MakeButton(miniResultsPanel.transform, "playagain", "PLAY AGAIN", 300, 64, 22, new Color(0.95f, 0.65f, 0.05f));
             Place(miniResultsAgainButton.transform, new Vector2(0.08f, 0.10f), new Vector2(0.48f, 0.28f));
             miniResultsAgainButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; MiniResultsPlayAgain(); });
@@ -1163,6 +1261,17 @@ namespace TienLen.UI
                 miniConfetti[i] = p;
             }
             miniResultsPanel.SetActive(false);
+        }
+        void RefreshMiniResultsSetTexts()
+        {
+            if (miniResultsTallyText != null) miniResultsTallyText.text = MatchSetTallyText();
+            if (miniResultsFinalText != null)
+            {
+                string fin = MatchSetFinalText();
+                miniResultsFinalText.text = fin;
+                miniResultsFinalText.gameObject.SetActive(fin != "");
+                if (fin != "") miniResultsFinalText.color = matchWins >= matchLosses ? new Color(1f, 0.85f, 0.4f) : new Color(1f, 0.35f, 0.3f);
+            }
         }
         // coinsDelta: +win reward on a win, -entry fee on a loss.
         // isDraw: stalemate in Khmer Chess — nobody wins.
@@ -1187,6 +1296,7 @@ namespace TienLen.UI
                 }
                 if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Kh ? "ស្មើ — គ្មានអ្នកឈ្នះ" : "DRAW - no winner"; miniResultsCoinsText.color = gold; }
                 if (miniResultsStatusText != null) miniResultsStatusText.text = "";
+                RefreshMiniResultsSetTexts();
                 miniResultsPanel.SetActive(true);
                 return;
             }
@@ -1210,6 +1320,7 @@ namespace TienLen.UI
                 miniResultsCoinsText.color = won ? gold : red;
             }
             if (miniResultsStatusText != null) miniResultsStatusText.text = "";
+            RefreshMiniResultsSetTexts();
             miniResultsPanel.SetActive(true);
             // Win reward: credit the wallet here (the panel only displays the amount).
             if (won && coinsDelta > 0)
@@ -1227,6 +1338,11 @@ namespace TienLen.UI
         }
         void MiniResultsPlayAgain()
         {
+            // Mid-set PLAY AGAIN continues the SAME set (no new
+            // StartMatchSet). When the set is over, PLAY AGAIN starts a NEW
+            // set of the same remembered length. If no set is active at
+            // all (e.g. Snooker practice) nothing is started here.
+            string key = MiniGameKey(lastMiniGame);
             if (lastMiniGame == 0)
             {
                 if (lastMiniStake > 0)
@@ -1239,18 +1355,21 @@ namespace TienLen.UI
                     CoinWallet.Add(-lastMiniStake);
                 }
                 HideMiniGameResult();
+                if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
                 if (dominoes != null) { dominoes.NewGame(); dominoes.RefreshCoins(); }
                 RefreshAll();
             }
             else if (lastMiniGame == 1)
             {
                 HideMiniGameResult();
+                if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
                 if (khmerChess != null) { khmerChess.NewGame(); khmerChess.RefreshCoins(); }
                 RefreshAll();
             }
             else if (lastMiniGame == 2)
             {
                 HideMiniGameResult();
+                if (MatchSetOver) StartMatchSet(key, MatchLenPref(key));
                 // Rematch: start straight into the game, no how-to panel again.
                 if (snooker != null) { snooker.NewGameDirect(); snooker.RefreshCoins(); }
                 RefreshAll();
@@ -1554,6 +1673,19 @@ namespace TienLen.UI
             if (profileCoinText != null) profileCoinText.text = FmtCoins(CoinWallet.Balance);
             if (profileWinsText != null) profileWinsText.text = PlayerPrefs.GetInt("tienlen_wins", 0).ToString();
             if (profileLevelText != null) profileLevelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
+            if (profileRecordText != null) profileRecordText.text = LifetimeRecordText();
+        }
+        // Lifetime W-L per game. One compact line on the Avatar-title row
+        // (x 0.50-0.93, y 0.85-0.905 was free: the "Avatar" title only
+        // spans x 0.295-0.50 and the X button starts at 0.935).
+        string LifetimeRecordText()
+        {
+            int tw = PlayerPrefs.GetInt("tienlen_wins", 0), tl = PlayerPrefs.GetInt("tienlen_losses", 0);
+            int dw = PlayerPrefs.GetInt("tienlen_w_dominoes", 0), dl = PlayerPrefs.GetInt("tienlen_l_dominoes", 0);
+            int ow = PlayerPrefs.GetInt("tienlen_w_ouk", 0), ol = PlayerPrefs.GetInt("tienlen_l_ouk", 0);
+            int sw = PlayerPrefs.GetInt("tienlen_w_snooker", 0), sl = PlayerPrefs.GetInt("tienlen_l_snooker", 0);
+            if (Kh) return "ឈ្នះ-ចាញ់៖ ទៀនឡែន " + tw + "-" + tl + " • ដូមីណូ " + dw + "-" + dl + " • អុក " + ow + "-" + ol + " • ស្នូកឃើរ " + sw + "-" + sl;
+            return "Record: Tien Len " + tw + "-" + tl + " • Dominoes " + dw + "-" + dl + " • Ouk " + ow + "-" + ol + " • Snooker " + sw + "-" + sl;
         }
         void ApplyProfileVisuals()
         {
@@ -1627,6 +1759,8 @@ namespace TienLen.UI
             var vdiv = MakePanel(profilePanel.transform, new Color(0.75f, 0.67f, 0.55f), Rounded); Place(vdiv.transform, new Vector2(0.268f, 0.06f), new Vector2(0.272f, 0.82f));
             // right: avatar picker grid (9 pictures)
             var avTitle = MakeLabel(profilePanel.transform, "avatar", "Avatar", 24, TextAnchor.MiddleLeft); SetLabelColor(avTitle, brown); Place(avTitle.transform, new Vector2(0.295f, 0.85f), new Vector2(0.50f, 0.905f));
+            // Lifetime W-L per game, on the same row as the Avatar title.
+            profileRecordText = MakeText(profilePanel.transform, "", 17, TextAnchor.MiddleRight); profileRecordText.fontStyle = FontStyle.Bold; profileRecordText.color = brown; Place(profileRecordText.transform, new Vector2(0.50f, 0.85f), new Vector2(0.93f, 0.905f));
             for (int i = 0; i < 9; i++)
             {
                 int idx = i; int c = i % 5, r = i / 5;
@@ -1811,6 +1945,22 @@ namespace TienLen.UI
             var medalT = MakeText(medal.transform, "1", 22, TextAnchor.MiddleCenter); medalT.fontStyle = FontStyle.Bold; medalT.color = new Color(0.35f, 0.22f, 0f); Place(medalT.transform, Vector2.zero, Vector2.one);
             var modeName = MakeText(modeCard.transform, "TIEN LEN", 20, TextAnchor.MiddleCenter); modeName.fontStyle = FontStyle.Bold; Place(modeName.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.28f));
 
+            // Match set: how many games to play (1 / 3 / 5). Remembered per
+            // game in PlayerPrefs ("tienlen_matchlen_tienlen", default 1).
+            // Free band y 0.20-0.32, between the players/mode rows and
+            // QUICK PLAY (0.07-0.185). Selected button gold, others dark.
+            var mlLabel = MakeText(joinPanel.transform, Kh ? "ចំនួនហ្គេម:" : "Number of games:", 20, TextAnchor.MiddleLeft); mlLabel.fontStyle = FontStyle.Bold; mlLabel.color = brown; Place(mlLabel.transform, new Vector2(0.13f, 0.235f), new Vector2(0.38f, 0.305f));
+            for (int i = 0; i < 3; i++)
+            {
+                int li = i;
+                float x0 = 0.40f + i * 0.12f;
+                var mb = MakeButton(joinPanel.transform, MatchSetLengths[i].ToString(), 100, 60, 24, new Color(0.20f, 0.05f, 0.06f));
+                Place(mb.transform, new Vector2(x0, 0.21f), new Vector2(x0 + 0.10f, 0.31f));
+                mb.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetMatchLenPref("tienlen", MatchSetLengths[li]); RefreshMatchLenButtons(); });
+                matchLenButtons[i] = mb;
+            }
+            RefreshMatchLenButtons();
+
             joinQuickButton = MakeButton(joinPanel.transform, "quickplay", "QUICK PLAY", 320, 64, 27, new Color(0.95f, 0.65f, 0.05f)); Place(joinQuickButton.transform, new Vector2(0.365f, 0.07f), new Vector2(0.635f, 0.185f));
             joinQuickButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; joinPanel.SetActive(false); TryStartGame(); });
 
@@ -1821,6 +1971,25 @@ namespace TienLen.UI
 
             joinPanel.SetActive(false);
         }
+        void RefreshMatchLenButtons()
+        {
+            int sel = MatchLenPref("tienlen");
+            Color gold = new Color(0.95f, 0.73f, 0.22f), dark = new Color(0.20f, 0.05f, 0.06f);
+            for (int i = 0; i < 3; i++)
+            {
+                if (matchLenButtons[i] == null) continue;
+                bool on = MatchSetLengths[i] == sel;
+                var img = matchLenButtons[i].GetComponent<Image>();
+                if (img != null) img.color = on ? gold : dark;
+                var cb = matchLenButtons[i].colors;
+                cb.normalColor = on ? gold : dark;
+                cb.highlightedColor = on ? new Color(1f, 0.8f, 0.35f) : new Color(0.30f, 0.10f, 0.12f);
+                cb.pressedColor = new Color(0.85f, 0.6f, 0.15f);
+                matchLenButtons[i].colors = cb;
+                var t = matchLenButtons[i].GetComponentInChildren<Text>();
+                if (t != null) t.color = on ? new Color(0.35f, 0.22f, 0f) : Color.white;
+            }
+        }
         void OpenJoinTable()
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
@@ -1829,6 +1998,7 @@ namespace TienLen.UI
                 return;
             }
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
+            RefreshMatchLenButtons();
             joinPanel.SetActive(true);
         }
         void CycleVariant(int dir) { SelectRoom((selectedRoom + dir + RoomNames.Length) % RoomNames.Length); }
@@ -1843,17 +2013,23 @@ namespace TienLen.UI
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
-            menuPanel.SetActive(false); Game.StartNewGame();
+            menuPanel.SetActive(false);
+            StartMatchSet("tienlen", MatchLenPref("tienlen"));
+            Game.StartNewGame();
         }
         void TryPlayAgain()
         {
             gameOverPanel.SetActive(false);
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
+                EndMatchSet(); // out of coins: back to the lobby, set abandoned
                 menuPanel.SetActive(true);
                 if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - pick a smaller room.";
                 return;
             }
+            // Mid-set PLAY AGAIN continues the SAME set; when the set is
+            // over it starts a NEW set of the same remembered length.
+            if (MatchSetOver) StartMatchSet("tienlen", MatchLenPref("tienlen"));
             Game.StartNewGame();
         }
         // ---------- SETTINGS (cream panel, Neang's reference design) ----------
@@ -1966,7 +2142,7 @@ namespace TienLen.UI
             playAgainButton = MakeButton(col.transform, "playagain", "Play Again", 220, 58, 22, new Color(0.95f, 0.65f, 0.05f));
             playAgainButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; TryPlayAgain(); });
             mainMenuButton = MakeButton(col.transform, "mainmenu", "Main Menu", 220, 58, 22, new Color(0.1f, 0.5f, 0.22f));
-            mainMenuButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; gameOverPanel.SetActive(false); menuPanel.SetActive(true); });
+            mainMenuButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); gameOverPanel.SetActive(false); menuPanel.SetActive(true); });
             gameOverPanel.SetActive(false);
         }
 
@@ -2203,14 +2379,14 @@ namespace TienLen.UI
                 if (playAgainButton != null && RectTransformUtility.RectangleContainsScreenPoint(playAgainButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; TryPlayAgain(); }
                 else if (mainMenuButton != null && RectTransformUtility.RectangleContainsScreenPoint(mainMenuButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; gameOverPanel.SetActive(false); menuPanel.SetActive(true); }
+                { lastManualTap = Time.time; EndMatchSet(); gameOverPanel.SetActive(false); menuPanel.SetActive(true); }
                 return;
             }
 
             // Table-screen corner buttons work on every tap, not only on the
             // human's turn.
             if (tableExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableExitButton.GetComponent<RectTransform>(), pos, null))
-            { lastManualTap = Time.time; if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); return; }
+            { lastManualTap = Time.time; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); return; }
             if (tableSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableSettingsButton.GetComponent<RectTransform>(), pos, null))
             { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); return; }
 
@@ -2384,6 +2560,11 @@ namespace TienLen.UI
         }
         public void ShowGameOver(int winnerIndex, string winnerName, bool humanWon, bool instant)
         {
+            // The completed game counts toward the match set (exactly once:
+            // FinishGame calls this once per game) and toward the lifetime
+            // record (Tien Len wins keep "tienlen_wins" below; losses are
+            // added by RecordMatchGame as "tienlen_losses").
+            RecordMatchGame(humanWon, false);
             // Flavour: bot display balances follow the result, and the
             // player's win count (for the lobby level badge) is remembered.
             if (humanWon)
@@ -2396,15 +2577,17 @@ namespace TienLen.UI
                 for (int i = 0; i < 3; i++) botCoins[i] = Math.Max(0, botCoins[i] - GameManager.EntryFee);
                 if (winnerIndex >= 1 && winnerIndex <= 3) botCoins[winnerIndex - 1] += GameManager.WinReward + GameManager.EntryFee;
             }
+            string setLines = MatchSetActive ? "\n" + MatchSetTallyText() : "";
+            if (MatchSetOver) setLines += "\n" + MatchSetFinalText();
             if (Kh && gameOverImg != null)
             {
                 gameOverImg.sprite = LabelSprite(humanWon ? "winyou" : "winbot" + winnerIndex);
                 gameOverImg.gameObject.SetActive(gameOverImg.sprite != null);
-                gameOverText.text = (humanWon ? "+" + FmtCoins(GameManager.WinReward) : "-" + FmtCoins(GameManager.EntryFee)) + " កាក់\nសរុប " + FmtCoins(CoinWallet.Balance) + (CoinWallet.Balance <= 0 ? "\n" : "");
+                gameOverText.text = (humanWon ? "+" + FmtCoins(GameManager.WinReward) : "-" + FmtCoins(GameManager.EntryFee)) + " កាក់\nសរុប " + FmtCoins(CoinWallet.Balance) + (CoinWallet.Balance <= 0 ? "\n" : "") + setLines;
             }
             else
             {
-                gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins' in the menu." : "");
+                gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins' in the menu." : "") + setLines;
             }
             // Announce the winner on the table itself for 2 seconds first
             // (Neang's request), then show the results panel.

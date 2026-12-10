@@ -29,15 +29,24 @@ namespace TienLen.MiniGames
     // capped so spin can never add energy: post-contact / post-bounce
     // speed never exceeds the incoming speed.
     //
-    // Pockets are still a plain distance check (PocketCatchRadius):
-    // tested in the harness — straight pots pot, a ball rolling along a
-    // cushion into the mouth pots like a real ball would, and only a
-    // ball whose centre genuinely overlaps the mouth goes in, so no jaw
-    // arcs were needed.
+    // Catch radius 82 (Neang 2026-12-10: pockets now sit FULLY OUTSIDE
+    // the table with a 12-unit gap - side pockets 50 out, corners 35.4
+    // out diagonally. The cushion clamp keeps ball centres >= 20 inside
+    // the edge (BallRadius 20), so the closest a ball can ever get to a
+    // corner pocket centre is (35.4+20)*sqrt(2) = 78.3 and to a side
+    // pocket 50+20 = 70; the radius must exceed 78.3, so 82 with a
+    // small margin. Trade-off (verified by computation): the effective
+    // mouth along a cushion is ~43 wide for side pockets (visual hole
+    // is 60 wide, so slightly generous) and a ball rolling along a
+    // cushion is caught ~25 past a corner (its edge just reaching the
+    // mouth - it drops as it arrives, it is not sucked in from afar).
+    // Balls passing below the cushion line (y >= 300) are never caught:
+    // the catch zone is localised to the mouth, so no false pots from
+    // mid-table.
     public static class SnookerPhysics
     {
-        public const float BallRadius = 17f;
-        public const float PocketCatchRadius = 30f;
+        public const float BallRadius = 20f;
+        public const float PocketCatchRadius = 82f;
         public const float CushionRestitution = 0.75f;
         public const float StopSpeed = 10f;      // px/s below which a ball stops
         // Two-phase friction (exponential decay /s). Sliding is the

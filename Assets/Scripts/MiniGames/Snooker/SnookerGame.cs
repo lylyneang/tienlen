@@ -17,9 +17,13 @@ namespace TienLen.MiniGames
     // pots ball 6 (the last ball in order) wins, which is the same as
     // "first to pot all 6 balls" because the order rule forces 1..5 to be
     // gone before 6 can be the target.
-    // Aim: drag on the table (cue-ball line + target-ball line + ghost
-    // ball). Power: drag the POWER bar, then SHOOT. Spin: tap SPIN, drag
-    // the red dot on the big cue ball in the dialog (top = follow,
+    // Aim (Neang 2026-12-10: the FRONT of the cue determines the
+    // position, the BACK of the cue is what you drag to adjust): the
+    // cue tip points at the target (cue-ball line + target-ball line
+    // + ghost ball); drag the back of the cue to swing the aim.
+    // Power: drag the VERTICAL power bar on the LEFT (or tap +
+    // / -), then SHOOT on the right. Spin: tap SPIN, drag the red dot
+    // on the big cue ball in the dialog (top = follow,
     // bottom = draw, sides = english); CENTRE resets it, DONE keeps it.
     // An info panel with a short how-to-play and a PLAY button opens first.
     // NOTE: a separate implementation already exists as TienLen.UI.Snooker
@@ -30,13 +34,34 @@ namespace TienLen.MiniGames
     {
         public UIManager UI;
 
-        private const float TX0 = 120f, TY0 = 170f, TX1 = 1800f, TY1 = 930f;
+        // Table (Neang 2026-12-10: smaller, so it stops crowding the
+        // screen edges and the bottom controls; then moved down +
+        // shortened so the pockets - now FULLY OUTSIDE the table with
+        // a 12-unit gap - clear the score row above (bottom 156) and
+        // stay on-screen below on phones (canvas ~960 tall):
+        // 240..1620 x 248..868. Left margin (0..240) holds the
+        // vertical power column; right margin (1620..1920) holds the
+        // potted-ball tray + the right control column (SHOOT / CUE /
+        // SPIN / nudge).
+        private const float TX0 = 240f, TY0 = 248f, TX1 = 1620f, TY1 = 868f;
+        // Left vertical power column: label + % on top, "+" button,
+        // vertical bar, "-" button. Column centre x = 120 (+ox on wide
+        // screens), so it stays glued to the table's left edge.
+        private const float PowerColX = 40f;    // label / % text left edge (label 120 wide, % text 160 wide)
+        private const float PowerLabelY = 220f; // "POWER" label top
+        private const float PowerPctY = 264f;   // "%" text top
+        private const float PowerUpY = 310f;    // "+" button top (90x60)
+        private const float PowerBarX = 90f;    // vertical bar left edge (60 wide)
+        private const float PowerBarY = 380f;   // vertical bar top edge
+        private const float PowerBarW = 60f;
+        private const float PowerBarH = 360f;   // vertical bar height
+        private const float PowerDownY = 750f;  // "-" button top (90x60)
         // Room centring (match 0.5 scaler): on wider screens the canvas
         // is wider than 1920, so the whole table shifts right by ox and
         // the physics bounds shift with it (tX0/tX1).
         private float ox;
         private float tX0 = TX0, tX1 = TX1;
-        private const float R = 17f;
+        private const float R = 20f;    // ball radius (Neang 2026-12-10: balls a bit bigger; was 17)
         private const float DT = 1f / 120f;
         private const int BALLS = 7; // 0 = cue, 1..6 = numbered balls
 
@@ -85,12 +110,26 @@ namespace TienLen.MiniGames
         // cue ball (relative aim), never by snapping to the finger
         // mid-drag: the old snap is what flipped the sign and jumped
         // up to 6.5x per sweep.
+        // Aim model (Neang 2026-12-10): the FRONT of the cue (the tip)
+        // determines the position — it points at the target — and the
+        // BACK of the cue is what you drag to adjust: dragging the
+        // back swings the cue around the cue ball so the tip lines up
+        // on the target. The grab zone is the whole cue (tip R+2 to
+        // butt end R+520, tolerance CueGrabTol) because a press on the
+        // cue must never snap the aim backwards — the old tap-to-aim
+        // did exactly that when the finger landed on the cue behind
+        // the ball. The butt often sticks out past the table edge,
+        // where the felt hit-test cannot see it, so the grab is tested
+        // in table coords anywhere on screen (ScreenToTableAnywhere).
         private const float FineAimScale = 0.3f;    // slow drag moves the aim at 30% of the finger
         private const float FineAimSpeed = 350f;    // below this drag speed = slow (precision) drag
         private const float FineAimStepDeg = 0.5f;  // nudge button step per tap
-        private const float MinAimRadius = 40f;     // finger closer than this to the cue ball holds the aim: the angle there is meaningless
+        private const float MinAimRadius = 44f;     // finger closer than this to the cue ball holds the aim: the angle there is meaningless (was 40 with R=17; keeps the same ~23 clearance from the bigger ball edge)
         private const float AimFullSpeed = 1000f;   // drag speed at/above which the aim tracks the finger 1:1
-        private enum DragMode { None, Aim, Power }
+        private const float CueGrabStart = R + 2f;  // cue tip (front): the pointer
+        private const float CueGrabEnd = R + 520f;  // cue butt end (back): the handle (matches UpdateCueStick p6)
+        private const float CueGrabTol = 60f;       // finger tolerance around the cue (design units)
+        private enum DragMode { None, CueButt, Power }
         private DragMode dragMode = DragMode.None;
         private float lastPointerAngle;             // pointer angle around the cue ball at the last drag frame (deg, table space)
         private float dragSpeedSmooth;              // smoothed pointer speed, table units / s
@@ -130,7 +169,7 @@ namespace TienLen.MiniGames
         // (narrow rail along the right edge of the table).
         private Text youLevelText, botLevelText;
         private Image youLevelStarImg, botLevelStarImg;
-        private Transform trayRailRt;
+        private Transform trayRailRt, trayRailRt2;
         private Transform[] traySlotRts = new Transform[6];
         private Image[] traySlotBalls = new Image[6];
         // Aim guide (8 Ball Pool style): cueLine = white cue path,
@@ -166,9 +205,23 @@ namespace TienLen.MiniGames
         // Item 7: bot difficulty ladder (PlayerPrefs tienlen_bot_diff:
         // 0 Easy, 1 Medium, 2 Pro; default 2 Pro, per Neang's order).
         private int botDiff = 2;
+        // Match set (Neang 2026-12-10): number of games in the set,
+        // picked in the info panel before PLAY (1 / 3 / 5, PlayerPrefs
+        // tienlen_matchlen_snooker, default 1). The shared set lives in
+        // UIManager (StartMatchSet / RecordMatchGame / EndMatchSet /
+        // MatchSetTallyText); this side only picks the length, records
+        // each finished game and shows the live tally. Same pattern as
+        // Dominoes (matchLen / matchLenBtns / matchLenVals).
+        private int matchLen = 1;
+        private readonly Button[] matchLenBtns = new Button[3];
+        private static readonly int[] matchLenVals = { 1, 3, 5 };
+        private Text matchTallyText;
+        private Transform matchTallyRt;
         private Image[] infoDiffFrames = new Image[3];
         private Transform infoDiffLabelRt;
         private Transform[] infoDiffBtnRts = new Transform[3];
+        private Transform infoMatchLabelRt;
+        private Transform[] infoMatchLenBtnRts = new Transform[3];
         private GameObject cuePopup;
         private Button cueBtn;
         private Button nudgeLeftBtn, nudgeRightBtn; // fine-aim nudge (item 5)
@@ -188,6 +241,15 @@ namespace TienLen.MiniGames
         private Transform[] pocketRingRts = new Transform[6];
         private Transform trimTopRt, trimBottomRt, trimLeftRt, trimRightRt;
         private Transform infoCardRt, infoIconRt, infoTitleRt, infoHowRt, infoPlayRt, infoPracticeRt, infoCloseRt;
+        // Diff-button texts, re-coloured by RefreshBotDiffSelection so
+        // the selected (gold-filled) card gets dark readable text.
+        private Text[] infoDiffLevel = new Text[3];
+        private Text[] infoDiffOpp = new Text[3];
+        private Text[] infoDiffHint = new Text[3];
+        // Info-panel fit (round 9): vertical scale + top offset so the
+        // whole card (PLAY/PRACTICE included) fits the real canvas
+        // height on wide phones (~960 units, not 1080).
+        private float infoScale = 1f, infoTop = 200f;
         // How-to-play overlay (8 illustrated panels): the overlay root
         // + its card (children are placed in card-local coords, so
         // ApplyOx only re-places the card) + the info-panel button.
@@ -197,6 +259,7 @@ namespace TienLen.MiniGames
         private Transform[] infoCueThumbRts = new Transform[4];
         private Transform cueBtnRt, cuePopupCardRt, cuePopupTitleRt, cuePopupCloseRt;
         private Transform nudgeLeftRt, nudgeRightRt; // fine-aim nudge (item 5)
+        private Transform powerUpRt, powerDownRt; // vertical power column: "+" / "-" buttons
         private Transform[] popupCueThumbRts = new Transform[4];
         private Transform[] popupCueNameRts = new Transform[4];
 
@@ -231,17 +294,25 @@ namespace TienLen.MiniGames
             rt.offsetMin = new Vector2(x, -yTop - h); rt.offsetMax = new Vector2(x + w, -yTop);
         }
 
-        // Bottom-anchored placement: yBottom is the distance from the
-        // bottom edge of the screen, so the element stays visible on any
-        // aspect ratio. Top-anchored y=968-1028 put the power bar and
-        // SHOOT below the visible area on every display shorter than
-        // 1028 game units (all wide landscape phones + the 1920x943
-        // headless viewport).
-        private void PlaceBottom(Transform t, float x, float yBottom, float w, float h)
+        // Info-panel fit (round 9): the panel is designed 820 tall
+        // starting at y=200 on a 1080 canvas, but on wide phones the
+        // canvas is only ~960 units tall, so the card ran off the
+        // bottom and PLAY/PRACTICE were cut off. Centre the panel in
+        // the real safe height and shrink it if it still does not fit.
+        private void ComputeInfoLayout()
         {
-            var rt = t.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(0, 0);
-            rt.offsetMin = new Vector2(x, yBottom); rt.offsetMax = new Vector2(x + w, yBottom + h);
+            float cw, ch; CardView.CanvasSize(out cw, out ch);
+            float avail = ch - safeTop - safeBottom - 16f;
+            infoScale = Mathf.Clamp(avail / 820f, 0.6f, 1f);
+            infoTop = safeTop + 8f + Mathf.Max(0f, (avail - 820f * infoScale) / 2f);
+        }
+        // Place an info-panel element: same design coords as before
+        // (yTop measured from the design top 200), mapped through the
+        // fit scale/offset. X and width are unchanged (the canvas is
+        // always at least 1920 wide in landscape).
+        private void PlaceInfo(Transform t, float x, float yTop, float w, float h)
+        {
+            PlacePx(t, x, infoTop + (yTop - 200f) * infoScale, w, h * infoScale);
         }
         private Button MakeButton(Transform parent, string key, string text, float x, float yTop, float w, float h, int fontSize, Color color)
         {
@@ -542,6 +613,10 @@ namespace TienLen.MiniGames
             PlacePx(opp.transform, 82, 40, 118, 26);
             var hint = MakeText(go.transform, BotDiffHint(diff), 15, TextAnchor.UpperLeft); hint.color = new Color(0.85f, 0.85f, 0.85f);
             PlacePx(hint.transform, 82, 68, 118, 36);
+            // Keep the texts so RefreshBotDiffSelection can recolour
+            // them: the selected card is gold-filled, so its texts must
+            // go dark (gold/white/light-grey wash out on gold).
+            infoDiffLevel[diff] = level; infoDiffOpp[diff] = opp; infoDiffHint[diff] = hint;
             var btn = go.AddComponent<Button>(); btn.targetGraphic = frame;
             int d = diff;
             btn.onClick.AddListener(() => { SoundManager.Click(); SelectBotDiff(d); });
@@ -562,7 +637,17 @@ namespace TienLen.MiniGames
         private void RefreshBotDiffSelection()
         {
             for (int i = 0; i < 3; i++)
-                if (infoDiffFrames[i] != null) infoDiffFrames[i].gameObject.SetActive(i == botDiff);
+            {
+                bool sel = i == botDiff;
+                if (infoDiffFrames[i] != null) infoDiffFrames[i].gameObject.SetActive(sel);
+                // Selected card is gold-filled: dark text. Unselected
+                // is dark red: gold/white/light-grey text. Without this
+                // the gold level + white name wash out on the gold fill
+                // (the "អក្សរមិនស្អាត" Neang reported on his phone).
+                if (infoDiffLevel[i] != null) infoDiffLevel[i].color = sel ? new Color(0.35f, 0.2f, 0.02f) : new Color(1f, 0.85f, 0.4f);
+                if (infoDiffOpp[i] != null) infoDiffOpp[i].color = sel ? new Color(0.12f, 0.08f, 0f) : Color.white;
+                if (infoDiffHint[i] != null) infoDiffHint[i].color = sel ? new Color(0.4f, 0.28f, 0.08f) : new Color(0.85f, 0.85f, 0.85f);
+            }
         }
         // Top-bar bot identity follows the selected difficulty: the
         // seat chip shows the opponent's avatar and the name next to it
@@ -572,6 +657,35 @@ namespace TienLen.MiniGames
             var sp = AvatarSprite(BotDiffAvatar(botDiff));
             if (botChipImg != null && sp != null) botChipImg.sprite = sp;
             if (botNameText != null) botNameText.text = BotDiffName(botDiff);
+        }
+        // Match-length selector (info panel): selected button gold,
+        // others dark slate. Re-assigns the sprite via ButtonSpriteFor
+        // (gold gets the gloss sprite + white tint, dark gets the flat
+        // rounded sprite + colour) — same as Dominoes. Gold fill gets
+        // dark text, like the PLAY button (white on gold is unreadable).
+        private void RefreshMatchLenButtons()
+        {
+            for (int i = 0; i < matchLenBtns.Length; i++)
+            {
+                var b = matchLenBtns[i];
+                if (b == null) continue;
+                var img = b.GetComponent<Image>();
+                if (img == null) continue;
+                bool sel = matchLenVals[i] == matchLen;
+                Color c = sel ? new Color(0.95f, 0.65f, 0.05f) : new Color(0.25f, 0.3f, 0.4f);
+                Color ic;
+                img.sprite = CardView.ButtonSpriteFor(c, out ic);
+                img.color = ic;
+                var t = b.GetComponentInChildren<Text>();
+                if (t != null) t.color = sel ? new Color(0.3f, 0.18f, 0f) : new Color(1f, 0.85f, 0.4f);
+            }
+        }
+        private void SetMatchLen(int len)
+        {
+            matchLen = len;
+            PlayerPrefs.SetInt("tienlen_matchlen_snooker", len);
+            PlayerPrefs.Save();
+            RefreshMatchLenButtons();
         }
         // Cue designs (from Neang's 4 approved cue photos): shaft, butt
         // and ring colours so the in-game cue visibly matches the picked
@@ -707,14 +821,22 @@ namespace TienLen.MiniGames
             var drag = new EventTrigger.Entry { eventID = EventTriggerType.Drag };
             drag.callback.AddListener((data) => { OnSpinDotPointer((PointerEventData)data); });
             trigger.triggers.Add(drag);
-            string hint = IsKh ? "ខាងលើ៖ បាល់តាម\nខាងក្រោម៖ បាល់ទាញ\nចំហៀង៖ បាល់វិល" : "Top: follow.\nBottom: draw.\nSides: english.";
-            var hintText = MakeText(spinDialog.transform, hint, 22, TextAnchor.MiddleLeft);
-            PlacePx(hintText.transform, 920 + ox, 400, 380, 150); spinHintRt = hintText.transform;
-            var centreBtn = MakeButton(spinDialog.transform, null, IsKh ? "កណ្តាល" : "CENTRE", 920 + ox, 560, 170, 60, 20, new Color(0.38f, 0.09f, 0.09f));
+            // Bilingual hint (round 9): Neang plays in English mode and
+            // asked what SPIN means, so the Khmer translation sits next
+            // to the English in BOTH modes. The hint must use the Khmer
+            // font explicitly — the English runtime font has no Khmer
+            // glyphs and would render the Khmer as blank boxes.
+            string hint = "Top: follow - ខាងលើ៖ រត់ទៅមុខ\nBottom: draw - ខាងក្រោម៖ ថយក្រោយ\nSides: english - ចំហៀង៖ បត់";
+            var hintText = MakeText(spinDialog.transform, hint, 20, TextAnchor.MiddleLeft);
+            if (KhFont != null) hintText.font = KhFont;
+            PlacePx(hintText.transform, 900 + ox, 395, 440, 160); spinHintRt = hintText.transform;
+            var centreBtn = MakeButton(spinDialog.transform, null, "CENTRE\nកណ្តាល", 920 + ox, 560, 170, 60, 18, new Color(0.38f, 0.09f, 0.09f));
             spinCentreRt = centreBtn.transform;
+            var centreT = centreBtn.GetComponentInChildren<Text>(); if (centreT != null && KhFont != null) centreT.font = KhFont;
             centreBtn.onClick.AddListener(() => { SoundManager.Click(); spinOffset = Vector2.zero; RefreshSpinDot(); });
-            var doneBtn = MakeButton(spinDialog.transform, null, IsKh ? "រួចរាល់" : "DONE", 1110 + ox, 560, 170, 60, 20, new Color(0.95f, 0.65f, 0.05f));
+            var doneBtn = MakeButton(spinDialog.transform, null, "DONE\nរួចហើយ", 1110 + ox, 560, 170, 60, 18, new Color(0.95f, 0.65f, 0.05f));
             spinDoneRt = doneBtn.transform;
+            var doneT = doneBtn.GetComponentInChildren<Text>(); if (doneT != null) { if (KhFont != null) doneT.font = KhFont; doneT.color = new Color(0.3f, 0.18f, 0f); } // DONE is gold: dark text
             doneBtn.onClick.AddListener(() => { SoundManager.Click(); spinDialog.SetActive(false); });
             var closeBtn = MakeButton(spinDialog.transform, "X", "X", 1290 + ox, 310, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             spinCloseRt = closeBtn.transform;
@@ -799,7 +921,22 @@ namespace TienLen.MiniGames
                 if (trackerImgs[i] == null) continue;
                 trackerImgs[i].color = active[i + 1] ? ballColor[i + 1] : new Color(0.25f, 0.25f, 0.25f, 0.55f);
             }
+            RefreshTally(); // live set tally (every game start + after every shot)
             RefreshTray();
+        }
+        // Live set tally in the top bar: shown only while a match set
+        // is active. Practice never touches the set, so it is always
+        // hidden there. Called from RefreshScore (every game start and
+        // after every shot) and from EndGame right after recording.
+        private void RefreshTally()
+        {
+            if (matchTallyText == null) return;
+            if (!practice && UI != null && UI.MatchSetActive)
+            {
+                matchTallyText.gameObject.SetActive(true);
+                matchTallyText.text = UI.MatchSetTallyText();
+            }
+            else matchTallyText.gameObject.SetActive(false);
         }
 
         // Potted-ball tray (Lead 2): a narrow dark-navy rail along the
@@ -811,6 +948,12 @@ namespace TienLen.MiniGames
             var rail = MakePanel(panel.transform, new Color(0.05f, 0.08f, 0.20f), CardView.RoundedSprite);
             rail.raycastTarget = false;
             trayRailRt = rail.transform;
+            // Second rail segment (pockets fully outside the table now,
+            // so the rail is split in two around the middle-right
+            // pocket - see PlaceTray). Same dark-navy look.
+            var rail2 = MakePanel(panel.transform, new Color(0.05f, 0.08f, 0.20f), CardView.RoundedSprite);
+            rail2.raycastTarget = false;
+            trayRailRt2 = rail2.transform;
             for (int i = 0; i < 6; i++)
             {
                 var go = new GameObject("TraySlot_" + (i + 1)); go.transform.SetParent(panel.transform, false);
@@ -819,28 +962,77 @@ namespace TienLen.MiniGames
                 var ball = MakePanel(go.transform, ballColor[i + 1], CircleSprite()); ball.raycastTarget = false;
                 var brt = ball.GetComponent<RectTransform>(); brt.anchorMin = new Vector2(0.05f, 0.05f); brt.anchorMax = new Vector2(0.95f, 0.95f); brt.offsetMin = Vector2.zero; brt.offsetMax = Vector2.zero;
                 traySlotBalls[i] = ball;
-                var t = MakeText(ball.transform, (i + 1).ToString(), 16, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
-                t.color = (i + 1 == 1 || i + 1 == 2 || i + 1 == 5) ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
-                var trt = t.GetComponent<RectTransform>(); trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+                // Same pool-ball number as the table balls (white circle
+                // + dark number). Child of the ball, so it hides/shows
+                // with the slot.
+                AddBallNumber(ball.transform, i + 1, 22f, 15);
                 ball.gameObject.SetActive(false);
             }
             PlaceTray();
         }
-        // Hug the right safe edge, but never cover the table rim (which
-        // ends at tX1 + 26). Called from BuildTray and from ApplyOx so
-        // the tray follows late canvas-size / safe-area changes.
+        // Hug the table rim (not the safe edge any more): the SHOOT
+        // button now owns the far-right edge, so the tray sits just
+        // right of the rim (tX1 + 26) at 48 wide, clear of SHOOT.
+        // Called from BuildTray and from ApplyOx so the tray follows
+        // late canvas-size / safe-area changes.
+        // Rail split in two around the middle-right pocket (Neang
+        // 2026-12-10: pockets sit fully outside the table now, so the
+        // middle-right pocket ring (y midY-38..midY+38) would cross a
+        // full-height rail and cover slots 3-4. Top segment ends 6
+        // above the ring, bottom segment starts 6 below it; slots
+        // split 3+3 into the two segments, same top-to-bottom order
+        // 1-6. The rail ends also stop 4-6 short of the table edges
+        // so the corner rings clear them.
         private void PlaceTray()
         {
             if (trayRailRt == null) return;
-            float cw, ch; CardView.CanvasSize(out cw, out ch);
-            float trayX = Mathf.Max(tX1 + 30f, cw - safeRight - 68f);
-            PlacePx(trayRailRt, trayX, TY0, 64, TY1 - TY0);
-            float slotY0 = TY0 + ((TY1 - TY0) - (6 * 48f + 5 * 10f)) / 2f;
+            float trayX = tX1 + 26f;
+            float midY = (TY0 + TY1) / 2f;
+            float ringTop = midY - 38f, ringBot = midY + 38f;
+            PlacePx(trayRailRt, trayX, TY0 + 4f, 48, (ringTop - 6f) - (TY0 + 4f));
+            if (trayRailRt2 != null) PlacePx(trayRailRt2, trayX, ringBot + 6f, 48, (TY1 - 6f) - (ringBot + 6f));
+            // Top group (slots 1-3) ends 6 above the ring; bottom group
+            // (slots 4-6) starts 6 below it. Each group: 3x40 + 2x18.
+            float topY0 = (ringTop - 6f) - 156f;
+            float botY0 = ringBot + 6f;
             for (int i = 0; i < 6; i++)
             {
                 if (traySlotRts[i] == null) continue;
-                PlacePx(traySlotRts[i], trayX + 8, slotY0 + i * 58f, 48, 48);
+                float y = i < 3 ? topY0 + i * 58f : botY0 + (i - 3) * 58f;
+                PlacePx(traySlotRts[i], trayX + 4, y, 40, 40);
             }
+        }
+        // SHOOT button (Neang 2026-12-10: on the RIGHT, big and gold,
+        // vertically centred on the table, right-thumb reach): right of
+        // the tray, clamped clear of the safe edge. Called from Build
+        // and from ApplyOx so it follows canvas-size / safe-area
+        // changes like the tray does. The +96 (was +90) leaves 8 clear
+        // of the middle-right pocket ring, which now sits fully
+        // outside the table.
+        private float RightColX()
+        {
+            float cw, ch; CardView.CanvasSize(out cw, out ch);
+            return Mathf.Min(tX1 + 96f, cw - safeRight - 14f - 160f);
+        }
+        // Right control column (Neang 2026-12-10: pockets now sit fully
+        // outside the table, so the old bottom row would cover the
+        // bottom-middle pocket ring on phones - CUE / SPIN / nudge move
+        // to a vertical stack under SHOOT on the right, clear of every
+        // ring. Right thumb does shoot/cue/spin/nudge, left thumb power.
+        private void PlaceRightCol()
+        {
+            float x = RightColX();
+            if (cueBtnRt != null) PlacePx(cueBtnRt, x, 625f, 160, 56);
+            if (spinBtnRt != null) PlacePx(spinBtnRt, x, 691f, 160, 56);
+            if (nudgeLeftRt != null) PlacePx(nudgeLeftRt, x, 757f, 76, 56);
+            if (nudgeRightRt != null) PlacePx(nudgeRightRt, x + 84f, 757f, 76, 56);
+        }
+        private void PlaceShoot()
+        {
+            if (shootBtn == null) return;
+            float shootW = 160f, shootH = 90f;
+            float x = RightColX();
+            PlacePx(shootBtn.transform, x, (TY0 + TY1) / 2f - shootH / 2f, shootW, shootH);
         }
         // Reads potted state from active[] only - no game logic changed.
         // A re-spotted foul ball becomes active again, so its slot
@@ -861,11 +1053,34 @@ namespace TienLen.MiniGames
             ox = Mathf.Max(0f, (cw - 1920f) / 2f);
             tX0 = TX0 + ox; tX1 = TX1 + ox;
             ComputeSafeLayout();
-            pockets[0] = new Vector2(tX0 + 20, TY0 + 20); pockets[1] = new Vector2((tX0 + tX1) / 2, TY0 + 20); pockets[2] = new Vector2(tX1 - 20, TY0 + 20);
-            pockets[3] = new Vector2(tX0 + 20, TY1 - 20); pockets[4] = new Vector2((tX0 + tX1) / 2, TY1 - 20); pockets[5] = new Vector2(tX1 - 20, TY1 - 20);
-            home[0] = new Vector2(400 + ox, 550);
-            home[1] = new Vector2(1150 + ox, 550); home[2] = new Vector2(1300 + ox, 460); home[3] = new Vector2(1300 + ox, 640);
-            home[4] = new Vector2(1480 + ox, 420); home[5] = new Vector2(1480 + ox, 550); home[6] = new Vector2(1480 + ox, 680);
+            // Pockets FULLY OUTSIDE the table (Neang 2026-12-10: pockets
+            // must sit outside the table with a visible gap from the
+            // edge). Ring radius 38 + 12 gap = 50 out (side pockets,
+            // straight out); corners move out diagonally so the ring's
+            // closest point to the corner is also 12 clear: 50/sqrt(2)
+            // = 35.4 per axis. The table moved down + shortened (TY0
+            // 180->248, TY1 900->868) so the rings clear the score row
+            // above (bottom 156) and stay on-screen below on phones
+            // (canvas ~960 tall). Physics follows: PocketCatchRadius
+            // was raised (see SnookerPhysics), because the cushion
+            // clamp keeps ball centres >= 20 inside the edge (physics
+            // BallRadius 20), so the closest a ball can get to a
+            // corner pocket centre is (35.4+20)*sqrt(2) = 78.3 and to
+            // a side pocket 50+20 = 70. Bot, guide and tray all read
+            // this same array, so they follow automatically.
+            float pockOut = 38f + 12f;
+            float pockDiag = pockOut / Mathf.Sqrt(2f);
+            pockets[0] = new Vector2(tX0 - pockDiag, TY0 - pockDiag); pockets[1] = new Vector2((tX0 + tX1) / 2, TY0 - pockOut); pockets[2] = new Vector2(tX1 + pockDiag, TY0 - pockDiag);
+            pockets[3] = new Vector2(tX0 - pockDiag, TY1 + pockDiag); pockets[4] = new Vector2((tX0 + tX1) / 2, TY1 + pockOut); pockets[5] = new Vector2(tX1 + pockDiag, TY1 + pockDiag);
+            // Home spots, scaled into the shorter table (old table
+            // 240..1620 x 180..900 -> new 240..1620 x 248..868, y
+            // factor 620/720): same relative layout, so the rack shape
+            // and the cue-to-ball-1 distance stay familiar. Physics +
+            // bot take the table bounds as parameters, so they follow
+            // automatically. Nearest home spot is 313 from its pocket.
+            home[0] = new Vector2(470 + ox, 558);
+            home[1] = new Vector2(1086 + ox, 558); home[2] = new Vector2(1209 + ox, 485); home[3] = new Vector2(1209 + ox, 631);
+            home[4] = new Vector2(1357 + ox, 452); home[5] = new Vector2(1357 + ox, 558); home[6] = new Vector2(1357 + ox, 664);
             ballColor[0] = new Color(0.96f, 0.96f, 0.96f);
             ballColor[1] = new Color(1f, 0.85f, 0.1f); ballColor[2] = new Color(0.15f, 0.65f, 0.25f); ballColor[3] = new Color(0.6f, 0.38f, 0.15f);
             ballColor[4] = new Color(0.15f, 0.35f, 0.9f); ballColor[5] = new Color(0.95f, 0.55f, 0.7f); ballColor[6] = new Color(0.15f, 0.15f, 0.15f);
@@ -915,7 +1130,7 @@ namespace TienLen.MiniGames
             var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", exitX + ox, titleY + 2, 100, topH, 18, new Color(0.85f, 0.25f, 0.2f));
-            exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
+            exitBtn.onClick.AddListener(() => { if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } }); // quit to lobby abandons the match set (same as Dominoes)
 
             // Shot feedback (spec item 6): the status row is split in
             // two lines - the status on top (y90, 32 tall) and a small
@@ -935,6 +1150,18 @@ namespace TienLen.MiniGames
             botChipImg = MakeSeatChip(860 + ox, "bot1");
             botNameText = MakeText(panel.transform, IsKh ? "បុត" : "Bot", 20, TextAnchor.MiddleLeft); botNameText.fontStyle = FontStyle.Bold; PlacePx(botNameText.transform, 922 + ox, 100, 76, 56);
             botLevelStarImg = MakeLevelBadge(1000 + ox, 110, 12, out botLevelText);
+            // Live match-set tally under the seats (Neang 2026-12-10):
+            // shown only while a set is active (RefreshTally). y 158-190
+            // sits between the score row (bottom 156) and the table rim
+            // (top 222); x 560-900 stays left of the top-middle pocket
+            // ring (centre x 930, y 198, r 38 — at the tally's height
+            // its left edge is x ~895+). Font 18 keeps the longest
+            // Khmer tally ("ឈ្នះ 1 - 0 ចាញ់ • នៅសល់ 2 ហ្គេម") inside
+            // the box. MakeText gives it the Khmer font in Khmer mode,
+            // like every other Khmer string here.
+            matchTallyText = MakeText(panel.transform, "", 18, TextAnchor.MiddleCenter); matchTallyText.fontStyle = FontStyle.Bold; matchTallyText.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(matchTallyText.transform, 560 + ox, 158, 340, 32); matchTallyRt = matchTallyText.transform;
+            matchTallyText.gameObject.SetActive(false);
             targetText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); targetText.fontStyle = FontStyle.Bold; targetText.color = new Color(1f, 0.85f, 0.4f); PlacePx(targetText.transform, 1040 + ox, 100, 356, 56);
             // Ball tracker: 6 small numbered balls, dimmed once potted.
             for (int i = 0; i < 6; i++)
@@ -943,9 +1170,9 @@ namespace TienLen.MiniGames
                 var img = go.AddComponent<Image>(); img.sprite = CircleSprite(); img.color = ballColor[i + 1]; img.raycastTarget = false;
                 trackerImgs[i] = img;
                 PlacePx(go.transform, 1400 + ox + i * 48, 102, 44, 44);
-                var t = MakeText(go.transform, (i + 1).ToString(), 18, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
-                t.color = (i + 1 == 1 || i + 1 == 2 || i + 1 == 5) ? new Color(0.1f, 0.1f, 0.1f) : Color.white;
-                var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+                // Same pool-ball number as the table balls (white circle
+                // + dark number) so the tracker reads the same way.
+                AddBallNumber(go.transform, i + 1, 26f, 18);
             }
             // RESIGN (defect #4): abandon the current game and go back
             // to the info panel (fresh game, opponent choice, Practice).
@@ -998,7 +1225,13 @@ namespace TienLen.MiniGames
                 var cBL = MakePanel(panel.transform, Color.white, cornerSp); cBL.raycastTarget = false; PlacePx(cBL.transform, tX0 - 26, TY1 + 26 - cs, cs, cs); cBL.transform.localScale = new Vector3(1f, -1f, 1f);
                 var cBR = MakePanel(panel.transform, Color.white, cornerSp); cBR.raycastTarget = false; PlacePx(cBR.transform, tX1 + 26 - cs, TY1 + 26 - cs, cs, cs); cBR.transform.localScale = new Vector3(-1f, -1f, 1f);
             }
-            cueLine = MakeGuideLine(panel.transform, new Color(1f, 1f, 1f, 0.95f), "guide_dot");
+            // Aim guide (Neang 2026-12-10: "no white line from the white
+            // ball to the ball to hit"): the cue line is now a SOLID
+            // THICK WHITE line (7 units, fully opaque) — the old 2.5-unit
+            // dotted tile was ~1 physical pixel on a phone and invisible
+            // on the red felt. Yellow object-ball line + blue deflection
+            // line stay dashed, slightly thicker (4) so they read too.
+            cueLine = MakeLine(panel.transform, Color.white);
             // Aim guide (8 Ball Pool style): yellow object-ball line
             // (replaces the old pale-gold targetLine — same purpose,
             // better colour and longer) + blue cue-ball deflection line.
@@ -1025,16 +1258,13 @@ namespace TienLen.MiniGames
                 ballImgs[i] = img;
                 if (i > 0)
                 {
-                    // Number badge ABOVE the ball (8 Ball Pool style): a
-                    // small white number floating just above the ball, so
-                    // the ball circle stays clean and the number reads on
-                    // the red felt. Still a child of the ball image, so
-                    // RebuildBalls moves it automatically. Cue ball (0)
-                    // has no badge.
-                    var t = MakeText(go.transform, i.ToString(), 20, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
-                    t.color = Color.white;
-                    var ol = t.gameObject.AddComponent<Outline>(); ol.effectColor = new Color(0f, 0f, 0f, 0.85f); ol.effectDistance = new Vector2(2f, -2f);
-                    var rt = t.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0.5f, 1f); rt.anchorMax = new Vector2(0.5f, 1f); rt.offsetMin = new Vector2(-14f, 2f); rt.offsetMax = new Vector2(14f, 26f);
+                    // Number INSIDE the ball, pool-ball style (Neang
+                    // 2026-12-10): white circle + dark number in the
+                    // centre of the coloured ball. Replaces the old
+                    // floating badge above the ball. Circle diameter
+                    // scales with R (24 at R=20) so it stays readable
+                    // at the bigger ball size. Cue ball (0) has none.
+                    AddBallNumber(go.transform, i, R * 1.2f, (int)(R * 0.85f));
                 }
             }
             // Pulsing gold ring around the ball to pot next (round 8):
@@ -1054,10 +1284,17 @@ namespace TienLen.MiniGames
             willHitRt.anchorMin = Vector2.zero; willHitRt.anchorMax = Vector2.one;
             willHitRt.offsetMin = Vector2.zero; willHitRt.offsetMax = Vector2.zero;
             willHitBg.gameObject.SetActive(false);
-            // Power bar + SHOOT (bottom-anchored: same position on a
-            // 16:9 screen, always visible on wider displays).
-            var powerLabel = MakeText(panel.transform, "POWER", 22, TextAnchor.MiddleLeft); powerLabel.fontStyle = FontStyle.Bold;
-            PlaceBottom(powerLabel.transform, 120 + ox, 56 + safeBottom, 150, 56); powerLabelRt = powerLabel.transform;
+            // Power column (Neang 2026-12-10: power on the LEFT, VERTICAL):
+            // "POWER" label + % on top, "+" button, vertical bar (drag
+            // it, or tap + / - in 5% steps), "-" button. The bar grows
+            // UP from its bottom; the fill is placed by UpdatePowerFill.
+            // "+" / "-" are ASCII on purpose: the runtime font renders
+            // triangles/arrows blank (same as the old em-dash problem).
+            // "POWER" label narrowed to 120 wide (was 160): the
+            // top-left pocket ring now starts at x 166, so a 160-wide
+            // label box would run under it.
+            var powerLabel = MakeText(panel.transform, "POWER", 20, TextAnchor.MiddleCenter); powerLabel.fontStyle = FontStyle.Bold;
+            PlacePx(powerLabel.transform, PowerColX + ox, PowerLabelY, 120, 40); powerLabelRt = powerLabel.transform;
             if (IsKh)
             {
                 var sp = LabelSprite("power");
@@ -1065,50 +1302,64 @@ namespace TienLen.MiniGames
                 {
                     powerLabel.gameObject.SetActive(false);
                     var pi = MakePanel(panel.transform, Color.white, sp); pi.preserveAspect = true; pi.raycastTarget = false;
-                    PlaceBottom(pi.transform, 120 + ox, 56 + safeBottom, 150, 56); powerLabelKhRt = pi.transform;
+                    PlacePx(pi.transform, PowerColX + ox, PowerLabelY, 120, 40); powerLabelKhRt = pi.transform;
                 }
             }
+            powerText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); powerText.fontStyle = FontStyle.Bold;
+            PlacePx(powerText.transform, PowerColX + ox, PowerPctY, 160, 40);
+            var powerUpBtn = MakeButton(panel.transform, null, "+", PowerColX + 35f + ox, PowerUpY, 90, 60, 28, new Color(0.38f, 0.09f, 0.09f));
+            powerUpRt = powerUpBtn.transform;
+            var powerUpT = powerUpBtn.GetComponentInChildren<Text>(); if (powerUpT != null) powerUpT.color = new Color(1f, 0.85f, 0.4f);
+            powerUpBtn.onClick.AddListener(() => { if (!started || gameOver || !humanTurn) return; power = Mathf.Min(1f, power + 0.05f); UpdatePowerFill(); RefreshScore(); });
             var barBg = MakePanel(panel.transform, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite);
-            PlaceBottom(barBg.transform, 290 + ox, 66 + safeBottom, 580, 34);
+            PlacePx(barBg.transform, PowerBarX + ox, PowerBarY, PowerBarW, PowerBarH);
             powerBarRt = barBg.GetComponent<RectTransform>();
             powerFill = MakePanel(panel.transform, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite);
             powerFill.raycastTarget = false;
-            powerText = MakeText(panel.transform, "", 22, TextAnchor.MiddleCenter); powerText.fontStyle = FontStyle.Bold;
-            PlaceBottom(powerText.transform, 880 + ox, 61 + safeBottom, 90, 44);
-            shootBtn = MakeButton(panel.transform, "shoot", "SHOOT", 1500, 968, 300, 60, 24, new Color(0.95f, 0.65f, 0.05f));
-            PlaceBottom(shootBtn.transform, 1500 + ox, 52 + safeBottom, 300, 60);
+            var powerDownBtn = MakeButton(panel.transform, null, "-", PowerColX + 35f + ox, PowerDownY, 90, 60, 28, new Color(0.38f, 0.09f, 0.09f));
+            powerDownRt = powerDownBtn.transform;
+            var powerDownT = powerDownBtn.GetComponentInChildren<Text>(); if (powerDownT != null) powerDownT.color = new Color(1f, 0.85f, 0.4f);
+            powerDownBtn.onClick.AddListener(() => { if (!started || gameOver || !humanTurn) return; power = Mathf.Max(0f, power - 0.05f); UpdatePowerFill(); RefreshScore(); });
+            // SHOOT (Neang 2026-12-10: on the RIGHT, big and gold,
+            // vertically centred on the table, right-thumb reach).
+            // Placed by PlaceShoot() (right of the tray, clear of the
+            // safe edge); the MakeButton coords are just the first pass.
+            shootBtn = MakeButton(panel.transform, "shoot", "SHOOT", 1710, 495, 160, 90, 24, new Color(0.95f, 0.65f, 0.05f));
             shootBtn.onClick.AddListener(OnShoot);
+            PlaceShoot();
             // CUE button (round 8): opens the cue picker mid-game.
-            cueBtn = MakeButton(panel.transform, "cue", "CUE", 1100 + ox, 968, 180, 60, 20, new Color(0.38f, 0.09f, 0.09f));
-            PlaceBottom(cueBtn.transform, 1100 + ox, 52 + safeBottom, 180, 60); cueBtnRt = cueBtn.transform;
+            // Right control column, under SHOOT (see PlaceRightCol).
+            cueBtn = MakeButton(panel.transform, "cue", "CUE", 1716, 625, 160, 56, 20, new Color(0.38f, 0.09f, 0.09f));
+            cueBtnRt = cueBtn.transform;
             var cueT = cueBtn.GetComponentInChildren<Text>(); if (cueT != null) cueT.color = new Color(1f, 0.85f, 0.4f);
             cueBtn.onClick.AddListener(() => { SoundManager.Click(); if (cuePopup != null) cuePopup.SetActive(!cuePopup.activeSelf); });
             // Fine-aim nudge buttons (item 5): rotate the aim by a small
             // fixed step per tap (exactly FineAimStepDeg, one onClick per
             // tap — a Button never repeats while held). They sit in the
-            // bottom row, which overlaps the table's bottom edge on
-            // short screens, so what keeps a tap on them from disturbing
-            // the aim is the Update() raycast guard (PointerTargetAt),
-            // not their position: the old "outside tableRect" assumption
-            // was wrong, and a tap here used to swing the aim toward the
+            // right control column under SPIN (see PlaceRightCol). What
+            // keeps a tap on them from disturbing the aim is the
+            // Update() raycast guard (PointerTargetAt), not their
+            // position: the old "outside tableRect" assumption was
+            // wrong, and a tap here used to swing the aim toward the
             // button (defect #1/#2: ~144 deg from one tap). Key is null
             // so no Khmer label sprite replaces the "<" / ">" glyph.
-            nudgeLeftBtn = MakeButton(panel.transform, null, "<", 978 + ox, 968, 54, 60, 28, new Color(0.38f, 0.09f, 0.09f));
-            PlaceBottom(nudgeLeftBtn.transform, 978 + ox, 52 + safeBottom, 54, 60); nudgeLeftRt = nudgeLeftBtn.transform;
+            nudgeLeftBtn = MakeButton(panel.transform, null, "<", 1716, 757, 76, 56, 28, new Color(0.38f, 0.09f, 0.09f));
+            nudgeLeftRt = nudgeLeftBtn.transform;
             var nudgeLT = nudgeLeftBtn.GetComponentInChildren<Text>(); if (nudgeLT != null) nudgeLT.color = new Color(1f, 0.85f, 0.4f);
             nudgeLeftBtn.onClick.AddListener(() => NudgeAim(-FineAimStepDeg));
-            nudgeRightBtn = MakeButton(panel.transform, null, ">", 1038 + ox, 968, 54, 60, 28, new Color(0.38f, 0.09f, 0.09f));
-            PlaceBottom(nudgeRightBtn.transform, 1038 + ox, 52 + safeBottom, 54, 60); nudgeRightRt = nudgeRightBtn.transform;
+            nudgeRightBtn = MakeButton(panel.transform, null, ">", 1800, 757, 76, 56, 28, new Color(0.38f, 0.09f, 0.09f));
+            nudgeRightRt = nudgeRightBtn.transform;
             var nudgeRT = nudgeRightBtn.GetComponentInChildren<Text>(); if (nudgeRT != null) nudgeRT.color = new Color(1f, 0.85f, 0.4f);
             nudgeRightBtn.onClick.AddListener(() => NudgeAim(FineAimStepDeg));
             // SPIN button (lead 3): opens the spin dialog (big cue ball
-            // + draggable red dot). Sits in the free gap between CUE
-            // (ends x=1280) and SHOOT (starts x=1500). Gold when a spin
-            // is set, grey when centred (see RefreshSpinDot).
-            spinBtn = MakeButton(panel.transform, null, IsKh ? "វិល" : "SPIN", 1290 + ox, 968, 180, 60, 20, new Color(0.38f, 0.09f, 0.09f));
-            PlaceBottom(spinBtn.transform, 1290 + ox, 52 + safeBottom, 180, 60); spinBtnRt = spinBtn.transform;
+            // + draggable red dot). Right control column, under CUE.
+            // Gold when a spin is set, grey when centred (see
+            // RefreshSpinDot).
+            spinBtn = MakeButton(panel.transform, null, IsKh ? "វិល" : "SPIN", 1716, 691, 160, 56, 20, new Color(0.38f, 0.09f, 0.09f));
+            spinBtnRt = spinBtn.transform;
             spinBtnImg = spinBtn.GetComponent<Image>();
             spinBtn.onClick.AddListener(() => { SoundManager.Click(); if (spinDialog != null) spinDialog.SetActive(true); });
+            PlaceRightCol();
             BuildCuePopup();
             BuildSpinDialog();
 
@@ -1134,18 +1385,19 @@ namespace TienLen.MiniGames
             infoPanel = new GameObject("InfoPanel"); infoPanel.transform.SetParent(panel.transform, false);
             var bg = infoPanel.AddComponent<Image>(); bg.color = new Color(0.02f, 0.06f, 0.05f, 0.92f);
             var rt = infoPanel.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            ComputeInfoLayout(); // fit the real canvas height (round 9)
             var card = MakePanel(infoPanel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
-            PlacePx(card.transform, 560 + ox, 200, 800, 820); infoCardRt = card.transform;
+            PlaceInfo(card.transform, 560 + ox, 200, 800, 820); infoCardRt = card.transform;
             // Game icon in the header (same art as the enlarged lobby card).
             var iconTex = Resources.Load<Texture2D>("MiniGames/icon_snooker");
             if (iconTex != null)
             {
                 var iconSp = Sprite.Create(iconTex, new Rect(0, 0, iconTex.width, iconTex.height), new Vector2(0.5f, 0.5f), 100f);
                 var icon = MakePanel(infoPanel.transform, Color.white, iconSp); icon.preserveAspect = true; icon.raycastTarget = false;
-                PlacePx(icon.transform, 600 + ox, 222, 96, 96); infoIconRt = icon.transform;
+                PlaceInfo(icon.transform, 600 + ox, 222, 96, 96); infoIconRt = icon.transform;
             }
             var title = MakeText(infoPanel.transform, "SNOOKER", 44, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(title.transform, 706 + ox, 230, 614, 80); infoTitleRt = title.transform;
+            PlaceInfo(title.transform, 706 + ox, 230, 614, 80); infoTitleRt = title.transform;
             // Short summary only now: the full illustrated how-to lives
             // in the HOW TO PLAY overlay below (BuildHowToPanel).
             string how = IsKh
@@ -1153,11 +1405,12 @@ namespace TienLen.MiniGames
                 : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins";
             var howText = MakeText(infoPanel.transform, how, 24, TextAnchor.MiddleCenter);
             howText.color = Color.white;
-            PlacePx(howText.transform, 620 + ox, 330, 680, 150); infoHowRt = howText.transform;
+            PlaceInfo(howText.transform, 620 + ox, 330, 680, 150); infoHowRt = howText.transform;
             // HOW TO PLAY: opens the 8-panel illustrated overlay. The
             // info panel stays open underneath, so PLAY / PRACTICE
             // still work when the overlay closes.
             var howToBtn = MakeButton(infoPanel.transform, null, IsKh ? "របៀបលេង" : "HOW TO PLAY", 760 + ox, 495, 400, 55, 22, new Color(0.38f, 0.09f, 0.09f));
+            PlaceInfo(howToBtn.transform, 760 + ox, 495, 400, 55);
             infoHowToBtnRt = howToBtn.transform;
             var howToT = howToBtn.GetComponentInChildren<Text>(); if (howToT != null) howToT.color = new Color(1f, 0.85f, 0.4f);
             howToBtn.onClick.AddListener(() => { SoundManager.Click(); ShowHowTo(); });
@@ -1165,30 +1418,54 @@ namespace TienLen.MiniGames
             // one to select it. The choice is saved (tienlen_cue) and the
             // in-game cue stick is drawn in that design's colours.
             var cueLabel = MakeText(infoPanel.transform, IsKh ? "ដំបង៖" : "Cue:", 22, TextAnchor.MiddleLeft); cueLabel.fontStyle = FontStyle.Bold; cueLabel.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(cueLabel.transform, 620 + ox, 565, 120, 30); infoCueLabelRt = cueLabel.transform;
-            for (int i = 0; i < 4; i++) infoCueFrames[i] = MakeCueThumb(infoPanel.transform, i, 620 + ox + i * 180, 600, 160, 100, out infoCueThumbRts[i]);
+            PlaceInfo(cueLabel.transform, 620 + ox, 565, 120, 30); infoCueLabelRt = cueLabel.transform;
+            for (int i = 0; i < 4; i++) { infoCueFrames[i] = MakeCueThumb(infoPanel.transform, i, 620 + ox + i * 180, 600, 160, 100, out infoCueThumbRts[i]); PlaceInfo(infoCueThumbRts[i], 620 + ox + i * 180, 600, 160, 100); }
             // Bot difficulty row (item 7): three selectable opponents.
             // The card was extended to 820 tall so this row + PLAY fit
             // below the cue row with room to spare (card ends at y 1020
             // on a 1080 screen). Tapping one saves it at once.
             botDiff = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_bot_diff", 2), 0, 2);
             var diffLabel = MakeText(infoPanel.transform, IsKh ? "ជ្រើសរើសគូប្រកួត៖" : "Choose opponent:", 22, TextAnchor.MiddleLeft); diffLabel.fontStyle = FontStyle.Bold; diffLabel.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(diffLabel.transform, 620 + ox, 715, 400, 30); infoDiffLabelRt = diffLabel.transform;
-            for (int i = 0; i < 3; i++) infoDiffFrames[i] = MakeDiffButton(infoPanel.transform, i, 625 + ox + i * 230, 750, 210, 110, out infoDiffBtnRts[i]);
+            PlaceInfo(diffLabel.transform, 620 + ox, 715, 400, 30); infoDiffLabelRt = diffLabel.transform;
+            for (int i = 0; i < 3; i++) { infoDiffFrames[i] = MakeDiffButton(infoPanel.transform, i, 625 + ox + i * 230, 750, 210, 110, out infoDiffBtnRts[i]); PlaceInfo(infoDiffBtnRts[i], 625 + ox + i * 230, 750, 210, 110); }
             RefreshBotDiffSelection();
             RefreshBotIdentity();
+            // Match length selector (1 / 3 / 5 games in the set): one row
+            // in the gap between the opponent cards (end y 860) and PLAY
+            // (y 920), so PLAY/PRACTICE stay fully visible inside the
+            // refitted card. Selected button gold, others dark slate
+            // (same pattern as Dominoes). Saved at once, read back on
+            // the next open; PLAY starts the set with this length.
+            matchLen = PlayerPrefs.GetInt("tienlen_matchlen_snooker", 1);
+            if (matchLen != 1 && matchLen != 3 && matchLen != 5) matchLen = 1;
+            var matchLabel = MakeText(infoPanel.transform, IsKh ? "ចំនួនហ្គេម៖" : "Games:", 22, TextAnchor.MiddleLeft); matchLabel.fontStyle = FontStyle.Bold; matchLabel.color = new Color(1f, 0.85f, 0.4f);
+            PlaceInfo(matchLabel.transform, 620 + ox, 868, 200, 44); infoMatchLabelRt = matchLabel.transform;
+            for (int i = 0; i < 3; i++)
+            {
+                var mb = MakeButton(infoPanel.transform, null, matchLenVals[i].ToString(), 830 + ox + i * 132, 864, 120, 50, 24, new Color(0.25f, 0.3f, 0.4f));
+                PlaceInfo(mb.transform, 830 + ox + i * 132, 864, 120, 50); infoMatchLenBtnRts[i] = mb.transform;
+                int v = matchLenVals[i];
+                mb.onClick.AddListener(() => SetMatchLen(v));
+                matchLenBtns[i] = mb;
+            }
+            RefreshMatchLenButtons();
             var playBtn = MakeButton(infoPanel.transform, "play", "PLAY", 600 + ox, 920, 360, 80, 30, new Color(0.95f, 0.65f, 0.05f));
+            PlaceInfo(playBtn.transform, 600 + ox, 920, 360, 80);
             infoPlayRt = playBtn.transform;
-            playBtn.onClick.AddListener(() => { SoundManager.Click(); StartGame(false); });
+            // PLAY is gold: dark text (white on gold is unreadable).
+            var playT = playBtn.GetComponentInChildren<Text>(); if (playT != null) playT.color = new Color(0.3f, 0.18f, 0f);
+            playBtn.onClick.AddListener(() => { SoundManager.Click(); if (UI != null) UI.StartMatchSet("snooker", matchLen); StartGame(false); });
             // PRACTICE: free table, no bot, no turn passing, no coin
             // reward. Key is null so the Khmer caption "ហាត់" is drawn
             // as text (no kh_practice label sprite exists).
             var practiceBtn = MakeButton(infoPanel.transform, null, IsKh ? "ហាត់" : "PRACTICE", 980 + ox, 920, 320, 80, 28, new Color(0.38f, 0.09f, 0.09f));
+            PlaceInfo(practiceBtn.transform, 980 + ox, 920, 320, 80);
             infoPracticeRt = practiceBtn.transform;
             var pracT = practiceBtn.GetComponentInChildren<Text>(); if (pracT != null) pracT.color = new Color(1f, 0.85f, 0.4f);
             practiceBtn.onClick.AddListener(() => { SoundManager.Click(); StartGame(true); });
             // X (close): go back to the lobby without pressing PLAY.
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1290 + ox, 220, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
+            PlaceInfo(closeBtn.transform, 1290 + ox, 220, 54, 54);
             infoCloseRt = closeBtn.transform;
             closeBtn.onClick.AddListener(() => { SoundManager.Click(); infoPanel.SetActive(false); if (UI != null) UI.ReturnToLobby(); });
             var xT = closeBtn.GetComponentInChildren<Text>();
@@ -1218,17 +1495,17 @@ namespace TienLen.MiniGames
             string[] titlesEn = { "Aim", "Fine Aim", "Spin", "Power", "Pot in Order", "Win", "Fouls", "Bots & Practice" };
             string[] titlesKh = { "តម្រង់ទិស", "កំណត់លម្អិត", "បង្វិលបាល់", "កម្លាំង", "បាញ់តាមលំដាប់", "ឈ្នះ", "ហ្វូល", "បុត និងហ្វឹកហាត់" };
             string[] capsEn = {
-                "Drag on the table to aim the cue ball.",
+                "Drag the back of the cue to aim - the tip points at the target.",
                 "Slow drag, or tap the < > buttons to nudge the aim.",
                 "Tap SPIN, drag the red dot. Top = follow, bottom = draw.",
-                "Drag the power bar, then press SHOOT.",
+                "Drag the vertical power bar on the left (or tap + / -), then press SHOOT on the right.",
                 "Balls 1 to 6 - always pot the smallest first.",
                 "Pot ball 6 to win. Pot a ball = shoot again!",
                 "Wrong ball or cue ball potted: re-spot, turn passes.",
                 "Sok (Easy), Srey (Medium), Ta (Pro) - or a free Practice table."
             };
             string[] capsKh = {
-                "អូសលើតុដើម្បីតម្រង់ទិសបាល់ស។",
+                "អូសខាងក្រោយដងដើម្បីតម្រង់ទិស - ចុងដងចង្អុលទៅគោលដៅ។",
                 "អូសយឺតៗ ឬចុចប៊ូតុង < > ដើម្បីកែទិសបន្តិច។",
                 "ចុច SPIN រួចអូសចំណុចក្រហម។ ខាងលើ = តាម, ខាងក្រោម = ទាញថយ។",
                 "អូសរបារកម្លាំង រួចចុច SHOOT ដើម្បីបាញ់។",
@@ -1267,6 +1544,23 @@ namespace TienLen.MiniGames
             PlacePx(t.transform, 10, 162, 260, 34);
             var c = MakeText(go.transform, caption, 17, TextAnchor.UpperCenter); c.color = Color.white;
             PlacePx(c.transform, 12, 200, 256, 118);
+        }
+        // Pool-ball number (Neang 2026-12-10: "colour and pictures
+        // in the balls"): a white circle in the centre of the coloured
+        // ball with the dark number in it, like a real pool ball.
+        // Used by the table balls, the tracker row and the tray slots
+        // so every ball in the room reads the same way. The cue ball
+        // stays plain white (no number). The white dot is a child of
+        // the ball, so it moves / hides with it automatically.
+        private void AddBallNumber(Transform ballParent, int n, float circleD, int fontSize)
+        {
+            var dot = new GameObject("NumDot"); dot.transform.SetParent(ballParent, false);
+            var dotImg = dot.AddComponent<Image>(); dotImg.sprite = CircleSprite(); dotImg.color = Color.white; dotImg.raycastTarget = false;
+            var dotRt = dot.GetComponent<RectTransform>(); dotRt.anchorMin = new Vector2(0.5f, 0.5f); dotRt.anchorMax = new Vector2(0.5f, 0.5f);
+            dotRt.offsetMin = new Vector2(-circleD / 2f, -circleD / 2f); dotRt.offsetMax = new Vector2(circleD / 2f, circleD / 2f);
+            var t = MakeText(dot.transform, n.ToString(), fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
+            t.color = new Color(0.1f, 0.1f, 0.1f);
+            var trt = t.GetComponent<RectTransform>(); trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
         }
         // Art helpers: primitives in the 280x150 art area (coords from
         // its top-left). ArtBall numbers use the same dark-on-light
@@ -1347,17 +1641,17 @@ namespace TienLen.MiniGames
                         ArtText(art, IsKh ? "ទាញថយ" : "Draw", 15, gold, 151, 120, 84, 24);
                         break;
                     }
-                case 3: // Power: bar with gold fill + SHOOT button.
+                case 3: // Power: vertical bar on the left + SHOOT on the right.
                     {
-                        ArtText(art, IsKh ? "កម្លាំង" : "POWER", 16, gold, 20, 14, 240, 24);
+                        ArtText(art, IsKh ? "កម្លាំង" : "POWER", 16, gold, 20, 8, 120, 24);
                         var barBg = MakePanel(art, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite); barBg.raycastTarget = false;
-                        PlacePx(barBg.transform, 20, 48, 240, 28);
+                        PlacePx(barBg.transform, 30, 36, 26, 100);
                         var fill = MakePanel(art, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite); fill.raycastTarget = false;
-                        PlacePx(fill.transform, 20, 48, 150, 28);
-                        ArtText(art, "60%", 16, white, 100, 48, 80, 28);
+                        PlacePx(fill.transform, 30, 76, 26, 60);
+                        ArtText(art, "60%", 16, white, 62, 70, 60, 28);
                         var sh = MakePanel(art, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite); sh.raycastTarget = false;
-                        PlacePx(sh.transform, 95, 96, 90, 40);
-                        ArtText(sh.transform, "SHOOT", 16, new Color(0.1f, 0.1f, 0.1f), 0, 0, 90, 40);
+                        PlacePx(sh.transform, 180, 60, 90, 44);
+                        ArtText(sh.transform, "SHOOT", 16, new Color(0.1f, 0.1f, 0.1f), 0, 0, 90, 44);
                         break;
                     }
                 case 4: // Pot in order: balls 1-6, gold ring on ball 1.
@@ -1437,7 +1731,9 @@ namespace TienLen.MiniGames
             float d = newOx - ox;
             ComputeSafeLayout();
             bool layoutChanged = SafeLayoutChanged();
-            if (Mathf.Approximately(d, 0f) && !layoutChanged) return;
+            float prevInfoScale = infoScale, prevInfoTop = infoTop; ComputeInfoLayout();
+            bool infoChanged = !Mathf.Approximately(infoScale, prevInfoScale) || !Mathf.Approximately(infoTop, prevInfoTop);
+            if (Mathf.Approximately(d, 0f) && !layoutChanged && !infoChanged) return;
             if (!Mathf.Approximately(d, 0f))
             {
                 ox = newOx; tX0 = TX0 + ox; tX1 = TX1 + ox;
@@ -1464,6 +1760,7 @@ namespace TienLen.MiniGames
             if (botChipImg != null) PlacePx(botChipImg.transform.parent, 860 + ox, 98, 56, 56);
             if (botNameText != null) PlacePx(botNameText.transform, 922 + ox, 100, 76, 56);
             if (botLevelStarImg != null) PlacePx(botLevelStarImg.transform, 1000 + ox, 110, 36, 36);
+            if (matchTallyRt != null) PlacePx(matchTallyRt, 560 + ox, 158, 340, 32);
             if (targetText != null) PlacePx(targetText.transform, 1040 + ox, 100, 356, 56);
             for (int i = 0; i < 6; i++) if (trackerImgs[i] != null) PlacePx(trackerImgs[i].transform, 1400 + ox + i * 48, 102, 44, 44);
             if (resignRt != null) PlacePx(resignRt, 1700 + ox, 100, 100, 50);
@@ -1479,21 +1776,20 @@ namespace TienLen.MiniGames
                 if (pocketRingRts[i] != null) PlacePx(pocketRingRts[i], pockets[i].x - 38, pockets[i].y - 38, 76, 76);
                 if (pocketRts[i] != null) PlacePx(pocketRts[i], pockets[i].x - 30, pockets[i].y - 30, 60, 60);
             }
-            if (powerLabelRt != null) PlaceBottom(powerLabelRt, 120 + ox, 56 + safeBottom, 150, 56);
-            if (powerLabelKhRt != null) PlaceBottom(powerLabelKhRt, 120 + ox, 56 + safeBottom, 150, 56);
-            if (powerBarRt != null) PlaceBottom(powerBarRt, 290 + ox, 66 + safeBottom, 580, 34);
-            if (powerText != null) PlaceBottom(powerText.transform, 880 + ox, 61 + safeBottom, 90, 44);
-            if (shootBtn != null) PlaceBottom(shootBtn.transform, 1500 + ox, 52 + safeBottom, 300, 60);
-            if (cueBtnRt != null) PlaceBottom(cueBtnRt, 1100 + ox, 52 + safeBottom, 180, 60);
-            if (nudgeLeftRt != null) PlaceBottom(nudgeLeftRt, 978 + ox, 52 + safeBottom, 54, 60);
-            if (nudgeRightRt != null) PlaceBottom(nudgeRightRt, 1038 + ox, 52 + safeBottom, 54, 60);
-            // Spin dialog (lead 3): button in the bottom row + dialog card.
+            if (powerLabelRt != null) PlacePx(powerLabelRt, PowerColX + ox, PowerLabelY, 120, 40);
+            if (powerLabelKhRt != null) PlacePx(powerLabelKhRt, PowerColX + ox, PowerLabelY, 120, 40);
+            if (powerBarRt != null) PlacePx(powerBarRt, PowerBarX + ox, PowerBarY, PowerBarW, PowerBarH);
+            if (powerText != null) PlacePx(powerText.transform, PowerColX + ox, PowerPctY, 160, 40);
+            if (powerUpRt != null) PlacePx(powerUpRt, PowerColX + 35f + ox, PowerUpY, 90, 60);
+            if (powerDownRt != null) PlacePx(powerDownRt, PowerColX + 35f + ox, PowerDownY, 90, 60);
+            PlaceShoot();
+            PlaceRightCol();
+            // Spin dialog (lead 3): button in the right column + dialog card.
             // The red dot is a child of the ball, so it follows the ball.
-            if (spinBtnRt != null) PlaceBottom(spinBtnRt, 1290 + ox, 52 + safeBottom, 180, 60);
             if (spinDialogCardRt != null) PlacePx(spinDialogCardRt, 560 + ox, 300, 800, 460);
             if (spinDialogTitleRt != null) PlacePx(spinDialogTitleRt, 610 + ox, 320, 700, 50);
             if (spinBallRt != null) PlacePx(spinBallRt, 620 + ox, 390, 260, 260);
-            if (spinHintRt != null) PlacePx(spinHintRt, 920 + ox, 400, 380, 150);
+            if (spinHintRt != null) PlacePx(spinHintRt, 900 + ox, 395, 440, 160);
             if (spinCentreRt != null) PlacePx(spinCentreRt, 920 + ox, 560, 170, 60);
             if (spinDoneRt != null) PlacePx(spinDoneRt, 1110 + ox, 560, 170, 60);
             if (spinCloseRt != null) PlacePx(spinCloseRt, 1290 + ox, 310, 54, 54);
@@ -1505,18 +1801,20 @@ namespace TienLen.MiniGames
                 if (popupCueThumbRts[i] != null) PlacePx(popupCueThumbRts[i], 620 + ox + i * 180, 460, 160, 100);
                 if (popupCueNameRts[i] != null) PlacePx(popupCueNameRts[i], 620 + ox + i * 180, 565, 160, 30);
             }
-            if (infoCardRt != null) PlacePx(infoCardRt, 560 + ox, 200, 800, 820);
-            if (infoIconRt != null) PlacePx(infoIconRt, 600 + ox, 222, 96, 96);
-            if (infoTitleRt != null) PlacePx(infoTitleRt, 706 + ox, 230, 614, 80);
-            if (infoHowRt != null) PlacePx(infoHowRt, 620 + ox, 330, 680, 150);
-            if (infoHowToBtnRt != null) PlacePx(infoHowToBtnRt, 760 + ox, 495, 400, 55);
-            if (infoCueLabelRt != null) PlacePx(infoCueLabelRt, 620 + ox, 565, 120, 30);
-            for (int i = 0; i < 4; i++) if (infoCueThumbRts[i] != null) PlacePx(infoCueThumbRts[i], 620 + ox + i * 180, 600, 160, 100);
-            if (infoDiffLabelRt != null) PlacePx(infoDiffLabelRt, 620 + ox, 715, 400, 30);
-            for (int i = 0; i < 3; i++) if (infoDiffBtnRts[i] != null) PlacePx(infoDiffBtnRts[i], 625 + ox + i * 230, 750, 210, 110);
-            if (infoPlayRt != null) PlacePx(infoPlayRt, 600 + ox, 920, 360, 80);
-            if (infoPracticeRt != null) PlacePx(infoPracticeRt, 980 + ox, 920, 320, 80);
-            if (infoCloseRt != null) PlacePx(infoCloseRt, 1290 + ox, 220, 54, 54);
+            if (infoCardRt != null) PlaceInfo(infoCardRt, 560 + ox, 200, 800, 820);
+            if (infoIconRt != null) PlaceInfo(infoIconRt, 600 + ox, 222, 96, 96);
+            if (infoTitleRt != null) PlaceInfo(infoTitleRt, 706 + ox, 230, 614, 80);
+            if (infoHowRt != null) PlaceInfo(infoHowRt, 620 + ox, 330, 680, 150);
+            if (infoHowToBtnRt != null) PlaceInfo(infoHowToBtnRt, 760 + ox, 495, 400, 55);
+            if (infoCueLabelRt != null) PlaceInfo(infoCueLabelRt, 620 + ox, 565, 120, 30);
+            for (int i = 0; i < 4; i++) if (infoCueThumbRts[i] != null) PlaceInfo(infoCueThumbRts[i], 620 + ox + i * 180, 600, 160, 100);
+            if (infoDiffLabelRt != null) PlaceInfo(infoDiffLabelRt, 620 + ox, 715, 400, 30);
+            for (int i = 0; i < 3; i++) if (infoDiffBtnRts[i] != null) PlaceInfo(infoDiffBtnRts[i], 625 + ox + i * 230, 750, 210, 110);
+            if (infoMatchLabelRt != null) PlaceInfo(infoMatchLabelRt, 620 + ox, 868, 200, 44);
+            for (int i = 0; i < 3; i++) if (infoMatchLenBtnRts[i] != null) PlaceInfo(infoMatchLenBtnRts[i], 830 + ox + i * 132, 864, 120, 50);
+            if (infoPlayRt != null) PlaceInfo(infoPlayRt, 600 + ox, 920, 360, 80);
+            if (infoPracticeRt != null) PlaceInfo(infoPracticeRt, 980 + ox, 920, 320, 80);
+            if (infoCloseRt != null) PlaceInfo(infoCloseRt, 1290 + ox, 220, 54, 54);
             if (howToCardRt != null) PlacePx(howToCardRt, 340 + ox, 100, 1240, 880);
             UpdatePowerFill();
             RebuildBalls();
@@ -1578,13 +1876,21 @@ namespace TienLen.MiniGames
         private void ResignGame()
         {
             if (!started || gameOver) return;
+            // Abandon the match set too: resigning ends the set with NO
+            // game recorded — resigning today never showed a result or
+            // a loss (no ShowMiniGameResult, no coin change), and that
+            // behaviour is kept: the game simply never finished.
+            if (UI != null) UI.EndMatchSet();
             NewGame();
         }
 
         private void UpdatePowerFill()
         {
             if (powerFill == null) return;
-            PlaceBottom(powerFill.transform, 290 + ox, 66 + safeBottom, 580f * power, 34);
+            // Vertical bar: the gold fill grows UP from the bottom of
+            // the bar (PowerBarY is its top edge, PowerBarH its height).
+            float fillH = PowerBarH * power;
+            PlacePx(powerFill.transform, PowerBarX + ox, PowerBarY + (PowerBarH - fillH), PowerBarW, fillH);
         }
         private void RebuildBalls()
         {
@@ -1594,13 +1900,54 @@ namespace TienLen.MiniGames
                 ballImgs[i].gameObject.SetActive(active[i]);
                 if (active[i]) PlacePx(ballImgs[i].transform, pos[i].x - R, pos[i].y - R, R * 2, R * 2);
             }
-            PositionTargetRing(52f);
+            PositionTargetRing(58f);
         }
         private Vector2 ScreenToTable(Vector2 screenPos)
         {
             Vector2 local;
             if (tableRect == null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(tableRect, screenPos, null, out local)) return new Vector2(-1, -1);
-            return new Vector2(local.x + 960f + ox, 550f - local.y); // + ox: the table (and balls) are shifted right by ox on wide screens
+            return new Vector2(local.x + (tX0 + tX1) / 2f, (TY0 + TY1) / 2f - local.y); // table centre (not hardcoded 960/550): the table shrank and ox shifts it on wide screens
+        }
+        // Screen -> table coords anywhere on screen, not just on the
+        // felt: the panel rect covers the whole canvas, so any
+        // on-screen point converts. Same design coords as
+        // ScreenToTable / PlacePx. Returns (-9999,-9999) on failure.
+        private Vector2 ScreenToTableAnywhere(Vector2 screenPos)
+        {
+            if (panel == null) return new Vector2(-9999f, -9999f);
+            var prt = panel.GetComponent<RectTransform>();
+            if (prt == null) return new Vector2(-9999f, -9999f);
+            Vector2 local;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(prt, screenPos, null, out local)) return new Vector2(-9999f, -9999f);
+            return new Vector2(local.x + prt.rect.width / 2f, prt.rect.height / 2f - local.y);
+        }
+        // Distance from a table point to the cue stick (tip to butt,
+        // along -aimDir from the cue ball). A press within CueGrabTol
+        // of the cue is a grab of the cue, not a tap on the table.
+        private float DistToCue(Vector2 tablePos)
+        {
+            Vector2 b = -aimDir;
+            Vector2 s0 = pos[0] + b * CueGrabStart;
+            Vector2 s1 = pos[0] + b * CueGrabEnd;
+            Vector2 ab = s1 - s0;
+            float t = Mathf.Clamp01(Vector2.Dot(tablePos - s0, ab) / ab.sqrMagnitude);
+            return Vector2.Distance(tablePos, s0 + ab * t);
+        }
+        // Did the press land on a Button? The raycast in
+        // PointerTargetAt lumps buttons in with "Other", so a SHOOT /
+        // CUE / SPIN tap and an empty-space tap look the same there —
+        // this separates them, so a button tap never starts an aim
+        // drag (defect #1) while a butt grab off the felt still can.
+        private bool PressHitsButton(Vector2 screenPos)
+        {
+            if (EventSystem.current == null) return false;
+            var ped = new PointerEventData(EventSystem.current);
+            ped.position = screenPos;
+            var results = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(ped, results);
+            foreach (var r in results)
+                if (r.gameObject.GetComponent<Button>() != null) return true;
+            return false;
         }
         private void UpdateGuide()
         {
@@ -1647,7 +1994,7 @@ namespace TienLen.MiniGames
                 float pocketDist = Vector2.Distance(pos[targetBall], pockets[bestPocket]);
                 if (bestDot > 0.95f) objT = Mathf.Min(objT, pocketDist);
                 if (objT == float.MaxValue) objT = 190f;
-                SetLine(objLine, pos[targetBall], pos[targetBall] + targetDir * objT, 2.5f);
+                SetLine(objLine, pos[targetBall], pos[targetBall] + targetDir * objT, 4f);
                 // Cue-ball deflection line (blue, 8 Ball Pool style):
                 // after contact a stun shot deflects the cue ball ~90 deg
                 // from the object-ball direction. The deflection side is
@@ -1660,7 +2007,7 @@ namespace TienLen.MiniGames
                 if (deflectDir.sqrMagnitude > 0.0001f)
                 {
                     deflectDir.Normalize();
-                    SetLine(deflectLine, ghostPos, ghostPos + deflectDir * 120f, 2.5f);
+                    SetLine(deflectLine, ghostPos, ghostPos + deflectDir * 120f, 4f);
                 }
                 else if (deflectLine != null) deflectLine.gameObject.SetActive(false);
                 if (ghostImg != null)
@@ -1691,13 +2038,15 @@ namespace TienLen.MiniGames
                 if (aimDir.y < -0.01f) t = Mathf.Min(t, (TY0 + R - pos[0].y) / aimDir.y);
                 if (t != float.MaxValue) cueLen = Mathf.Min(320f, t);
             }
-            SetLine(cueLine, pos[0], pos[0] + aimDir * cueLen, 2.5f);
+            // Thick solid white cue line (Neang: no white line visible):
+            // 7 units, fully opaque — unmissable on the red felt.
+            SetLine(cueLine, pos[0], pos[0] + aimDir * cueLen, 7f);
             UpdateCueStick();
         }
         private void OnShoot()
         {
             if (!started || gameOver || simulating || !humanTurn || !active[0]) return;
-            if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — អូសរបារកម្លាំង" : "Too little power - drag the power bar"); return; }
+            if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — ចុច + ឬអូសរបារខាងឆ្វេង" : "Too little power - tap + or drag the left power bar"); return; }
             Shoot(aimDir, power, spinOffset);
         }
         // Fine-aim nudge (item 5): rotate the aim by a small fixed step.
@@ -1767,8 +2116,11 @@ namespace TienLen.MiniGames
             if (powerBarRt == null) return;
             Vector2 local;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(powerBarRt, screenPos, null, out local)) return;
-            float w = powerBarRt.rect.width;
-            power = Mathf.Clamp01((local.x + w / 2f) / w);
+            // Vertical bar: local y is centred, +up — top of the bar is
+            // full power, bottom is zero (was a horizontal left-to-right
+            // mapping on the old bottom bar).
+            float h = powerBarRt.rect.height;
+            power = Mathf.Clamp01((local.y + h / 2f) / h);
             UpdatePowerFill();
             RefreshScore();
         }
@@ -1793,7 +2145,16 @@ namespace TienLen.MiniGames
             SnookerPhysics.ResetSimState();
             for (int i = 0; i < BALLS; i++) { sliding[i] = false; slideTime[i] = 0f; ballSpin[i] = Vector2.zero; }
             sliding[0] = true; slideTime[0] = SnookerPhysics.SlideDuration; ballSpin[0] = spin;
-            float speed = 300f + p * 1300f;
+            // Shot power (Neang 2026-12-10: 100% must hit noticeably
+            // harder): speed = 300 + p * 1800, so 100% fires at 2100
+            // px/s (was 1600, +31%) — a full-power shot now crosses the
+            // whole smaller table with energy to spare, while soft shots
+            // stay gentle (p = 0 is still 300, p = 0.2 is 660 vs 560).
+            // Same linear shape, only the ceiling rose; the physics
+            // model itself is untouched. The bot uses the identical
+            // mapping (SnookerBot.SpeedBase/SpeedPerPower), so its
+            // shot simulations still predict the real shot exactly.
+            float speed = 300f + p * 1800f;
             vel[0] = dir.normalized * speed;
             simulating = true; simTime = 0f; acc = 0f;
             HideAim();
@@ -1954,6 +2315,12 @@ namespace TienLen.MiniGames
             }
             SetStatus(winner == 0 ? (IsKh ? "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6" : "You win! You potted all 6 balls") : (IsKh ? "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6" : "Bot wins! Bot potted all 6 balls"));
             if (winner == 0) SoundManager.Win(); else SoundManager.Lose();
+            // Record this game in the match set BEFORE the result panel
+            // shows the tally (same as Dominoes). Practice never reaches
+            // here (early return above), so practice records nothing.
+            // Snooker has no draws: someone always pots ball 6.
+            if (UI != null) UI.RecordMatchGame(winner == 0, false);
+            RefreshTally();
             if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : 0);
         }
         // Bot turn, two phases. CHOOSE: pick the shot exactly as before
@@ -2031,7 +2398,7 @@ namespace TienLen.MiniGames
             }
             if (!humanTurn && !botAiming) HideAim();
             if (!started || gameOver || !humanTurn) return;
-            PositionTargetRing(52f + 4f * Mathf.Sin(Time.time * 4f));
+            PositionTargetRing(58f + 4f * Mathf.Sin(Time.time * 4f));
             if (shootBtn != null) shootBtn.interactable = true;
             Vector2 mpos = Vector2.zero; bool down = false, held = false;
             if (Input.touchCount > 0)
@@ -2047,9 +2414,10 @@ namespace TienLen.MiniGames
             }
             if (!down && !held) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
             // A new press decides what the drag does, by what is actually
-            // under the pointer (defect #1): only a press that STARTS on
-            // the felt may aim, only one that starts on the power bar may
-            // set power. A press on any button — SHOOT, CUE, SPIN, the
+            // under the pointer (defect #1): a press on the CUE grabs the
+            // cue (the back of the cue swings the aim, Neang 2026-12-10),
+            // a press on the felt only tap-aims, a press on the power bar
+            // sets power. A press on any button — SHOOT, CUE, SPIN, the
             // nudge buttons, EXIT, ... — starts neither, so the button's
             // own click runs with the aim exactly as displayed. The old
             // code tested only "inside tableRect", but the bottom row
@@ -2062,40 +2430,66 @@ namespace TienLen.MiniGames
             if (down)
             {
                 PointerTarget target = PointerTargetAt(mpos);
-                if (target == PointerTarget.Table)
-                {
-                    Vector2 tp0 = ScreenToTable(mpos);
-                    if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
-                    dragMode = DragMode.Aim;
-                    aiming = true;
-                    // Tap-to-aim: the aim points from the cue ball toward
-                    // the finger, as the guide shows. The drag references
-                    // are seeded from the same point, so the first move
-                    // frame continues from here instead of jumping.
-                    Vector2 d0 = tp0 - pos[0];
-                    if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
-                    lastAimTable = tp0;
-                    lastPointerAngle = Mathf.Atan2(d0.y, d0.x) * Mathf.Rad2Deg;
-                    dragSpeedSmooth = 0f;
-                    lastAimTime = Time.time;
-                    return;
-                }
                 if (target == PointerTarget.PowerBar)
                 {
                     dragMode = DragMode.Power;
                     SetPowerFromScreen(mpos);
                     return;
                 }
+                // Buttons first: a SHOOT / CUE / SPIN tap must never
+                // start an aim drag (defect #1) — even when the cue
+                // butt happens to lie underneath the button.
+                if (PressHitsButton(mpos)) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+                // Grab the cue (Neang 2026-12-10: the FRONT of the cue
+                // determines the position, the BACK is what you drag to
+                // adjust). The butt often sticks out past the table
+                // edge, so the test runs in table coords anywhere on
+                // screen. The aim does NOT snap on a grab: the finger
+                // is behind the ball (angle ~ aim + 180 deg), so
+                // snapping would flip the aim backwards. The cue stays
+                // put until the finger moves; the rotation then follows
+                // the change in the pointer's angle around the cue
+                // ball (below).
+                Vector2 tpB = ScreenToTableAnywhere(mpos);
+                if (tpB.x > -1000f && active[0] && DistToCue(tpB) <= CueGrabTol)
+                {
+                    dragMode = DragMode.CueButt;
+                    aiming = true;
+                    lastAimTable = tpB;
+                    lastPointerAngle = Mathf.Atan2(tpB.y - pos[0].y, tpB.x - pos[0].x) * Mathf.Rad2Deg;
+                    dragSpeedSmooth = 0f;
+                    lastAimTime = Time.time;
+                    return;
+                }
+                if (target == PointerTarget.Table)
+                {
+                    // Tap-to-aim (Neang 2026-12-10: the FRONT of the
+                    // cue determines the position): a tap on the felt
+                    // points the cue tip at the tap. The drag no longer
+                    // starts here — rotating the aim is done by
+                    // dragging the back of the cue (above).
+                    Vector2 tp0 = ScreenToTable(mpos);
+                    if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+                    Vector2 d0 = tp0 - pos[0];
+                    if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
+                    dragMode = DragMode.None;
+                    aiming = false;
+                    lastAimTime = -1f;
+                    return;
+                }
+                // Off the felt and not on the cue: nothing to do.
                 dragMode = DragMode.None;
                 aiming = false;
                 lastAimTime = -1f;
                 return;
             }
             if (dragMode == DragMode.Power) { SetPowerFromScreen(mpos); return; }
-            if (dragMode != DragMode.Aim || !aiming) return;
-            // Aim drag, continued from the table press that started it.
-            Vector2 tp = ScreenToTable(mpos);
-            if (tp.x < 0) return; // conversion failed: hold the aim, keep the drag alive
+            if (dragMode != DragMode.CueButt || !aiming) return;
+            // Butt drag, continued from the cue grab that started it.
+            // The finger may be off the felt (the butt sticks out past
+            // the table edge), so this converts anywhere on screen.
+            Vector2 tp = ScreenToTableAnywhere(mpos);
+            if (tp.x < -1000f) return; // conversion failed: hold the aim, keep the drag alive
             Vector2 d = tp - pos[0];
             float now = Time.time;
             float dt = lastAimTime >= 0f ? now - lastAimTime : 0f;
@@ -2103,7 +2497,10 @@ namespace TienLen.MiniGames
             {
                 // Relative aim (defect #2): rotate the aim by the change
                 // in the pointer's angle around the cue ball — never by
-                // snapping the aim straight to the finger mid-drag. The
+                // snapping the aim straight to the finger mid-drag. This
+                // is what dragging the back of the cue does physically:
+                // the butt swings around the cue ball like a lever, so
+                // the front tip follows and lines up on the target. The
                 // delta is the finger's own motion, so the aim can only
                 // ever turn the way the finger turns: no sign flips, no
                 // jumps. The old code snapped 1:1 to the finger on any

@@ -40,11 +40,16 @@ namespace TienLen.MiniGames.Dominoes
         private float lastHandledTap = -10f;
         private readonly string[] botNames = { "You", "Bot 1", "Bot 2", "Bot 3" };
 
+        // Match set (1/3/5 games): length picked in the info panel, remembered per game.
+        private int matchLen = 1;
+        private readonly Button[] matchLenBtns = new Button[3];
+        private static readonly int[] matchLenVals = { 1, 3, 5 };
+
         // ----- UI -----
         private GameObject panel;
         private GameObject infoPanel;
         private Transform cardLayer;
-        private Text statusText, movesText, coinsText;
+        private Text statusText, movesText, coinsText, tallyText;
         private Button passBtn, drawBtn, sortBtn, exitBtn, settingsBtn;
         private Button profileBtn, coinsBtn;
         private Image profileAvatarImg, profileFrameImg;
@@ -236,7 +241,7 @@ namespace TienLen.MiniGames.Dominoes
             var sst = settingsBtn.GetComponentInChildren<Text>(); if (sst != null) sst.color = new Color(1f, 0.85f, 0.4f);
             settingsBtn.onClick.AddListener(() => { if (UI != null) UI.OpenSettings(); });
             exitBtn = MakeButton(panel.transform, "exit", "EXIT", exitX + ox, 14 + headShift, 100, 64, 18, new Color(0.85f, 0.25f, 0.2f));
-            exitBtn.onClick.AddListener(() => { if (UI != null) UI.ReturnToLobby(); });
+            exitBtn.onClick.AddListener(() => { if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } });
 
             // Action row: PASS / DRAW / SORT + status message
             passBtn = MakeButton(panel.transform, "pass", "PASS", 30 + ox, 96, 170, 64, 20, new Color(0.25f, 0.3f, 0.4f));
@@ -247,7 +252,12 @@ namespace TienLen.MiniGames.Dominoes
             sortBtn.onClick.AddListener(OnSort);
             statusText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft);
             statusText.color = new Color(1f, 0.85f, 0.4f);
-            PlacePx(statusText.transform, 660 + ox, 100, 1240, 56);
+            PlacePx(statusText.transform, 660 + ox, 100, 800, 56);
+            // Live match-set tally (right end of the status row, hidden when no set is active).
+            tallyText = MakeText(panel.transform, "", 22, TextAnchor.MiddleRight);
+            tallyText.fontStyle = FontStyle.Bold; tallyText.color = new Color(1f, 0.85f, 0.4f);
+            PlacePx(tallyText.transform, 1480 + ox, 100, 420, 56);
+            tallyText.gameObject.SetActive(false);
 
             // Bot areas (name + face-down tile + count)
             string[] botLabels = { "Bot 1", "Bot 2", "Bot 3" };
@@ -404,11 +414,33 @@ namespace TienLen.MiniGames.Dominoes
             frt.anchorMin = new Vector2(0.05f, 0.20f); frt.anchorMax = new Vector2(0.95f, 0.28f);
             frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
 
+            // Match length selector (1 / 3 / 5 games in the set): sits
+            // between the FREE line and PLAY so PLAY stays on screen.
+            matchLen = PlayerPrefs.GetInt("tienlen_matchlen_dominoes", 1);
+            if (matchLen != 1 && matchLen != 3 && matchLen != 5) matchLen = 1;
+            var matchLabel = MakeText(infoPanel.transform, IsKh ? "ចំនួនហ្គេម៖" : "Games:", 20, TextAnchor.MiddleCenter);
+            matchLabel.fontStyle = FontStyle.Bold; matchLabel.color = brown;
+            var mlt = matchLabel.GetComponent<RectTransform>();
+            mlt.anchorMin = new Vector2(0.05f, 0.135f); mlt.anchorMax = new Vector2(0.33f, 0.195f);
+            mlt.offsetMin = Vector2.zero; mlt.offsetMax = Vector2.zero;
+            float[] mlx0 = { 0.36f, 0.48f, 0.60f };
+            for (int i = 0; i < 3; i++)
+            {
+                var b = MakeButton(infoPanel.transform, null, (i == 0 ? "1" : (i == 1 ? "3" : "5")), 0, 0, 100, 52, 22, new Color(0.25f, 0.3f, 0.4f));
+                var brt = b.GetComponent<RectTransform>();
+                brt.anchorMin = new Vector2(mlx0[i], 0.135f); brt.anchorMax = new Vector2(mlx0[i] + 0.10f, 0.195f);
+                brt.offsetMin = Vector2.zero; brt.offsetMax = Vector2.zero;
+                int v = matchLenVals[i];
+                b.onClick.AddListener(() => SetMatchLen(v));
+                matchLenBtns[i] = b;
+            }
+            RefreshMatchLenButtons();
+
             var playBtn = MakeButton(infoPanel.transform, "play", "PLAY", 0, 0, 300, 64, 22, new Color(0.95f, 0.65f, 0.05f));
             var prt2 = playBtn.GetComponent<RectTransform>();
             prt2.anchorMin = new Vector2(0.25f, 0.02f); prt2.anchorMax = new Vector2(0.75f, 0.12f);
             prt2.offsetMin = Vector2.zero; prt2.offsetMax = Vector2.zero;
-            playBtn.onClick.AddListener(() => { HideInfo(); Show(); });
+            playBtn.onClick.AddListener(() => { if (UI != null) UI.StartMatchSet("dominoes", matchLen); HideInfo(); Show(); });
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 0, 0, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             var crt = closeBtn.GetComponent<RectTransform>();
             crt.anchorMin = new Vector2(0.90f, 0.88f); crt.anchorMax = new Vector2(0.97f, 0.96f);
@@ -442,6 +474,7 @@ namespace TienLen.MiniGames.Dominoes
             RefreshCoins();
             RefreshProfileAvatar();
             SetStatus("");
+            RefreshTally();
         }
         public void Hide() { if (panel != null) panel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
@@ -458,6 +491,43 @@ namespace TienLen.MiniGames.Dominoes
         }
 
         private void SetStatus(string s) { if (statusText != null) statusText.text = s; }
+
+        // Live set tally in the top bar: shown only while a match set is active.
+        private void RefreshTally()
+        {
+            if (tallyText == null) return;
+            if (UI != null && UI.MatchSetActive)
+            {
+                tallyText.gameObject.SetActive(true);
+                tallyText.text = UI.MatchSetTallyText();
+            }
+            else tallyText.gameObject.SetActive(false);
+        }
+
+        // Match-length selector (info panel): selected button gold, others dark.
+        private void RefreshMatchLenButtons()
+        {
+            for (int i = 0; i < matchLenBtns.Length; i++)
+            {
+                var b = matchLenBtns[i];
+                if (b == null) continue;
+                var img = b.GetComponent<Image>();
+                if (img == null) continue;
+                Color c = matchLenVals[i] == matchLen ? new Color(0.95f, 0.65f, 0.05f) : new Color(0.25f, 0.3f, 0.4f);
+                Color ic;
+                img.sprite = CardView.ButtonSpriteFor(c, out ic);
+                img.color = ic;
+            }
+        }
+
+        private void SetMatchLen(int len)
+        {
+            matchLen = len;
+            PlayerPrefs.SetInt("tienlen_matchlen_dominoes", len);
+            PlayerPrefs.Save();
+            RefreshMatchLenButtons();
+        }
+
         private string FormatTime(float t) { int s = (int)t; return string.Format("{0}:{1:00}", s / 60, s % 60); }
 
         // ---------- game flow ----------
@@ -473,6 +543,7 @@ namespace TienLen.MiniGames.Dominoes
             if (engine.CurrentPlayer == 0)
                 SetStatus((IsKh ? "វេនរបស់អ្នក — " : "Your turn - ") + botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " started with ") + engine.OpeningTile);
             if (UI != null) UI.HideMiniGameResult();
+            RefreshTally();
             Rebuild();
         }
 
@@ -481,6 +552,9 @@ namespace TienLen.MiniGames.Dominoes
             SetStatus(winner == 0
                 ? (IsKh ? "អ្នកឈ្នះ!" : "You win!")
                 : botNames[winner] + (IsKh ? " ឈ្នះ" : " wins"));
+            // Record this game in the match set BEFORE the result panel shows the tally.
+            if (UI != null) UI.RecordMatchGame(winner == 0, false);
+            RefreshTally();
             // Free play: no coins change hands yet (win reward still undecided).
             if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : 0);
         }
@@ -853,7 +927,7 @@ namespace TienLen.MiniGames.Dominoes
 
             if (Hit(profileBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.OpenProfile(); return; }
             if (Hit(coinsBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.OpenGetCoins(); return; }
-            if (Hit(exitBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.ReturnToLobby(); return; }
+            if (Hit(exitBtn, pos)) { lastHandledTap = Time.time; if (UI != null) { UI.EndMatchSet(); UI.ReturnToLobby(); } return; }
             if (Hit(settingsBtn, pos)) { lastHandledTap = Time.time; if (UI != null) UI.OpenSettings(); return; }
             if (passBtn != null && passBtn.interactable && Hit(passBtn, pos)) { lastHandledTap = Time.time; OnPass(); return; }
             if (drawBtn != null && drawBtn.interactable && Hit(drawBtn, pos)) { lastHandledTap = Time.time; OnDraw(); return; }
