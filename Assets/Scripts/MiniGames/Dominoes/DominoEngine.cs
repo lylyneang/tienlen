@@ -37,8 +37,9 @@ namespace TienLen.MiniGames.Dominoes
     {
         public DominoTile Tile;
         // flipped == true means the tile is shown B|A instead of A|B.
-        // Left end: the tile's RIGHT side is the open value.
-        // Right end: the tile's LEFT side is the open value.
+        // Left end: the tile's LEFT (outer) side is the open value.
+        // Right end: the tile's RIGHT (outer) side is the open value.
+        // (The inner sides touch the neighbouring tile and are closed.)
         public bool Flipped;
     }
 

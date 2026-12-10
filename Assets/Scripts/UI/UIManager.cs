@@ -18,7 +18,7 @@ namespace TienLen.UI
     public class UIManager : MonoBehaviour
     {
         public GameManager Game;
-        private Text messageText, coinText, menuCoinText, opponentsText, turnText, levelText;
+        private Text messageText, coinText, menuCoinText, opponentsText, turnText, levelText, tienlenTallyText;
         private Transform tableArea, handArea;
         private Vector2 tableHomePos; private bool tableHomeSet;
         private Coroutine tableSlideCo;
@@ -396,6 +396,13 @@ namespace TienLen.UI
             tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
+            // Live match-set tally (O5): same format as Snooker / Dominoes /
+            // Ouk, top-left of the table screen where the wood is empty
+            // (top-right holds Settings / Exit, top-centre holds Bot 2's
+            // seat). Hidden when no set is active; refreshed in RefreshAll.
+            tienlenTallyText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleLeft); tienlenTallyText.fontStyle = FontStyle.Bold; tienlenTallyText.color = new Color(1f, 0.85f, 0.4f);
+            Place(tienlenTallyText.transform, new Vector2(0.008f, 0.905f), new Vector2(0.40f, 0.98f));
+            tienlenTallyText.gameObject.SetActive(false);
             turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.265f), new Vector2(0.70f, 0.325f));
             turnImg = MakePanel(canvasGo.transform, Color.white, null); turnImg.preserveAspect = true; turnImg.raycastTarget = false; Place(turnImg.transform, new Vector2(0.22f, 0.26f), new Vector2(0.78f, 0.33f)); turnImg.gameObject.SetActive(false);
 
@@ -2424,6 +2431,7 @@ namespace TienLen.UI
         {
             if (coinText == null) return;
             coinText.text = FmtCoins(CoinWallet.Balance);
+            RefreshTienlenTally();
             if (menuCoinText != null) menuCoinText.text = Kh ? FmtCoins(CoinWallet.Balance) : "Coins: " + FmtCoins(CoinWallet.Balance);
             if (getCoinsBalanceText != null) getCoinsBalanceText.text = "COIN BALANCE: " + FmtCoins(CoinWallet.Balance);
             if (levelText != null) levelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
@@ -2465,6 +2473,21 @@ namespace TienLen.UI
                 turnText.text = active ? (mustPlayThree ? "Your turn - you MUST play the 3 of Spades" : "Your turn") : "";
             }
             if (playButton) playButton.interactable = active; if (passButton) passButton.interactable = active;
+        }
+        // Live set tally on the Tien Len table (O5): same text as the
+        // mini-games' RefreshTally — shown only while a match set is
+        // active, using the shared MatchSetTallyText(). Called from
+        // RefreshAll, which already runs on game start, after every
+        // play / pass (each trick) and on game over.
+        void RefreshTienlenTally()
+        {
+            if (tienlenTallyText == null) return;
+            if (MatchSetActive)
+            {
+                tienlenTallyText.gameObject.SetActive(true);
+                tienlenTallyText.text = MatchSetTallyText();
+            }
+            else tienlenTallyText.gameObject.SetActive(false);
         }
         public void ShowMessage(string msg) { if (messageText) messageText.text = Kh ? TranslateMsg(msg) : msg; }
         // Khmer versions of GameManager's (English) message templates. These

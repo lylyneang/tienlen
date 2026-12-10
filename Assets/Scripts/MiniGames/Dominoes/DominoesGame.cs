@@ -541,7 +541,10 @@ namespace TienLen.MiniGames.Dominoes
                 ? (IsKh ? "អ្នកចាប់ផ្តើមជាមួយ " : "You start with ") + engine.OpeningTile
                 : botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " starts with ") + engine.OpeningTile);
             if (engine.CurrentPlayer == 0)
-                SetStatus((IsKh ? "វេនរបស់អ្នក — " : "Your turn - ") + botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " started with ") + engine.OpeningTile);
+                SetStatus((IsKh ? "វេនរបស់អ្នក — " : "Your turn - ") + botNames[engine.OpeningPlayer] + (IsKh ? " ចាប់ផ្តើមជាមួយ " : " started with ") + engine.OpeningTile
+                    + (engine.HasPlayable(0)
+                        ? (IsKh ? " — ចុចបៀរដែលភ្លឺ" : " - tap the glowing tile")
+                        : (IsKh ? " — គ្មានបៀរត្រូវគ្នា ចុច PASS" : " - no matching tile, tap PASS")));
             if (UI != null) UI.HideMiniGameResult();
             RefreshTally();
             Rebuild();
@@ -571,13 +574,28 @@ namespace TienLen.MiniGames.Dominoes
         private void AdvanceTurn()
         {
             engine.AdvanceTurn();
-            if (engine.CurrentPlayer == 0) SetStatus(IsKh ? "វេនរបស់អ្នក" : "Your turn");
+            if (engine.CurrentPlayer == 0) SetStatus(YourTurnStatus());
             else
             {
                 botTimer = 0.9f;
                 SetStatus(botNames[engine.CurrentPlayer] + (IsKh ? " កំពុងលេង..." : " is thinking..."));
             }
             Rebuild();
+        }
+
+        // D2: the human's turn status always says what to do next. In v7 it
+        // just said "Your turn" while PASS and DRAW were both greyed out,
+        // so a player who had misread their hand sat stuck for 16+ s with
+        // no move in sight and only EXIT as an escape. Now the line names
+        // the action: play the glowing tile, DRAW, or PASS.
+        private string YourTurnStatus()
+        {
+            string base_ = IsKh ? "វេនរបស់អ្នក" : "Your turn";
+            if (engine.HasPlayable(0))
+                return base_ + (IsKh ? " — ចុចបៀរដែលភ្លឺ" : " - tap the glowing tile");
+            if (engine.Boneyard.Count > 0)
+                return base_ + (IsKh ? " — គ្មានបៀរត្រូវគ្នា ចុច DRAW" : " - no matching tile, tap DRAW");
+            return base_ + (IsKh ? " — គ្មានបៀរត្រូវគ្នា ចុច PASS" : " - no matching tile, tap PASS");
         }
 
         private void BotTurn()
@@ -830,7 +848,14 @@ namespace TienLen.MiniGames.Dominoes
                 var bg = go.AddComponent<Image>();
                 bg.sprite = DominoTileSprites.TileSprite(t.A, t.B);
                 bool selected = i == selIndex;
-                bg.color = selected ? new Color(1f, 0.93f, 0.55f) : Color.white;
+                // D2: playable tiles glow green on the human's turn, so a
+                // playable tile can never be missed (v7: a playable 4|6
+                // was misread as 6|6 and the player sat stuck with PASS
+                // greyed out, believing no move existed).
+                bool playable = !engine.GameOver && engine.CurrentPlayer == 0
+                    && (engine.CanPlayOn(t, DominoEnd.Left) || engine.CanPlayOn(t, DominoEnd.Right));
+                bg.color = selected ? new Color(1f, 0.93f, 0.55f)
+                    : playable ? new Color(0.62f, 1f, 0.62f) : Color.white;
                 float lift = selected ? 12f : 0f;
                 // Bottom-anchored: the hand is always on screen (was
                 // PlacePx y=HandY 950 — below the visible area on any

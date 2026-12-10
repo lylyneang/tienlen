@@ -102,7 +102,9 @@ namespace TienLen.MiniGames
         // Speed is measured in table units / second, so the threshold
         // is the same on every phone regardless of screen pixels.
         // Defect #1/#2 fix: a drag's meaning is decided on the press
-        // that starts it (dragMode) by a UI raycast (PointerTargetAt),
+        // that starts it (dragMode) by pure geometry — button rects,
+        // then the cue-grab test, then the felt (v8: the old UI-raycast
+        // version swallowed presses on the cue butt over the felt) —
         // never by "inside tableRect" — the bottom-row buttons overlap
         // the felt on short screens, so a SHOOT tap used to swing the
         // aim toward the button before OnShoot fired. While dragging,
@@ -225,6 +227,16 @@ namespace TienLen.MiniGames
         private GameObject cuePopup;
         private Button cueBtn;
         private Button nudgeLeftBtn, nudgeRightBtn; // fine-aim nudge (item 5)
+        // Nudge hold-to-repeat (v8 fix for D1): holding < / > keeps
+        // rotating 0.5 deg per step, so the buttons are a real fallback
+        // when the aim is stuck far off — a plain tap is still exactly
+        // one 0.5 deg step from the button's own onClick; the repeat
+        // only starts after NudgeRepeatDelay, so a tap never
+        // double-steps.
+        private int nudgeHeldDir;              // -1 / 0 / +1 while a nudge button is held
+        private float nudgeNextRepeat = -1f;   // next repeat step time while held
+        private const float NudgeRepeatDelay = 0.35f;    // hold this long before repeating
+        private const float NudgeRepeatInterval = 0.12f; // then one 0.5 deg step per interval
         private Image[] infoCueFrames = new Image[4];
         private Image[] popupCueFrames = new Image[4];
         // Round 8: safe-area layout (ComputeSafeLayout, used by both
@@ -821,15 +833,31 @@ namespace TienLen.MiniGames
             var drag = new EventTrigger.Entry { eventID = EventTriggerType.Drag };
             drag.callback.AddListener((data) => { OnSpinDotPointer((PointerEventData)data); });
             trigger.triggers.Add(drag);
-            // Bilingual hint (round 9): Neang plays in English mode and
-            // asked what SPIN means, so the Khmer translation sits next
-            // to the English in BOTH modes. The hint must use the Khmer
-            // font explicitly — the English runtime font has no Khmer
-            // glyphs and would render the Khmer as blank boxes.
-            string hint = "Top: follow - ខាងលើ៖ រត់ទៅមុខ\nBottom: draw - ខាងក្រោម៖ ថយក្រោយ\nSides: english - ចំហៀង៖ បត់";
-            var hintText = MakeText(spinDialog.transform, hint, 20, TextAnchor.MiddleLeft);
-            if (KhFont != null) hintText.font = KhFont;
-            PlacePx(hintText.transform, 900 + ox, 395, 440, 160); spinHintRt = hintText.transform;
+            // Bilingual hint (round 9, v8 fix for D4): the Khmer was
+            // dynamic Text and Unity's Khmer shaping broke the
+            // subscript clusters. The Khmer parts are now pre-rendered
+            // label PNGs (Labels/kh_spin_*, PIL + Noto Sans Khmer —
+            // same as every other Khmer label); the English parts stay
+            // dynamic text. One row per line — English left, Khmer
+            // image right — inside a container, so ApplyOx only
+            // re-places the container (spinHintRt).
+            var hintGo = new GameObject("SpinHint"); hintGo.transform.SetParent(spinDialog.transform, false);
+            PlacePx(hintGo.transform, 900 + ox, 395, 440, 160); spinHintRt = hintGo.transform;
+            string[] spinEn = { "Top: follow -", "Bottom: draw -", "Sides: english -" };
+            string[] spinKh = { "spin_top", "spin_bottom", "spin_sides" };
+            for (int i = 0; i < 3; i++)
+            {
+                float rowY = i * 52f;
+                var en = MakeText(hintGo.transform, spinEn[i], 20, TextAnchor.MiddleLeft);
+                PlacePx(en.transform, 0, rowY, 180, 44);
+                var sp = LabelSprite(spinKh[i]);
+                if (sp != null)
+                {
+                    var im = MakePanel(hintGo.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false;
+                    float iw = 32f * sp.texture.width / Mathf.Max(1, sp.texture.height);
+                    PlacePx(im.transform, 182, rowY + 6, Mathf.Min(iw, 256f), 32);
+                }
+            }
             var centreBtn = MakeButton(spinDialog.transform, null, "CENTRE\nកណ្តាល", 920 + ox, 560, 170, 60, 18, new Color(0.38f, 0.09f, 0.09f));
             spinCentreRt = centreBtn.transform;
             var centreT = centreBtn.GetComponentInChildren<Text>(); if (centreT != null && KhFont != null) centreT.font = KhFont;
@@ -1335,22 +1363,25 @@ namespace TienLen.MiniGames
             cueBtn.onClick.AddListener(() => { SoundManager.Click(); if (cuePopup != null) cuePopup.SetActive(!cuePopup.activeSelf); });
             // Fine-aim nudge buttons (item 5): rotate the aim by a small
             // fixed step per tap (exactly FineAimStepDeg, one onClick per
-            // tap — a Button never repeats while held). They sit in the
-            // right control column under SPIN (see PlaceRightCol). What
-            // keeps a tap on them from disturbing the aim is the
-            // Update() raycast guard (PointerTargetAt), not their
-            // position: the old "outside tableRect" assumption was
-            // wrong, and a tap here used to swing the aim toward the
-            // button (defect #1/#2: ~144 deg from one tap). Key is null
-            // so no Khmer label sprite replaces the "<" / ">" glyph.
+            // tap) and keep stepping while held (AddNudgeHold, v8 D1
+            // fallback). They sit in the right control column under
+            // SPIN (see PlaceRightCol). What keeps a tap on them from
+            // disturbing the aim is the Update() button-rect check
+            // (PressOnControl), not their position: the old "outside
+            // tableRect" assumption was wrong, and a tap here used to
+            // swing the aim toward the button (defect #1/#2: ~144 deg
+            // from one tap). Key is null so no Khmer label sprite
+            // replaces the "<" / ">" glyph.
             nudgeLeftBtn = MakeButton(panel.transform, null, "<", 1716, 757, 76, 56, 28, new Color(0.38f, 0.09f, 0.09f));
             nudgeLeftRt = nudgeLeftBtn.transform;
             var nudgeLT = nudgeLeftBtn.GetComponentInChildren<Text>(); if (nudgeLT != null) nudgeLT.color = new Color(1f, 0.85f, 0.4f);
             nudgeLeftBtn.onClick.AddListener(() => NudgeAim(-FineAimStepDeg));
+            AddNudgeHold(nudgeLeftBtn, -1);
             nudgeRightBtn = MakeButton(panel.transform, null, ">", 1800, 757, 76, 56, 28, new Color(0.38f, 0.09f, 0.09f));
             nudgeRightRt = nudgeRightBtn.transform;
             var nudgeRT = nudgeRightBtn.GetComponentInChildren<Text>(); if (nudgeRT != null) nudgeRT.color = new Color(1f, 0.85f, 0.4f);
             nudgeRightBtn.onClick.AddListener(() => NudgeAim(FineAimStepDeg));
+            AddNudgeHold(nudgeRightBtn, 1);
             // SPIN button (lead 3): opens the spin dialog (big cue ball
             // + draggable red dot). Right control column, under CUE.
             // Gold when a spin is set, grey when centred (see
@@ -1866,22 +1897,35 @@ namespace TienLen.MiniGames
             RefreshScore(); // turn text: PRACTICE in practice mode
             UpdateGuide();
         }
-        // RESIGN (defect #4): abandon the current game and return to the
-        // info panel for a fresh game (opponent choice + Practice). No
-        // coin change, no results panel: the game simply never finished.
-        // NewGame resets everything (balls, turn, bot timer, spin) and
-        // shows the info panel, so resigning mid-roll or during the
-        // bot's aim display is safe too. Once the game is over this does
-        // nothing — the results panel owns PLAY AGAIN / LOBBY then.
+        // RESIGN (v8 fix for D5): abandoning the current game LOSES it.
+        // A real game records the loss in the match set (same API as a
+        // played loss) and shows the same results panel as losing a
+        // game, with the live tally — no coin change (coinsDelta 0).
+        // EndMatchSet is NOT called: the set stays alive so PLAY AGAIN
+        // continues it and the tally survives. The bot / balls are
+        // stopped first so nothing fires after the panel opens.
+        // Practice has no set and no loss to record, so it keeps the
+        // old behaviour: back to the info panel, nothing recorded.
+        // Once the game is over this does nothing — the results panel
+        // owns PLAY AGAIN / LOBBY then.
         private void ResignGame()
         {
             if (!started || gameOver) return;
-            // Abandon the match set too: resigning ends the set with NO
-            // game recorded — resigning today never showed a result or
-            // a loss (no ShowMiniGameResult, no coin change), and that
-            // behaviour is kept: the game simply never finished.
-            if (UI != null) UI.EndMatchSet();
-            NewGame();
+            if (practice)
+            {
+                NewGame();
+                return;
+            }
+            gameOver = true;
+            simulating = false; botAiming = false; botTimer = -1f;
+            for (int i = 0; i < BALLS; i++) vel[i] = Vector2.zero;
+            HideAim();
+            SetStatus(IsKh ? "អ្នកចុះចាញ់ — បុតឈ្នះ" : "You resigned - Bot wins");
+            SetLastShot(IsKh ? "ចុងក្រោយ៖ អ្នកចុះចាញ់" : "Last: You resigned");
+            SoundManager.Lose();
+            if (UI != null) UI.RecordMatchGame(false, false);
+            RefreshTally();
+            if (UI != null) UI.ShowMiniGameResult(false, 0);
         }
 
         private void UpdatePowerFill()
@@ -1932,22 +1976,6 @@ namespace TienLen.MiniGames
             Vector2 ab = s1 - s0;
             float t = Mathf.Clamp01(Vector2.Dot(tablePos - s0, ab) / ab.sqrMagnitude);
             return Vector2.Distance(tablePos, s0 + ab * t);
-        }
-        // Did the press land on a Button? The raycast in
-        // PointerTargetAt lumps buttons in with "Other", so a SHOOT /
-        // CUE / SPIN tap and an empty-space tap look the same there —
-        // this separates them, so a button tap never starts an aim
-        // drag (defect #1) while a butt grab off the felt still can.
-        private bool PressHitsButton(Vector2 screenPos)
-        {
-            if (EventSystem.current == null) return false;
-            var ped = new PointerEventData(EventSystem.current);
-            ped.position = screenPos;
-            var results = new List<RaycastResult>();
-            EventSystem.current.RaycastAll(ped, results);
-            foreach (var r in results)
-                if (r.gameObject.GetComponent<Button>() != null) return true;
-            return false;
         }
         private void UpdateGuide()
         {
@@ -2058,6 +2086,26 @@ namespace TienLen.MiniGames
             aimDir = RotateVec(aimDir, deg).normalized;
             UpdateGuide();
         }
+        // Hold-to-repeat wiring for a nudge button (v8 D1): PointerDown
+        // arms the repeat (first step after NudgeRepeatDelay), PointerUp
+        // / PointerExit disarms it. The tap itself still steps exactly
+        // once via the button's onClick — the repeat never fires for a
+        // quick tap, so a tap can never double-step. Same EventTrigger
+        // pattern as the spin-dialog ball drag.
+        private void AddNudgeHold(Button b, int dir)
+        {
+            if (b == null) return;
+            var trigger = b.gameObject.AddComponent<EventTrigger>();
+            var downEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+            downEv.callback.AddListener((data) => { nudgeHeldDir = dir; nudgeNextRepeat = Time.time + NudgeRepeatDelay; });
+            trigger.triggers.Add(downEv);
+            var upEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+            upEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; });
+            trigger.triggers.Add(upEv);
+            var exitEv = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            exitEv.callback.AddListener((data) => { nudgeHeldDir = 0; nudgeNextRepeat = -1f; });
+            trigger.triggers.Add(exitEv);
+        }
         private static Vector2 RotateVec(Vector2 v, float deg)
         {
             float r = deg * Mathf.Deg2Rad; float c = Mathf.Cos(r), s = Mathf.Sin(r);
@@ -2070,46 +2118,41 @@ namespace TienLen.MiniGames
             fineAimHintShown = true;
             SetStatus(IsKh ? "អូសយឺតៗ = កំណត់លម្អិត" : "Slow drag = fine aim");
         }
-        // What is under the pointer: the table felt, the power bar, or
-        // other UI. A UI raycast (not a tableRect test) decides: the
-        // bottom-row buttons overlap the felt on short screens, so
-        // "inside tableRect" wrongly called a SHOOT tap a table tap
-        // (defect #1). The raycast returns hits front-to-back; the first
-        // hit that matters wins. Buttons and the power bar block; pocket
-        // rings, trim, the tray and the will-hit label are non-interactive
-        // decoration and are skipped, so aiming still works when the
-        // finger is over a pocket. Dialogs / the info panel block too
-        // (their full-screen dim backgrounds), which is what also stops
-        // an open/close tap on SPIN or CUE from swinging the aim.
-        private enum PointerTarget { Other, Table, PowerBar }
-        private PointerTarget PointerTargetAt(Vector2 screenPos)
+        // Did the press land on one of this room's own live control
+        // buttons? Explicit rect test, NOT a canvas-wide UI raycast.
+        // v8 fix for D1: the old PressHitsButton raycast ran BEFORE the
+        // cue-grab test and could be tripped by any Button overlapping
+        // the press anywhere in the canvas hierarchy, so a press on the
+        // visible cue butt over the felt was swallowed as "a button
+        // tap" and the aim froze exactly as observed in v7 (all four
+        // failed press points sit 1-10 units from the cue centre-line,
+        // far inside the 60-unit grab tolerance — the grab test itself
+        // was never the problem). Only this room's own buttons block a
+        // grab now, so a press on the visible cue grabs it anywhere —
+        // over the felt, over the rim, or off the table. Buttons still
+        // win when the butt lies underneath one of them (a SHOOT tap
+        // must never start an aim drag). Pocket rings, trim, the tray
+        // and the will-hit label are decoration with no Button, so they
+        // never block. Dialogs / the info panel need no check here:
+        // Update() already returns early while cuePopup / spinDialog
+        // are open, and started is false while the info panel is up.
+        private bool PressOnControl(Vector2 screenPos)
         {
-            if (EventSystem.current == null)
-            {
-                // No EventSystem (should never happen while buttons work):
-                // fall back to the rect test, minus the power bar.
-                if (tableRect == null) return PointerTarget.Other;
-                if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, screenPos, null)) return PointerTarget.PowerBar;
-                return RectTransformUtility.RectangleContainsScreenPoint(tableRect, screenPos, null) ? PointerTarget.Table : PointerTarget.Other;
-            }
-            var ped = new PointerEventData(EventSystem.current);
-            ped.position = screenPos;
-            var results = new List<RaycastResult>();
-            EventSystem.current.RaycastAll(ped, results);
-            foreach (var r in results)
-            {
-                GameObject go = r.gameObject;
-                if (tableRect != null && go == tableRect.gameObject) return PointerTarget.Table;
-                if (go.GetComponent<Button>() != null) return PointerTarget.Other;
-                if (powerBarRt != null && go == powerBarRt.gameObject) return PointerTarget.PowerBar;
-                if (go == panel) return PointerTarget.Other;
-                if (spinDialog != null && go == spinDialog) return PointerTarget.Other;
-                if (cuePopup != null && go == cuePopup) return PointerTarget.Other;
-                if (infoPanel != null && go == infoPanel) return PointerTarget.Other;
-                if (howToPanel != null && go == howToPanel) return PointerTarget.Other;
-                // Anything else is decoration over the felt: keep scanning.
-            }
-            return PointerTarget.Other;
+            return PressOnButton(shootBtn, screenPos) || PressOnButton(cueBtn, screenPos)
+                || PressOnButton(spinBtn, screenPos) || PressOnButton(nudgeLeftBtn, screenPos)
+                || PressOnButton(nudgeRightBtn, screenPos) || PressOnButton(resignBtn, screenPos)
+                || PressOnButton(exitBtn, screenPos) || PressOnButton(settingsBtn, screenPos)
+                || PressOnButton(profileBtn, screenPos) || PressOnButton(coinsBtn, screenPos)
+                || PressOnRect(powerUpRt as RectTransform, screenPos) || PressOnRect(powerDownRt as RectTransform, screenPos);
+        }
+        private bool PressOnButton(Button b, Vector2 screenPos)
+        {
+            if (b == null || !b.gameObject.activeInHierarchy || !b.interactable) return false;
+            return PressOnRect(b.transform as RectTransform, screenPos);
+        }
+        private bool PressOnRect(RectTransform rt, Vector2 screenPos)
+        {
+            return rt != null && RectTransformUtility.RectangleContainsScreenPoint(rt, screenPos, null);
         }
         private void SetPowerFromScreen(Vector2 screenPos)
         {
@@ -2400,6 +2443,17 @@ namespace TienLen.MiniGames
             if (!started || gameOver || !humanTurn) return;
             PositionTargetRing(58f + 4f * Mathf.Sin(Time.time * 4f));
             if (shootBtn != null) shootBtn.interactable = true;
+            // Nudge hold-to-repeat (v8 D1 fallback): while < / > is
+            // held, keep stepping 0.5 deg. Only while no drag is active
+            // (so it can never fight a cue-butt drag) and while a
+            // pointer is actually still down (guards a stale held state
+            // if the panel closed mid-hold).
+            if (nudgeHeldDir != 0 && dragMode == DragMode.None && Time.time >= nudgeNextRepeat
+                && (Input.GetMouseButton(0) || Input.touchCount > 0))
+            {
+                NudgeAim(nudgeHeldDir * FineAimStepDeg);
+                nudgeNextRepeat = Time.time + NudgeRepeatInterval;
+            }
             Vector2 mpos = Vector2.zero; bool down = false, held = false;
             if (Input.touchCount > 0)
             {
@@ -2413,33 +2467,37 @@ namespace TienLen.MiniGames
                 down = Input.GetMouseButtonDown(0); held = Input.GetMouseButton(0);
             }
             if (!down && !held) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
-            // A new press decides what the drag does, by what is actually
-            // under the pointer (defect #1): a press on the CUE grabs the
-            // cue (the back of the cue swings the aim, Neang 2026-12-10),
-            // a press on the felt only tap-aims, a press on the power bar
-            // sets power. A press on any button — SHOOT, CUE, SPIN, the
-            // nudge buttons, EXIT, ... — starts neither, so the button's
-            // own click runs with the aim exactly as displayed. The old
-            // code tested only "inside tableRect", but the bottom row
-            // overlaps the felt (the row is bottom-anchored, the table
-            // ends at y=930 of a 1009-unit canvas on a 943-tall screen),
-            // so a SHOOT tap first swung the aim toward the button and
-            // OnShoot then fired along the swung aim. The drag keeps its
-            // mode until release, so sliding off the table mid-drag (or
-            // onto a button) cannot change what the drag does either.
+            // A new press decides what the drag does (defect #1, v8
+            // fix for D1): the order is power bar -> room buttons ->
+            // CUE grab -> felt tap-to-aim, and every test is pure
+            // geometry (bar/button rects, DistToCue, ScreenToTable) —
+            // no UI raycast anywhere on this path. The old path ran a
+            // canvas-wide raycast (PressHitsButton) before the cue
+            // test, and a press on the visible butt over the felt was
+            // swallowed by it, so the aim froze; the grab test itself
+            // was never wrong (the four failed v7 press points sit
+            // 1-10 units from the cue centre-line, far inside the
+            // 60-unit tolerance). A press on the CUE grabs the cue
+            // (the back of the cue swings the aim, Neang 2026-12-10),
+            // a press on the felt only tap-aims. A press on any room
+            // button starts neither, so the button's own click runs
+            // with the aim exactly as displayed — even when the cue
+            // butt lies underneath the button. The drag keeps its mode
+            // until release, so sliding off the table mid-drag (or onto
+            // a button) cannot change what the drag does either.
             if (down)
             {
-                PointerTarget target = PointerTargetAt(mpos);
-                if (target == PointerTarget.PowerBar)
+                if (powerBarRt != null && RectTransformUtility.RectangleContainsScreenPoint(powerBarRt, mpos, null))
                 {
                     dragMode = DragMode.Power;
                     SetPowerFromScreen(mpos);
                     return;
                 }
-                // Buttons first: a SHOOT / CUE / SPIN tap must never
-                // start an aim drag (defect #1) — even when the cue
-                // butt happens to lie underneath the button.
-                if (PressHitsButton(mpos)) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+                // Room buttons first (explicit rects — see
+                // PressOnControl): a SHOOT / CUE / SPIN tap must never
+                // start an aim drag, even when the cue butt happens to
+                // lie underneath the button.
+                if (PressOnControl(mpos)) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
                 // Grab the cue (Neang 2026-12-10: the FRONT of the cue
                 // determines the position, the BACK is what you drag to
                 // adjust). The butt often sticks out past the table
@@ -2461,23 +2519,17 @@ namespace TienLen.MiniGames
                     lastAimTime = Time.time;
                     return;
                 }
-                if (target == PointerTarget.Table)
-                {
-                    // Tap-to-aim (Neang 2026-12-10: the FRONT of the
-                    // cue determines the position): a tap on the felt
-                    // points the cue tip at the tap. The drag no longer
-                    // starts here — rotating the aim is done by
-                    // dragging the back of the cue (above).
-                    Vector2 tp0 = ScreenToTable(mpos);
-                    if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
-                    Vector2 d0 = tp0 - pos[0];
-                    if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
-                    dragMode = DragMode.None;
-                    aiming = false;
-                    lastAimTime = -1f;
-                    return;
-                }
-                // Off the felt and not on the cue: nothing to do.
+                // Tap-to-aim (Neang 2026-12-10: the FRONT of the cue
+                // determines the position): a tap on the felt points
+                // the cue tip at the tap. ScreenToTable returns (-1,-1)
+                // off the felt, so this only fires on the felt. The
+                // drag no longer starts here — rotating the aim is done
+                // by dragging the back of the cue (above) or the < >
+                // nudge buttons.
+                Vector2 tp0 = ScreenToTable(mpos);
+                if (tp0.x < 0) { aiming = false; dragMode = DragMode.None; lastAimTime = -1f; return; }
+                Vector2 d0 = tp0 - pos[0];
+                if (d0.magnitude > 5f) { aimDir = d0.normalized; UpdateGuide(); }
                 dragMode = DragMode.None;
                 aiming = false;
                 lastAimTime = -1f;
