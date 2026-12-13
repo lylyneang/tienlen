@@ -5,7 +5,7 @@ using TienLen.Game;
 
 namespace TienLen.Monetization
 {
-    // REAL Unity Ads integration (com.unity.ads 4.22.0, Advertisement Legacy API).
+    // REAL Unity Ads integration (com.unity.ads 4.17.0, Advertisement Legacy API).
     //
     // IDs are Neang's own, from Unity Cloud project "Tien Len":
     //   Unity Project ID : f2ce6199-7131-43e1-ae07-9e5ef1ae5b56
