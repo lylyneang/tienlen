@@ -67,10 +67,42 @@ namespace TienLen.Monetization
         // Slow-network retries: one failed init/load at boot must not
         // leave ads dead for the whole session (Neang 2026-12-13:
         // Watch Ad never popped up on his phone).
-        private int _initRetries = 0;
         private int _rewardedLoadRetries = 0;
         private int _interstitialLoadRetries = 0;
         private int _bannerLoadRetries = 0;
+        // Init watchdog (v15): with SDK 4.17.0 on Neang's phone,
+        // NEITHER init callback ever fires (v14 screenshots: stuck
+        // "initializing" forever), so the failure-retry never
+        // triggers and ads stay dead for the whole session. If no
+        // callback arrives within InitWatchdogSeconds, reset and
+        // retry with backoff; after the fast retries keep retrying
+        // every 60s so a slow/blocked network can still recover
+        // mid-session without an app restart.
+        private const float InitWatchdogSeconds = 15f;
+        private int _initAttempts = 0;
+        private float _initAttemptStartTime = 0f;
+        public int InitAttempts { get { return _initAttempts; } }
+        // Native SDK version as reported by the SDK itself; shown in
+        // Settings so a screenshot proves which native library the
+        // APK actually contains (v14 shipped with NO native ads
+        // library at all after the 4.17.0 package upgrade).
+        public string SdkVersion { get { return Advertisement.version; } }
+        // Init state with attempt/elapsed for the diagnostics UI,
+        // e.g. "initializing (try 3, 7s)".
+        public string InitStateDisplay
+        {
+            get
+            {
+                if (InitState == "initializing")
+                {
+                    int secs = Mathf.Max(0, (int)(Time.realtimeSinceStartup - _initAttemptStartTime));
+                    return "initializing (try " + _initAttempts + ", " + secs + "s)";
+                }
+                if (InitState == "failed" && _initAttempts > 0)
+                    return "failed (try " + _initAttempts + ")";
+                return InitState;
+            }
+        }
 
         // A rewarded request made before the ad finished loading is remembered
         // and shown as soon as the load completes.
@@ -170,12 +202,57 @@ namespace TienLen.Monetization
             _rewardedLoaded = true;
             Debug.Log("[Ads] Editor mode: ads simulated (real ads run on Android/iOS builds). TestMode=" + TestMode);
 #else
+            CancelInvoke(nameof(Initialize)); // a manual call supersedes any scheduled retry
             _initializing = true;
+            _initAttempts++;
+            _initAttemptStartTime = Time.realtimeSinceStartup;
             InitState = "initializing";
             string gameId = CurrentGameId;
-            Debug.Log("[Ads] Initializing Unity Ads, Game ID " + gameId + ", TestMode=" + TestMode);
+            Debug.Log("[Ads] Initializing Unity Ads, Game ID " + gameId + ", TestMode=" + TestMode + ", attempt " + _initAttempts);
+            CancelInvoke(nameof(InitWatchdog));
+            Invoke(nameof(InitWatchdog), InitWatchdogSeconds);
             Advertisement.Initialize(gameId, TestMode, this);
 #endif
+        }
+
+        // No init callback within InitWatchdogSeconds: the SDK is
+        // hung (seen with 4.17.0 on Neang's phone). Reset so a retry
+        // is possible instead of staying "initializing" forever.
+        private void InitWatchdog()
+        {
+#if UNITY_EDITOR || UNITY_WEBGL
+            return;
+#else
+            if (AdsInitialized || !_initializing) return;
+            // The callback may have been lost even though the SDK
+            // finished: trust the SDK's own flag before declaring
+            // a hang and retrying on top of a live SDK.
+            if (Advertisement.isInitialized)
+            {
+                Debug.LogWarning("[Ads] Init watchdog: SDK reports initialized but callback never arrived; recovering.");
+                OnInitializationComplete();
+                return;
+            }
+            _initializing = false;
+            AdsInitialized = false;
+            InitState = "failed";
+            LastInitError = "no init callback after " + (int)InitWatchdogSeconds + "s (try " + _initAttempts + ")";
+            Debug.LogWarning("[Ads] Init watchdog: " + LastInitError + "; scheduling retry.");
+            ScheduleInitRetry();
+#endif
+        }
+
+        private void ScheduleInitRetry()
+        {
+            // Fast retries first (5,10,20,30,30,30), then every 60s
+            // for the rest of the session: a network that comes back
+            // (or a config endpoint that starts answering) must
+            // revive ads without an app restart.
+            float delay = _initAttempts <= 6
+                ? Mathf.Min(5f * (1 << Mathf.Max(0, _initAttempts - 1)), 30f)
+                : 60f;
+            CancelInvoke(nameof(Initialize));
+            Invoke(nameof(Initialize), delay);
         }
 
         // ---------------------------------------------------------------
@@ -183,8 +260,9 @@ namespace TienLen.Monetization
         // ---------------------------------------------------------------
         public void OnInitializationComplete()
         {
+            CancelInvoke(nameof(InitWatchdog));
+            CancelInvoke(nameof(Initialize)); // kill any scheduled retry
             _initializing = false;
-            _initRetries = 0;
             AdsInitialized = true;
             InitState = "initialized";
             LastInitError = "";
@@ -196,6 +274,7 @@ namespace TienLen.Monetization
 
         public void OnInitializationFailed(UnityAdsInitializationError error, string message)
         {
+            CancelInvoke(nameof(InitWatchdog));
             _initializing = false;
             AdsInitialized = false;
             InitState = "failed";
@@ -204,7 +283,9 @@ namespace TienLen.Monetization
             FailPendingRewarded();
             // Retry in the background (slow connection at boot is the
             // usual cause) so the next Watch Ad tap can succeed.
-            if (_initRetries < 6) { _initRetries++; Invoke(nameof(Initialize), 5f); }
+            // Never give up entirely: after the fast retries,
+            // ScheduleInitRetry keeps trying every 60s.
+            ScheduleInitRetry();
         }
 
         // ---------------------------------------------------------------

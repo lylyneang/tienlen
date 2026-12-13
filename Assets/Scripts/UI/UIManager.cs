@@ -2197,13 +2197,14 @@ namespace TienLen.UI
                 if (am == null) txt = "Ads: manager missing";
                 else
                 {
-                    txt = "Ads init: " + am.InitState
+                    txt = "Ads init: " + am.InitStateDisplay
                         + (string.IsNullOrEmpty(am.LastInitError) ? "" : " (" + AsciiOnly(am.LastInitError) + ")")
                         + "\nRewarded loaded: " + (am.RewardedLoaded ? "yes" : "no")
                         + (string.IsNullOrEmpty(am.LastRewardedError) ? "" : " (" + AsciiOnly(am.LastRewardedError) + ")")
                         + "\nBanner: " + am.BannerState
                         + (string.IsNullOrEmpty(am.LastBannerError) ? "" : " (" + AsciiOnly(am.LastBannerError) + ")")
-                        + "\nTestMode: " + (am.TestMode ? "ON" : "OFF") + "  Game ID: " + AdManager.CurrentGameId;
+                        + "\nTestMode: " + (am.TestMode ? "ON" : "OFF") + "  Game ID: " + AdManager.CurrentGameId
+                        + "  SDK: " + am.SdkVersion;
                 }
                 if (adsStatusText.text != txt) adsStatusText.text = txt;
             }
@@ -2214,7 +2215,7 @@ namespace TienLen.UI
                 else if (am.BannerShown) { txt = ""; show = false; }
                 else if (am.BannerState == "error") txt = "Ads banner error: " + AsciiOnly(am.LastBannerError);
                 else if (am.BannerState == "simulated") txt = "Ads loading... (WebGL simulation - real banner on Android)";
-                else txt = "Ads loading... (init: " + am.InitState + ", banner: " + am.BannerState + ")";
+                else txt = "Ads loading... (init: " + am.InitStateDisplay + ", banner: " + am.BannerState + ")";
                 if (bannerStripText.text != txt) bannerStripText.text = txt;
                 if (bannerStripText.gameObject.activeSelf != show) bannerStripText.gameObject.SetActive(show);
             }
