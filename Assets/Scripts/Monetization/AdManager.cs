@@ -79,6 +79,19 @@ namespace TienLen.Monetization
         private bool _wantInterstitialShow = false;
         private bool _wantBannerShow = false;
         private bool _rewardedShowing = false;
+        // Banner lifecycle guards (v14): the native banner is a single
+        // instance. Calling Banner.Load again while one exists (loading,
+        // loaded, shown, or failed with no-fill) makes the SDK answer
+        // "A Banner is already in use, please call destroy before
+        // loading another banner!" (Neang's v13 screenshots). So Load
+        // is only ever called from a clean state, and every error /
+        // hide destroys the native banner before any reload.
+        private bool _bannerLoadInFlight = false;
+        private bool _bannerLoaded = false;
+        private bool _bannerShowing = false;
+        private bool _bannerExists = false; // a native banner was created and not yet destroyed
+        private bool _bannerRetryScheduled = false;
+        private int _bannerGeneration = 0; // bumped on destroy/load so stale callbacks are ignored
 
         // Game ID for the current platform. Editor falls back to the Android ID.
         public static string CurrentGameId
@@ -427,37 +440,56 @@ namespace TienLen.Monetization
                 return;
             }
 
+            // Double-load guards: never call Banner.Load while a banner
+            // is already showing, loading, or waiting out a retry backoff.
+            if (_bannerShowing || BannerState == "shown") return;
+            if (_bannerLoadInFlight) { BannerState = "loading"; return; }
+            if (_bannerRetryScheduled) return;
+
             Advertisement.Banner.SetPosition(BannerPosition.BOTTOM_CENTER);
-            BannerState = "loading";
-            if (Advertisement.Banner.isLoaded)
+            if (_bannerLoaded || Advertisement.Banner.isLoaded)
             {
+                _bannerLoaded = true;
                 ShowBannerNow();
+                return;
             }
-            else
+
+            // Clean slate before every Load: if a previous banner object
+            // still exists natively (e.g. it failed with no-fill), destroy
+            // it first or the SDK refuses with "already in use".
+            if (_bannerExists) DestroyBanner();
+
+            _bannerGeneration++;
+            int gen = _bannerGeneration;
+            _bannerExists = true;
+            _bannerLoadInFlight = true;
+            BannerState = "loading";
+            BannerLoadOptions options = new BannerLoadOptions
             {
-                BannerLoadOptions options = new BannerLoadOptions
-                {
-                    loadCallback = OnBannerLoaded,
-                    errorCallback = OnBannerError
-                };
-                Advertisement.Banner.Load(CurrentBannerPlacement, options);
-            }
+                loadCallback = () => OnBannerLoaded(gen),
+                errorCallback = message => OnBannerError(gen, message)
+            };
+            Advertisement.Banner.Load(CurrentBannerPlacement, options);
 #endif
         }
 
         private void ShowBannerNow()
         {
+            int gen = _bannerGeneration;
             BannerOptions options = new BannerOptions
             {
-                showCallback = OnBannerShown,
-                hideCallback = OnBannerHidden,
+                showCallback = () => OnBannerShown(gen),
+                hideCallback = () => OnBannerHidden(gen),
                 clickCallback = OnBannerClicked
             };
             Advertisement.Banner.Show(CurrentBannerPlacement, options);
         }
 
-        private void OnBannerLoaded()
+        private void OnBannerLoaded(int gen)
         {
+            if (gen != _bannerGeneration) return; // stale callback after destroy/reload
+            _bannerLoadInFlight = false;
+            _bannerLoaded = true;
             BannerState = "loaded";
             LastBannerError = "";
             Debug.Log("[Ads] Banner loaded.");
@@ -465,27 +497,101 @@ namespace TienLen.Monetization
             if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
         }
 
-        private void OnBannerError(string message)
+        private void OnBannerError(int gen, string message)
         {
+            if (gen != _bannerGeneration) return; // stale callback after destroy/reload
+            _bannerLoadInFlight = false;
+            _bannerLoaded = false;
+            _bannerShowing = false;
             BannerState = "error";
             LastBannerError = message;
             Debug.LogWarning("[Ads] Banner error: " + message);
-            if (_wantBannerShow && _bannerLoadRetries < 6) { _bannerLoadRetries++; Invoke(nameof(ShowBanner), 5f); }
+            // The failed banner still exists natively: destroy it now so
+            // the retry Load starts clean (this was the v13 bug: retrying
+            // Load on top of it gave "already in use" forever).
+            DestroyBanner();
+            BannerState = "error"; // keep the error visible during backoff
+            if (_wantBannerShow && _bannerLoadRetries < 6)
+            {
+                _bannerLoadRetries++;
+                float delay = Mathf.Min(5f * (1 << (_bannerLoadRetries - 1)), 30f); // 5,10,20,30,30,30
+                _bannerRetryScheduled = true;
+                Invoke(nameof(RetryBanner), delay);
+            }
         }
 
-        private void OnBannerShown() { BannerState = "shown"; LastBannerError = ""; Debug.Log("[Ads] Banner shown."); }
-        private void OnBannerHidden() { if (BannerState == "shown") BannerState = "hidden"; Debug.Log("[Ads] Banner hidden."); }
+        private void RetryBanner()
+        {
+            _bannerRetryScheduled = false;
+            if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBanner();
+        }
+
+        // Destroy the native banner so the next Load is legal.
+        // com.unity.ads 4.4.2 has no Banner.Destroy() in the C# facade;
+        // the destroy path is Banner.Hide(destroy: true). BUT the Android
+        // implementation only forwards that to the native SDK when a
+        // loaded banner view exists - after a no-fill error there is no
+        // view, so Hide(true) is a no-op and the native banner stays
+        // "in use". Call the native UnityBanners.destroy() directly too.
+        private void DestroyBanner()
+        {
+            _bannerGeneration++; // invalidate any in-flight callbacks
+            _bannerLoadInFlight = false;
+            _bannerLoaded = false;
+            _bannerShowing = false;
+            _bannerExists = false;
+#if UNITY_EDITOR || UNITY_WEBGL
+            return;
+#else
+            if (!AdsInitialized) return;
+            try { Advertisement.Banner.Hide(true); }
+            catch (Exception e) { Debug.LogWarning("[Ads] Banner Hide(destroy) failed: " + e.Message); }
+#if UNITY_ANDROID
+            try
+            {
+                using (var bannersClass = new AndroidJavaClass("com.unity3d.services.banners.UnityBanners"))
+                {
+                    bannersClass.CallStatic("destroy");
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[Ads] Native banner destroy failed: " + e.Message); }
+#endif
+#endif
+        }
+
+        private void OnBannerShown(int gen)
+        {
+            if (gen != _bannerGeneration) return;
+            _bannerShowing = true;
+            BannerState = "shown";
+            LastBannerError = "";
+            Debug.Log("[Ads] Banner shown.");
+        }
+
+        private void OnBannerHidden(int gen)
+        {
+            if (gen != _bannerGeneration) return;
+            _bannerShowing = false;
+            if (BannerState == "shown") BannerState = "hidden";
+            Debug.Log("[Ads] Banner hidden.");
+        }
+
         private void OnBannerClicked() { Debug.Log("[Ads] Banner clicked."); }
 
         public void HideBanner()
         {
             _wantBannerShow = false;
-            if (BannerState != "simulated") BannerState = "hidden";
-            CancelInvoke(nameof(ShowBanner)); // kill any pending retry
+            _bannerLoadRetries = 0; // fresh retry budget next time it shows
+            CancelInvoke(nameof(RetryBanner)); // kill any pending retry
+            _bannerRetryScheduled = false;
 #if UNITY_EDITOR || UNITY_WEBGL
+            if (BannerState != "simulated") BannerState = "hidden";
             Debug.Log("[Ads] Simulated banner hide (Editor) -> no-op");
 #else
-            if (AdsInitialized) Advertisement.Banner.Hide();
+            // Destroy (not just hide) so returning to the lobby reloads
+            // cleanly and can never hit "already in use".
+            DestroyBanner();
+            BannerState = "hidden";
 #endif
         }
     }
