@@ -118,6 +118,19 @@ namespace TienLen.Monetization
         private bool _bannerAllowed = false;
         public bool BannerAllowed { get { return _bannerAllowed; } }
         private bool _rewardedShowing = false;
+        // v17 fullscreen-ad freeze defence (Neang's v16 phone test:
+        // rewarded video played ~3s then froze). Nothing in our code
+        // busy-waits during playback, but the game kept rendering /
+        // animating behind the ad and the banner kept its 30s refresh
+        // + retry timers running - all competing with video decode on
+        // a low-end phone. While a fullscreen ad shows we now: destroy
+        // the banner and suppress its reload, pause game time and
+        // audio, and guarantee resume + pending-state reset on every
+        // exit path (complete / skipped / failed / frozen-then-closed /
+        // callback never arrives).
+        private bool _fullscreenShowing = false;
+        private float _fullscreenStartRealtime = 0f;
+        private Coroutine _fullscreenWatchdog = null;
         // Banner lifecycle guards (v14): the native banner is a single
         // instance. Calling Banner.Load again while one exists (loading,
         // loaded, shown, or failed with no-fill) makes the SDK answer
@@ -392,7 +405,71 @@ namespace TienLen.Monetization
         {
             _wantRewardedShow = false;
             _rewardedLoaded = false; // consumed; reloaded after the show finishes
+            BeginFullscreenAd();
             Advertisement.Show(CurrentRewardedPlacement, this);
+        }
+
+        // Pause the game cleanly while a fullscreen ad plays. Idempotent.
+        private void BeginFullscreenAd()
+        {
+            if (_fullscreenShowing) return;
+            _fullscreenShowing = true;
+            _fullscreenStartRealtime = Time.realtimeSinceStartup;
+            // Banner must not refresh/reload behind the video.
+            CancelInvoke(nameof(RetryBanner));
+            _bannerRetryScheduled = false;
+            DestroyBanner();
+            BannerState = _bannerAllowed ? "idle" : "hidden";
+            Time.timeScale = 0f;
+            AudioListener.pause = true;
+            if (_fullscreenWatchdog != null) StopCoroutine(_fullscreenWatchdog);
+            _fullscreenWatchdog = StartCoroutine(FullscreenWatchdog());
+        }
+
+        // Resume on EVERY exit path. Idempotent; safe to call twice.
+        private void EndFullscreenAd()
+        {
+            if (!_fullscreenShowing) return;
+            _fullscreenShowing = false;
+            if (_fullscreenWatchdog != null) { StopCoroutine(_fullscreenWatchdog); _fullscreenWatchdog = null; }
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBanner();
+        }
+
+        // Last-resort recovery: if the SDK never calls back (frozen ad
+        // force-closed, activity killed), fail the rewarded request and
+        // resume the game instead of leaving it paused forever. Uses
+        // realtime because game time is paused during the ad.
+        private System.Collections.IEnumerator FullscreenWatchdog()
+        {
+            yield return new WaitForSecondsRealtime(90f);
+            if (!_fullscreenShowing) yield break;
+            Debug.LogWarning("[Ads] Fullscreen watchdog: no show callback after 90s, recovering.");
+            _rewardedShowing = false;
+            EndFullscreenAd();
+            if (_pendingRewardedCallback != null) FailPendingRewarded();
+        }
+
+        // If the app returns to the foreground while we still think a
+        // fullscreen ad is showing, the ad activity is gone: give the
+        // SDK a short grace period to deliver its callback, then
+        // recover (no reward - completion was never confirmed).
+        void OnApplicationPause(bool paused)
+        {
+            if (paused || !_fullscreenShowing) return;
+            if (Time.realtimeSinceStartup - _fullscreenStartRealtime < 3f) return;
+            StartCoroutine(ForegroundRecoveryCheck());
+        }
+
+        private System.Collections.IEnumerator ForegroundRecoveryCheck()
+        {
+            yield return new WaitForSecondsRealtime(2f);
+            if (!_fullscreenShowing) yield break; // callback arrived normally
+            Debug.LogWarning("[Ads] App resumed but ad still marked showing; recovering without reward.");
+            _rewardedShowing = false;
+            EndFullscreenAd();
+            if (_pendingRewardedCallback != null) FailPendingRewarded();
         }
 
         private void RewardedWatchdog()
@@ -406,6 +483,7 @@ namespace TienLen.Monetization
 
         private void FailPendingRewarded()
         {
+            EndFullscreenAd();
             CancelInvoke(nameof(RewardedWatchdog));
             _rewardedShowing = false;
             _wantRewardedShow = false;
@@ -416,6 +494,7 @@ namespace TienLen.Monetization
 
         private void CompletePendingRewarded(bool success)
         {
+            EndFullscreenAd();
             CancelInvoke(nameof(RewardedWatchdog));
             _rewardedShowing = false;
             Action<bool> cb = _pendingRewardedCallback;
@@ -459,6 +538,7 @@ namespace TienLen.Monetization
         private void ShowInterstitialAdNow()
         {
             _interstitialLoaded = false; // consumed; reloaded after the show finishes
+            BeginFullscreenAd();
             Advertisement.Show(CurrentInterstitialPlacement, this);
         }
 
@@ -468,6 +548,7 @@ namespace TienLen.Monetization
         public void OnUnityAdsShowComplete(string adUnitId, UnityAdsShowCompletionState showCompletionState)
         {
             Debug.Log("[Ads] Show complete: " + adUnitId + " (" + showCompletionState + ")");
+            EndFullscreenAd();
             if (adUnitId == CurrentRewardedPlacement)
             {
                 // Reward only when the player watched to the end.
@@ -482,6 +563,7 @@ namespace TienLen.Monetization
         public void OnUnityAdsShowFailure(string adUnitId, UnityAdsShowError error, string message)
         {
             Debug.LogWarning("[Ads] Show failed " + adUnitId + ": " + error + " - " + message);
+            EndFullscreenAd();
             if (adUnitId == CurrentRewardedPlacement)
             {
                 CompletePendingRewarded(false);
@@ -541,6 +623,7 @@ namespace TienLen.Monetization
             return;
 #else
             _wantBannerShow = true;
+            if (_fullscreenShowing) { BannerState = "idle"; return; } // restored by EndFullscreenAd
             if (!AdsInitialized)
             {
                 BannerState = "waiting-init";
@@ -608,7 +691,8 @@ namespace TienLen.Monetization
             LastBannerError = "";
             Debug.Log("[Ads] Banner loaded.");
             _bannerLoadRetries = 0;
-            if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
+            if (_fullscreenShowing) { DestroyBanner(); BannerState = "idle"; }
+            else if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
             else { DestroyBanner(); BannerState = "hidden"; }
         }
 
@@ -638,6 +722,7 @@ namespace TienLen.Monetization
         private void RetryBanner()
         {
             _bannerRetryScheduled = false;
+            if (_fullscreenShowing) return; // EndFullscreenAd reloads it
             if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBanner();
         }
 
