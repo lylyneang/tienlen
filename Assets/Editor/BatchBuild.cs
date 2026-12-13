@@ -87,6 +87,10 @@ namespace TienLen.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            // V15: Unity Ads 4.17.0 native deps (AndroidX) require
+            // compileSdk 33+; automatic target picked android-32 in CI
+            // and Gradle checkReleaseAarMetadata failed the build.
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel33;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
             EditorUserBuildSettings.buildAppBundle = false;
