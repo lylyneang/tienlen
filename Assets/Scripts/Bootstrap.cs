@@ -7,6 +7,7 @@ namespace TienLen
     {
         void Awake()
         {
+            TienLen.Core.IntegrityCheck.RunOnce(); // v17: log-only root/debugger/emulator checks
             Application.targetFrameRate = 60;
             var ads = new GameObject("AdManager"); ads.AddComponent<AdManager>();
             var iap = new GameObject("IAPManager"); iap.AddComponent<IAPManager>();

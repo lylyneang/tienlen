@@ -91,8 +91,13 @@ namespace TienLen.EditorTools
             // compileSdk 33+; automatic target picked android-32 in CI
             // and Gradle checkReleaseAarMetadata failed the build.
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel33;
-            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.Mono2x);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7;
+            // v17 anti-hacker: IL2CPP (native code, no easily decompiled
+            // managed DLLs) for both 32/64-bit ARM, engine code stripping
+            // on, medium managed stripping, release build (no dev/debug).
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARMv7 | AndroidArchitecture.ARM64;
+            PlayerSettings.stripEngineCode = true;
+            PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Medium);
             EditorUserBuildSettings.buildAppBundle = false;
             EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.Android;
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);

@@ -111,6 +111,7 @@ namespace TienLen.UI
         private float safeTopPad, safeRightPad, safeBotPad, safeLeftPad;
         private Text roomLabel, menuMessageText; private int selectedRoom;
         private GameObject settingsPanel;
+        private GameObject langPickerPanel;
         private GameObject profilePanel, checkinPanel;
         private Button profileButton, profileCloseButton, checkinCloseButton, claimButton, checkinAdButton;
         private Image lobbyAvatarImg, lobbyFrameImg, humanAvatarImg, humanFrameImg, profileAvatarImg, profileFrameImg;
@@ -234,11 +235,11 @@ namespace TienLen.UI
         // Neang's choice every FIXED Khmer label is a correctly-shaped picture
         // (Resources/Labels/kh_*.png, Noto Sans Khmer). Dynamic text (numbers,
         // names, short messages) uses the bundled Khmer font instead.
-        private static bool Kh { get { return PlayerPrefs.GetInt("tienlen_lang", 0) == 1; } }
-        private static Font khFont;
-        private static Font KhFont { get { if (khFont == null) khFont = Resources.Load<Font>("Fonts/NotoSansKhmer-Regular"); return khFont; } }
+        // v17: five languages (Lang.cs). Khmer fixed labels remain label
+        // PNGs; EN/VI/TH/LO render as text with bundled Noto fonts.
+        private static bool Kh { get { return Lang.IsKh; } }
         private static Sprite LabelSprite(string key) { return LoadSprite("Labels", "kh_" + key); }
-        private Font UiFont { get { return Kh && KhFont != null ? KhFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } }
+        private Font UiFont { get { return Lang.CurrentFont; } }
 
         // A fixed UI label: English -> normal bold Text; Khmer -> label picture.
         private GameObject MakeLabel(Transform parent, string key, string en, int size, TextAnchor anchor)
@@ -253,7 +254,7 @@ namespace TienLen.UI
                     return img.gameObject;
                 }
             }
-            var t = MakeText(parent, en, size, anchor); t.fontStyle = FontStyle.Bold;
+            var t = MakeText(parent, Lang.KeyText(key, en), size, anchor); t.fontStyle = FontStyle.Bold;
             return t.gameObject;
         }
         private void SetLabelColor(GameObject go, Color c)
@@ -268,7 +269,7 @@ namespace TienLen.UI
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = UiFont;
-            t.text = text; t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
+            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
         }
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
         {
@@ -291,7 +292,7 @@ namespace TienLen.UI
         // Button whose caption becomes a Khmer label picture in Khmer mode.
         private Button MakeButton(Transform parent, string key, string text, float width, float height, int fontSize, Color color)
         {
-            var b = MakeButton(parent, text, width, height, fontSize, color);
+            var b = MakeButton(parent, Lang.KeyText(key, text), width, height, fontSize, color);
             if (Kh && key != null)
             {
                 var sp = LabelSprite(key);
@@ -588,7 +589,7 @@ namespace TienLen.UI
             menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; menuCoinText.color = new Color(0.25f, 0.15f, 0f); Place(menuCoinText.transform, Vector2.zero, Vector2.one);
             // Set the balance right here too: if anything later in BuildUI
             // ever aborts before RefreshAll(), the pill must still show coins.
-            menuCoinText.text = Kh ? FmtCoins(CoinWallet.Balance) : "Coins: " + FmtCoins(CoinWallet.Balance);
+            menuCoinText.text = Lang.Tr("Coins: ", "") + FmtCoins(CoinWallet.Balance);
             if (Kh)
             {
                 var chipSp2 = ArtSprite("chip");
@@ -1008,7 +1009,7 @@ namespace TienLen.UI
                 var buyT = MakeText(pk.transform, "BUY", 18, TextAnchor.MiddleCenter); buyT.fontStyle = FontStyle.Bold; buyT.color = new Color(0.35f, 0.22f, 0f); Place(buyT.transform, new Vector2(0.05f, 0.32f), new Vector2(0.95f, 0.60f));
                 var prT = MakeText(pk.transform, ShopPackagePrices[i], 16, TextAnchor.MiddleCenter); prT.color = new Color(0.35f, 0.22f, 0f); Place(prT.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.30f));
                 packageButtons[i] = pk;
-                pk.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (shopStatusText != null) shopStatusText.text = Kh ? "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ" : "Coin purchases come in a later version"; });
+                pk.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (shopStatusText != null) shopStatusText.text = Lang.Tr("Coin purchases come in a later version", "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ"); });
             }
 
             // Avatar frames for coins (frame 1 free, others 25,000).
@@ -1090,22 +1091,22 @@ namespace TienLen.UI
             int price = ShopFramePrices[i];
             if (CoinWallet.Balance < price)
             {
-                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(price) : "Not enough coins - need " + FmtCoins(price);
+                if (shopStatusText != null) shopStatusText.text = Lang.Tr("Not enough coins - need ", "កាក់មិនគ្រប់ — ត្រូវការ ") + FmtCoins(price);
                 return;
             }
             CoinWallet.Add(-price); SetFrameOwned(i); SelectFrame(i); RefreshAll(); RefreshShop();
-            if (shopStatusText != null) shopStatusText.text = Kh ? "បានទិញស៊ុមហើយ!" : "Frame bought!";
+            if (shopStatusText != null) shopStatusText.text = Lang.Tr("Frame bought!", "បានទិញស៊ុមហើយ!");
         }
         void BuyDeck(int d)
         {
             if (IsDeckOwned(d)) { SelectDeck(d); RefreshShop(); return; }
             if (CoinWallet.Balance < ShopCartoonPrice)
             {
-                if (shopStatusText != null) shopStatusText.text = Kh ? "កាក់មិនគ្រប់ — ត្រូវការ " + FmtCoins(ShopCartoonPrice) : "Not enough coins - need " + FmtCoins(ShopCartoonPrice);
+                if (shopStatusText != null) shopStatusText.text = Lang.Tr("Not enough coins - need ", "កាក់មិនគ្រប់ — ត្រូវការ ") + FmtCoins(ShopCartoonPrice);
                 return;
             }
             CoinWallet.Add(-ShopCartoonPrice); SetDeckOwned(d); SelectDeck(d); RefreshAll(); RefreshShop();
-            if (shopStatusText != null) shopStatusText.text = Kh ? "បានទិញបៀរហើយ!" : "Deck bought!";
+            if (shopStatusText != null) shopStatusText.text = Lang.Tr("Deck bought!", "បានទិញបៀរហើយ!");
         }
 
         // Open the shop from anywhere (lobby Store, Get Coins BUY, a locked
@@ -1129,7 +1130,7 @@ namespace TienLen.UI
         }
         void RefreshShop()
         {
-            if (shopBalanceText != null) shopBalanceText.text = Kh ? "កាក់៖ " + FmtCoins(CoinWallet.Balance) : "COINS: " + FmtCoins(CoinWallet.Balance);
+            if (shopBalanceText != null) shopBalanceText.text = Lang.Tr("COINS: ", "កាក់៖ ") + FmtCoins(CoinWallet.Balance);
             if (shopStatusText != null) shopStatusText.text = "";
             int curFrame = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8);
             int curDeck = PlayerPrefs.GetInt("tienlen_cards", 0);
@@ -1140,8 +1141,8 @@ namespace TienLen.UI
                 if (shopFrameRings[i] != null) shopFrameRings[i].enabled = i == curFrame;
                 if (shopFramePriceTexts[i] != null)
                 {
-                    if (IsFrameOwned(i)) { shopFramePriceTexts[i].text = i == curFrame ? (Kh ? "បានជ្រើស" : "SELECTED") : (Kh ? "មានហើយ" : "OWNED"); shopFramePriceTexts[i].color = new Color(0.4f, 0.9f, 0.5f); }
-                    else if (ShopFramePrices[i] == 0) { shopFramePriceTexts[i].text = Kh ? "ឥតគិតថ្លៃ" : "FREE"; shopFramePriceTexts[i].color = new Color(1f, 0.85f, 0.4f); }
+                    if (IsFrameOwned(i)) { shopFramePriceTexts[i].text = i == curFrame ? (Lang.Tr("SELECTED", "បានជ្រើស")) : (Lang.Tr("OWNED", "មានហើយ")); shopFramePriceTexts[i].color = new Color(0.4f, 0.9f, 0.5f); }
+                    else if (ShopFramePrices[i] == 0) { shopFramePriceTexts[i].text = Lang.Tr("FREE", "ឥតគិតថ្លៃ"); shopFramePriceTexts[i].color = new Color(1f, 0.85f, 0.4f); }
                     else { shopFramePriceTexts[i].text = FmtCoins(ShopFramePrices[i]); shopFramePriceTexts[i].color = new Color(1f, 0.85f, 0.4f); }
                 }
             }
@@ -1160,8 +1161,8 @@ namespace TienLen.UI
                 }
                 if (shopDeckPriceTexts[d] != null)
                 {
-                    if (IsDeckOwned(d)) { shopDeckPriceTexts[d].text = d == curDeck ? (Kh ? "បានជ្រើស" : "SELECTED") : (Kh ? "មានហើយ" : "OWNED"); shopDeckPriceTexts[d].color = new Color(0.4f, 0.9f, 0.5f); }
-                    else if (d == 0) { shopDeckPriceTexts[d].text = Kh ? "ឥតគិតថ្លៃ" : "FREE"; shopDeckPriceTexts[d].color = gold; }
+                    if (IsDeckOwned(d)) { shopDeckPriceTexts[d].text = d == curDeck ? (Lang.Tr("SELECTED", "បានជ្រើស")) : (Lang.Tr("OWNED", "មានហើយ")); shopDeckPriceTexts[d].color = new Color(0.4f, 0.9f, 0.5f); }
+                    else if (d == 0) { shopDeckPriceTexts[d].text = Lang.Tr("FREE", "ឥតគិតថ្លៃ"); shopDeckPriceTexts[d].color = gold; }
                     else { shopDeckPriceTexts[d].text = FmtCoins(ShopCartoonPrice); shopDeckPriceTexts[d].color = gold; }
                 }
             }
@@ -1295,14 +1296,14 @@ namespace TienLen.UI
         public string MatchSetTallyText()
         {
             if (!matchActive) return "";
-            if (Kh) return "ឈ្នះ " + matchWins + " - " + matchLosses + " ចាញ់ • នៅសល់ " + MatchGamesLeft + " ហ្គេម";
-            return "W " + matchWins + " - " + matchLosses + " L • " + MatchGamesLeft + " left";
+            return string.Format(Lang.Tr("W {0} - {1} L \u2022 {2} left", "ឈ្នះ {0} - {1} ចាញ់ \u2022 នៅសល់ {2} ហ្គេម"), matchWins, matchLosses, MatchGamesLeft);
         }
         public string MatchSetFinalText()
         {
             if (!MatchSetOver) return "";
-            if (Kh) return matchWins > matchLosses ? "ឈ្នះសិត " + matchWins + "-" + matchLosses + "!" : (matchLosses > matchWins ? "ចាញ់សិត " + matchWins + "-" + matchLosses : "សិតស្មើ " + matchWins + "-" + matchLosses);
-            return matchWins > matchLosses ? "SET WON " + matchWins + "-" + matchLosses + "!" : (matchLosses > matchWins ? "SET LOST " + matchWins + "-" + matchLosses : "SET DRAW " + matchWins + "-" + matchLosses);
+            string fmt = matchWins > matchLosses ? Lang.Tr("SET WON {0}-{1}!", "ឈ្នះសិត {0}-{1}!")
+                : (matchLosses > matchWins ? Lang.Tr("SET LOST {0}-{1}", "ចាញ់សិត {0}-{1}") : Lang.Tr("SET DRAW {0}-{1}", "សិតស្មើ {0}-{1}"));
+            return string.Format(fmt, matchWins, matchLosses);
         }
         // Remembered set length per game (1/3/5, default 1). Public so the
         // mini-game modules can read it for their own selectors.
@@ -1386,14 +1387,14 @@ namespace TienLen.UI
                     var sp = LabelSprite("draw");
                     if (miniResultsTitleImg != null) { miniResultsTitleImg.sprite = sp; miniResultsTitleImg.color = gold; miniResultsTitleImg.gameObject.SetActive(sp != null); }
                     if (miniResultsTitleText != null) miniResultsTitleText.gameObject.SetActive(sp == null);
-                    if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = "DRAW"; miniResultsTitleText.color = gold; }
+                    if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = Lang.Tr("DRAW"); miniResultsTitleText.color = gold; }
                 }
                 else
                 {
                     if (miniResultsTitleImg != null) miniResultsTitleImg.gameObject.SetActive(false);
-                    if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = "DRAW"; miniResultsTitleText.color = gold; }
+                    if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = Lang.Tr("DRAW"); miniResultsTitleText.color = gold; }
                 }
-                if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Kh ? "ស្មើ — គ្មានអ្នកឈ្នះ" : "DRAW - no winner"; miniResultsCoinsText.color = gold; }
+                if (miniResultsCoinsText != null) { miniResultsCoinsText.text = Lang.Tr("DRAW - no winner", "ស្មើ — គ្មានអ្នកឈ្នះ"); miniResultsCoinsText.color = gold; }
                 if (miniResultsStatusText != null) miniResultsStatusText.text = "";
                 RefreshMiniResultsSetTexts();
                 miniResultsPanel.SetActive(true);
@@ -1404,18 +1405,18 @@ namespace TienLen.UI
                 var sp = LabelSprite(won ? "win" : "lose");
                 if (miniResultsTitleImg != null) { miniResultsTitleImg.sprite = sp; miniResultsTitleImg.color = won ? gold : red; miniResultsTitleImg.gameObject.SetActive(sp != null); }
                 if (miniResultsTitleText != null) miniResultsTitleText.gameObject.SetActive(sp == null);
-                if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = won ? "YOU WIN!" : "YOU LOSE"; miniResultsTitleText.color = won ? gold : red; }
+                if (sp == null && miniResultsTitleText != null) { miniResultsTitleText.text = won ? Lang.Tr("YOU WIN!") : Lang.Tr("YOU LOSE"); miniResultsTitleText.color = won ? gold : red; }
             }
             else
             {
                 if (miniResultsTitleImg != null) miniResultsTitleImg.gameObject.SetActive(false);
-                if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = won ? "YOU WIN!" : "YOU LOSE"; miniResultsTitleText.color = won ? gold : red; }
+                if (miniResultsTitleText != null) { miniResultsTitleText.gameObject.SetActive(true); miniResultsTitleText.text = won ? Lang.Tr("YOU WIN!") : Lang.Tr("YOU LOSE"); miniResultsTitleText.color = won ? gold : red; }
             }
             if (miniResultsCoinsText != null)
             {
                 miniResultsCoinsText.text = won
-                    ? "+" + FmtCoins(coinsDelta) + (Kh ? " កាក់ឈ្នះ" : " COINS WON")
-                    : FmtCoins(coinsDelta) + (Kh ? " កាក់" : " COINS");
+                    ? "+" + FmtCoins(coinsDelta) + (Lang.Tr(" COINS WON", " កាក់ឈ្នះ"))
+                    : FmtCoins(coinsDelta) + (Lang.Tr(" COINS", " កាក់"));
                 miniResultsCoinsText.color = won ? gold : red;
             }
             if (miniResultsStatusText != null) miniResultsStatusText.text = "";
@@ -1616,7 +1617,7 @@ namespace TienLen.UI
                     roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
             }
             menuPlayButton = roomPlayButtons != null ? roomPlayButtons[selectedRoom] : null;
-            if (roomLabel != null) roomLabel.text = "Room: " + GameManager.RoomName + "   -   Win +" + FmtCoins(GameManager.WinReward) + " / Lose -" + FmtCoins(GameManager.EntryFee);
+            if (roomLabel != null) roomLabel.text = Lang.Tr("Room: ") + GameManager.RoomName + Lang.Tr("   -   Win +") + FmtCoins(GameManager.WinReward) + Lang.Tr(" / Lose -") + FmtCoins(GameManager.EntryFee);
             if (roomLabelImg != null) roomLabelImg.sprite = LabelSprite("roomline" + selectedRoom);
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
         }
@@ -1625,9 +1626,9 @@ namespace TienLen.UI
         // The shop is not live yet (Unity Purchasing is not configured), so
         // say so honestly instead of leaving a silent button.
         void DoStore() { OpenCoinShop(); }
-        void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Kh ? "ហាង៖ នឹងមាននៅពេលក្រោយ" : "Store: coming in a later version"; IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
-        void DoFriend() { if (menuMessageText != null) menuMessageText.text = Kh ? "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ" : "Friend list: coming in a later version"; }
-        void DoInbox() { if (menuMessageText != null) menuMessageText.text = Kh ? "ប្រអប់សារទទេ" : "Inbox is empty"; }
+        void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Store: coming in a later version", "ហាង៖ នឹងមាននៅពេលក្រោយ"); IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
+        void DoFriend() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Friend list: coming in a later version", "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ"); }
+        void DoInbox() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Inbox is empty", "ប្រអប់សារទទេ"); }
         void DoCheckin() { RefreshCheckinPanel(); checkinPanel.SetActive(true); }
 
         // ---------- GET COINS panel (tappable coins bar in the lobby) ----------
@@ -1643,12 +1644,12 @@ namespace TienLen.UI
             // Immediate feedback: without this the tap looks dead for up
             // to 20s while the ad loads / the watchdog runs (Neang
             // reported Watch Ad as silent on v12).
-            if (menuMessageText != null) menuMessageText.text = "Loading ad...";
-            if (getCoinsStatusText != null) getCoinsStatusText.text = "Loading ad...";
+            if (menuMessageText != null) menuMessageText.text = Lang.Tr("Loading ad...");
+            if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("Loading ad...");
             if (AdManager.Instance == null)
             {
-                if (getCoinsStatusText != null) getCoinsStatusText.text = "No ad ready, try again";
-                if (menuMessageText != null) menuMessageText.text = "No ad ready, try again";
+                if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again");
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again");
                 return;
             }
             AdManager.Instance.ShowRewarded(ok =>
@@ -1656,20 +1657,20 @@ namespace TienLen.UI
                 if (!ok)
                 {
                     // A failed ad must not fail silently: say so.
-                    if (menuMessageText != null) menuMessageText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត" : "No ad ready, try again";
-                    if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត" : "No ad ready, try again";
+                    if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again", "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
+                    if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again", "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
                     return;
                 }
                 CoinWallet.Add(5000); RefreshAll();
                 if (checkinPanel != null && checkinPanel.activeSelf) RefreshCheckinPanel();
-                if (menuMessageText != null) menuMessageText.text = Kh ? "+5,000 កាក់!" : "+5,000 coins!";
-                if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "+5,000 កាក់!" : "+5,000 coins!";
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("+5,000 coins!", "+5,000 កាក់!");
+                if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("+5,000 coins!", "+5,000 កាក់!");
             });
         }
         public void OpenGetCoins()
         {
             if (getCoinsPanel == null) return;
-            if (getCoinsBalanceText != null) getCoinsBalanceText.text = "COIN BALANCE: " + FmtCoins(CoinWallet.Balance);
+            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("COIN BALANCE: ") + FmtCoins(CoinWallet.Balance);
             if (getCoinsStatusText != null) getCoinsStatusText.text = "";
             if (coinShopPanel != null) coinShopPanel.SetActive(false);
             getCoinsPanel.SetActive(true);
@@ -1727,14 +1728,14 @@ namespace TienLen.UI
                 // Android's share sheet never reports back, so the +10,000
                 // invite reward is granted when the sheet opens.
                 CoinWallet.Add(10000); RefreshAll();
-                if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "បានចែករំលែក! +10,000 កាក់" : "Shared! +10,000 coins";
+                if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("Shared! +10,000 coins", "បានចែករំលែក! +10,000 កាក់");
             }
         }
 
         // ---------- PROFILE panel: pick an avatar picture + a frame ----------
         // ---------- PLAYER NAME (editable in the Profile panel) ----------
         string PlayerNamePref() { return PlayerPrefs.GetString("tienlen_name", ""); }
-        string DisplayName() { string n = PlayerNamePref().Trim(); return n == "" ? (Kh ? "អ្នក" : "You") : n; }
+        string DisplayName() { string n = PlayerNamePref().Trim(); return n == "" ? (Lang.Tr("You", "អ្នក")) : n; }
         void RefreshPlayerName()
         {
             string d = DisplayName();
@@ -1840,7 +1841,7 @@ namespace TienLen.UI
             var nameImg = nameGo.AddComponent<Image>(); nameImg.sprite = Rounded; nameImg.type = Image.Type.Sliced; nameImg.color = Color.white;
             Place(nameGo.transform, new Vector2(0.04f, 0.025f), new Vector2(0.25f, 0.095f));
             var nameText = MakeText(nameGo.transform, "", 17, TextAnchor.MiddleCenter); nameText.color = brown; nameText.raycastTarget = false; Place(nameText.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
-            var namePh = MakeText(nameGo.transform, Kh ? "ដាក់ឈ្មោះ..." : "Your name...", 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            var namePh = MakeText(nameGo.transform, Lang.Tr("Your name...", "ដាក់ឈ្មោះ..."), 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             profileNameInput = nameGo.AddComponent<InputField>();
             profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
             profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
@@ -2043,7 +2044,7 @@ namespace TienLen.UI
             // game in PlayerPrefs ("tienlen_matchlen_tienlen", default 1).
             // Free band y 0.20-0.32, between the players/mode rows and
             // QUICK PLAY (0.07-0.185). Selected button gold, others dark.
-            var mlLabel = MakeText(joinPanel.transform, Kh ? "ចំនួនហ្គេម:" : "Number of games:", 20, TextAnchor.MiddleLeft); mlLabel.fontStyle = FontStyle.Bold; mlLabel.color = brown; Place(mlLabel.transform, new Vector2(0.13f, 0.235f), new Vector2(0.38f, 0.305f));
+            var mlLabel = MakeText(joinPanel.transform, Lang.Tr("Number of games:", "ចំនួនហ្គេម:"), 20, TextAnchor.MiddleLeft); mlLabel.fontStyle = FontStyle.Bold; mlLabel.color = brown; Place(mlLabel.transform, new Vector2(0.13f, 0.235f), new Vector2(0.38f, 0.305f));
             for (int i = 0; i < 3; i++)
             {
                 int li = i;
@@ -2088,7 +2089,7 @@ namespace TienLen.UI
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
-                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — ត្រូវការ " + FmtCoins(GameManager.EntryFee) + "។ រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - need " + FmtCoins(GameManager.EntryFee) + ". Pick a smaller room.";
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។");
                 return;
             }
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
@@ -2103,7 +2104,7 @@ namespace TienLen.UI
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
-                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — ត្រូវការ " + FmtCoins(GameManager.EntryFee) + "។ រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - need " + FmtCoins(GameManager.EntryFee) + ". Pick a smaller room.";
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។");
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
@@ -2118,7 +2119,7 @@ namespace TienLen.UI
             {
                 EndMatchSet(); // out of coins: back to the lobby, set abandoned
                 menuPanel.SetActive(true);
-                if (menuMessageText != null) menuMessageText.text = Kh ? "កាក់មិនគ្រប់សម្រាប់បន្ទប់ " + GameManager.RoomName + " — រើសបន្ទប់តូចជាង។" : "Not enough coins for " + GameManager.RoomName + " - pick a smaller room.";
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - pick a smaller room.", " — រើសបន្ទប់តូចជាង។");
                 return;
             }
             // Mid-set PLAY AGAIN continues the SAME set; when the set is
@@ -2141,7 +2142,7 @@ namespace TienLen.UI
         }
         Button SettingsWideRow(Transform parent, string key, string en, float y, Color brown, out Text valueText, out Image valueImg)
         {
-            var b = MakeButton(parent, en, 600, 62, 22, new Color(0.87f, 0.84f, 0.78f));
+            var b = MakeButton(parent, Lang.KeyText(key, en), 600, 62, 22, new Color(0.87f, 0.84f, 0.78f));
             Place(b.transform, new Vector2(0.035f, y), new Vector2(0.965f, y + 0.115f));
             var t = b.GetComponentInChildren<Text>();
             if (t != null) { t.color = brown; t.alignment = TextAnchor.MiddleLeft; var rt = t.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0.03f, 0f); rt.anchorMax = new Vector2(0.62f, 1f); rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
@@ -2184,7 +2185,7 @@ namespace TienLen.UI
             cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.295f, brown, out cardTypeValueText, out cardTypeValueImg);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
             languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.165f, brown, out langValueText, out langValueImg);
-            languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SwitchLanguage(); });
+            languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenLanguagePicker(); });
             // v13 ads diagnostics (live, refreshed in Update while open):
             // init state, rewarded loaded, banner state, TestMode, Game ID.
             // English ASCII only so it always renders and Neang can
@@ -2202,12 +2203,12 @@ namespace TienLen.UI
         void SetStateVisual(Text txt, Image img, bool on)
         {
             if (Kh) { if (txt != null) txt.gameObject.SetActive(false); if (img != null) { img.sprite = LabelSprite(on ? "on" : "off"); img.gameObject.SetActive(img.sprite != null); } }
-            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = on ? "ON" : "OFF"; } }
+            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = on ? Lang.Tr("ON") : Lang.Tr("OFF"); } }
         }
         void SetValueVisual(Text txt, Image img, string enValue, string khKey)
         {
             if (Kh) { if (txt != null) txt.gameObject.SetActive(false); if (img != null) { img.sprite = LabelSprite(khKey); img.gameObject.SetActive(img.sprite != null); } }
-            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = enValue; } }
+            else { if (img != null) img.gameObject.SetActive(false); if (txt != null) { txt.gameObject.SetActive(true); txt.text = Lang.Tr(enValue); } }
         }
         void RefreshSettingsTexts()
         {
@@ -2216,7 +2217,8 @@ namespace TienLen.UI
             SetStateVisual(energyStateText, energyStateImg, PlayerPrefs.GetInt("tienlen_energy", 0) == 1);
             bool simple = PlayerPrefs.GetInt("tienlen_cards", 0) == 1;
             SetValueVisual(cardTypeValueText, cardTypeValueImg, simple ? "Cartoon" : "Classic", simple ? "cardsimple" : "cardpic");
-            SetValueVisual(langValueText, langValueImg, "English", "langname");
+            if (langValueImg != null) langValueImg.gameObject.SetActive(false);
+            if (langValueText != null) { langValueText.gameObject.SetActive(true); langValueText.font = Lang.FontFor(Lang.Current); langValueText.text = Lang.NativeName(Lang.Current); }
         }
         // Keep only printable ASCII (error strings from the ads SDK can
         // carry characters the runtime font blanks out).
@@ -2267,7 +2269,50 @@ namespace TienLen.UI
             if (!IsDeckOwned(next)) { OpenCoinShop(); return; }
             PlayerPrefs.SetInt("tienlen_cards", next); PlayerPrefs.Save(); RefreshSettingsTexts(); RefreshAll();
         }
-        void SwitchLanguage() { PlayerPrefs.SetInt("tienlen_lang", Kh ? 0 : 1); PlayerPrefs.Save(); RebuildUI(); }
+        // v17 language picker: five options in their native names, each
+        // rendered in its own font. Selecting applies live (full UI
+        // rebuild, Settings reopens) - no app restart needed.
+        void OpenLanguagePicker()
+        {
+            if (langPickerPanel != null) Destroy(langPickerPanel);
+            Color brown = new Color(0.37f, 0.16f, 0.09f);
+            langPickerPanel = new GameObject("LangPicker");
+            langPickerPanel.transform.SetParent(transform, false);
+            var dim = langPickerPanel.AddComponent<Image>(); dim.color = new Color(0f, 0f, 0f, 0.55f);
+            Place(langPickerPanel.transform, Vector2.zero, Vector2.one);
+            var card = MakePanel(langPickerPanel.transform, new Color(0.95f, 0.93f, 0.87f), Rounded);
+            Place(card.transform, new Vector2(0.36f, 0.16f), new Vector2(0.72f, 0.84f));
+            var title = MakeText(card.transform, Lang.Tr("Language"), 30, TextAnchor.MiddleCenter);
+            title.fontStyle = FontStyle.Bold; title.color = brown;
+            Place(title.transform, new Vector2(0.05f, 0.885f), new Vector2(0.95f, 0.985f));
+            for (int i = 0; i < Lang.Count; i++)
+            {
+                int id = i;
+                float yTop = 0.865f - i * 0.155f;
+                bool cur = Lang.Current == id;
+                var b = MakeButton(card.transform, "", 600, 62, 26,
+                    cur ? new Color(0.05f, 0.55f, 0.52f) : new Color(0.87f, 0.84f, 0.78f));
+                Place(b.transform, new Vector2(0.06f, yTop - 0.135f), new Vector2(0.94f, yTop));
+                var t = b.GetComponentInChildren<Text>();
+                if (t != null)
+                {
+                    t.font = Lang.FontFor(id);
+                    t.text = Lang.NativeName(id) + (cur ? "  \u2022" : "");
+                    t.color = cur ? Color.white : brown;
+                }
+                b.onClick.AddListener(() =>
+                {
+                    if (Time.time - lastManualTap < 0.5f) return;
+                    lastManualTap = Time.time;
+                    Lang.Set(id);
+                    RebuildUI();
+                });
+            }
+            var close = MakeButton(card.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
+            Place(close.transform, new Vector2(0.88f, 0.90f), new Vector2(0.98f, 0.99f));
+            var cx = close.GetComponentInChildren<Text>(); if (cx != null) cx.color = brown;
+            close.onClick.AddListener(() => { if (langPickerPanel != null) langPickerPanel.SetActive(false); });
+        }
         // The mini-games check this so their own tap fallbacks stay quiet
         // while the shared Settings panel (which sits above them) is open.
         public bool IsSettingsOpen { get { return settingsPanel != null && settingsPanel.activeSelf; } }
@@ -2325,7 +2370,7 @@ namespace TienLen.UI
                 else if (cardTypeButton != null && RectTransformUtility.RectangleContainsScreenPoint(cardTypeButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; CycleCardType(); }
                 else if (languageButton != null && RectTransformUtility.RectangleContainsScreenPoint(languageButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; SwitchLanguage(); }
+                { lastManualTap = Time.time; OpenLanguagePicker(); }
                 return;
             }
 
@@ -2403,7 +2448,7 @@ namespace TienLen.UI
                     bool hit = false;
                     for (int i = 0; i < packageButtons.Length; i++)
                         if (packageButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(packageButtons[i].GetComponent<RectTransform>(), pos, null))
-                        { lastManualTap = Time.time; if (shopStatusText != null) shopStatusText.text = Kh ? "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ" : "Coin purchases come in a later version"; hit = true; break; }
+                        { lastManualTap = Time.time; if (shopStatusText != null) shopStatusText.text = Lang.Tr("Coin purchases come in a later version", "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ"); hit = true; break; }
                     if (!hit && shopFrameButtons != null)
                         for (int i = 0; i < 9; i++)
                             if (shopFrameButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(shopFrameButtons[i].GetComponent<RectTransform>(), pos, null))
@@ -2577,14 +2622,14 @@ namespace TienLen.UI
             if (coinText == null) return;
             coinText.text = FmtCoins(CoinWallet.Balance);
             RefreshTienlenTally();
-            if (menuCoinText != null) menuCoinText.text = Kh ? FmtCoins(CoinWallet.Balance) : "Coins: " + FmtCoins(CoinWallet.Balance);
-            if (getCoinsBalanceText != null) getCoinsBalanceText.text = "COIN BALANCE: " + FmtCoins(CoinWallet.Balance);
+            if (menuCoinText != null) menuCoinText.text = Lang.Tr("Coins: ", "") + FmtCoins(CoinWallet.Balance);
+            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("COIN BALANCE: ") + FmtCoins(CoinWallet.Balance);
             if (levelText != null) levelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
             for (int i = 0; i < 3; i++) if (seatCoinTexts[i] != null) seatCoinTexts[i].text = FmtCoins(botCoins[i]);
             if (Game != null && Game.Players.Count == 4)
             {
                 if (opponentsText != null) opponentsText.text = "Bot 1: " + Game.Players[1].Hand.Count + "   Bot 2: " + Game.Players[2].Hand.Count + "   Bot 3: " + Game.Players[3].Hand.Count;
-                for (int i = 0; i < 3; i++) if (seatCountTexts[i] != null) seatCountTexts[i].text = Kh ? Game.Players[i + 1].Hand.Count.ToString() : Game.Players[i + 1].Hand.Count + " cards";
+                for (int i = 0; i < 3; i++) if (seatCountTexts[i] != null) seatCountTexts[i].text = Game.Players[i + 1].Hand.Count + Lang.Tr(" cards", "");
                 foreach (Transform child in handArea) Destroy(child.gameObject);
                 foreach (var card in Game.Human.Hand)
                 {
@@ -2638,11 +2683,24 @@ namespace TienLen.UI
             }
             else tienlenTallyText.gameObject.SetActive(false);
         }
-        public void ShowMessage(string msg) { if (messageText) messageText.text = Kh ? TranslateMsg(msg) : msg; }
+        public void ShowMessage(string msg) { if (messageText) messageText.text = TranslateMsg(msg); }
         // Khmer versions of GameManager's (English) message templates. These
         // transient lines use the Khmer font; fixed labels use pictures.
         string TranslateMsg(string msg)
         {
+            if (!Kh)
+            {
+                // VI/TH/LO: exact template lookup, then pattern fragments.
+                string exact = Lang.Tr(msg);
+                if (exact != msg) return exact;
+                if (msg.EndsWith(" passes")) return msg.Substring(0, msg.Length - 7) + Lang.Tr(" passes");
+                if (msg.Contains(" starts (has the 3")) { var n2 = msg.Substring(0, msg.IndexOf(" starts")); return n2 + Lang.Tr(" starts (has the 3 of Spades)"); }
+                if (msg.StartsWith("New round - ") && msg.EndsWith(" leads")) { var n3 = msg.Substring(12, msg.Length - 18); return string.Format(Lang.Tr("New round - {0} leads"), n3); }
+                if (msg.StartsWith("First turn:")) return Lang.Tr("First turn: you must play the 3 of Spades");
+                if (msg.StartsWith("Too weak")) return Lang.Tr("Too weak - cannot beat the table");
+                if (msg.StartsWith("You are leading")) return Lang.Tr("You are leading - you cannot pass");
+                return msg;
+            }
             if (msg == "Tap a card first, then tap Play") return "ចុចជ្រើសបៀរសិន រួចចុចលេង";
             if (msg == "Not a valid combo") return "បៀរនេះលេងមិនបានទេ";
             if (msg.StartsWith("First turn:")) return "វេនដំបូង៖ ត្រូវលេងលេខ 3 មុនគេ";
@@ -2655,7 +2713,7 @@ namespace TienLen.UI
         }
         public void ShowPlayed(Player player, List<Card> cards)
         {
-            ShowMessage(Kh ? player.Name + " លេងបៀរ " + cards.Count : player.Name + " played " + cards.Count + " card(s)");
+            ShowMessage(player.Name + Lang.Tr(" played ", " លេងបៀរ ") + cards.Count + Lang.Tr(" card(s)", ""));
             foreach (Transform child in tableArea) Destroy(child.gameObject);
             int n = cards.Count;
             float w = Mathf.Min(100f, (700f - (n - 1) * 4f) / Mathf.Max(1, n)); // played cards a bit bigger too (was cap 92 / budget 680)
@@ -2759,7 +2817,7 @@ namespace TienLen.UI
             }
             else
             {
-                gameOverText.text = (humanWon ? "YOU WIN! " : winnerName + " wins. ") + (instant ? "(Instant win!) " : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + " coins\nCoins: " + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? "\nNo coins? Tap 'Free Coins' in the menu." : "") + setLines;
+                gameOverText.text = (humanWon ? Lang.Tr("YOU WIN! ") : winnerName + Lang.Tr(" wins. ")) + (instant ? Lang.Tr("(Instant win!) ") : "") + (humanWon ? "+" + GameManager.WinReward : "-" + GameManager.EntryFee) + Lang.Tr(" coins\nCoins: ") + CoinWallet.Balance + (CoinWallet.Balance <= 0 ? Lang.Tr("\nNo coins? Tap 'Free Coins' in the menu.") : "") + setLines;
             }
             // Announce the winner on the table itself for 2 seconds first
             // (Neang's request), then show the results panel.

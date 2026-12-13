@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using TienLen.Core;
 using TienLen.Game;
 using TienLen.UI;
 
@@ -280,12 +281,12 @@ namespace TienLen.MiniGames
         private Transform[] popupCueThumbRts = new Transform[4];
         private Transform[] popupCueNameRts = new Transform[4];
 
-        private bool IsKh { get { return PlayerPrefs.GetInt("tienlen_lang", 0) == 1; } }
+        private bool IsKh { get { return Lang.IsKh; } }
         public bool IsOpen { get { return panel != null && panel.activeSelf; } }
 
         private static Font khFont;
         private static Font KhFont { get { if (khFont == null) khFont = Resources.Load<Font>("Fonts/NotoSansKhmer-Regular"); return khFont; } }
-        private Font UiFont { get { return IsKh && KhFont != null ? KhFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } }
+        private Font UiFont { get { return Lang.CurrentFont; } }
         private static Sprite LabelSprite(string key)
         {
             var tex = Resources.Load<Texture2D>("Labels/kh_" + key);
@@ -295,7 +296,7 @@ namespace TienLen.MiniGames
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = UiFont;
-            t.text = text; t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
+            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
         }
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
         {
@@ -344,7 +345,7 @@ namespace TienLen.MiniGames
             var img = go.AddComponent<Image>(); Color ic; img.sprite = CardView.ButtonSpriteFor(color, out ic); img.color = ic; img.type = Image.Type.Sliced;
             var b = go.AddComponent<Button>(); b.targetGraphic = img;
             b.onClick.AddListener(() => { if (Time.time - lastHandledTap < 0.5f) return; SoundManager.Click(); });
-            var t = MakeText(go.transform, text, fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
+            var t = MakeText(go.transform, Lang.KeyText(key, text), fontSize, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold;
             var rt = t.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             if (IsKh && key != null)
             {
@@ -612,13 +613,15 @@ namespace TienLen.MiniGames
         }
         private string BotDiffLevelName(int diff)
         {
-            if (IsKh) { string[] kh = { "ងាយ", "មធ្យម", "Pro" }; return kh[Mathf.Clamp(diff, 0, 2)]; }
-            string[] en = { "Easy", "Medium", "Pro" }; return en[Mathf.Clamp(diff, 0, 2)];
+            string[] kh = { "ងាយ", "មធ្យម", "Pro" };
+            string[] en = { "Easy", "Medium", "Pro" };
+            int i = Mathf.Clamp(diff, 0, 2); return Lang.Tr(en[i], kh[i]);
         }
         private string BotDiffHint(int diff)
         {
-            if (IsKh) { string[] kh = { "ចាប់ផ្តើមលេង", "លេងបានល្អ", "ខ្លាំង!" }; return kh[Mathf.Clamp(diff, 0, 2)]; }
-            string[] en = { "Just starting", "Plays well", "Very strong!" }; return en[Mathf.Clamp(diff, 0, 2)];
+            string[] kh = { "ចាប់ផ្តើមលេង", "លេងបានល្អ", "ខ្លាំង!" };
+            string[] en = { "Just starting", "Plays well", "Very strong!" };
+            int i = Mathf.Clamp(diff, 0, 2); return Lang.Tr(en[i], kh[i]);
         }
         // One opponent button: avatar + level name + opponent name +
         // strength hint, with the same gold highlight behind it as the
@@ -797,7 +800,7 @@ namespace TienLen.MiniGames
             var rt = cuePopup.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(cuePopup.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
             PlacePx(card.transform, 560 + ox, 380, 800, 280); cuePopupCardRt = card.transform;
-            var title = MakeText(cuePopup.transform, IsKh ? "ជ្រើសរើសដំបង" : "Choose your cue", 28, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
+            var title = MakeText(cuePopup.transform, Lang.Tr("Choose your cue", "ជ្រើសរើសដំបង"), 28, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(title.transform, 610 + ox, 400, 700, 50); cuePopupTitleRt = title.transform;
             for (int i = 0; i < 4; i++)
             {
@@ -823,7 +826,7 @@ namespace TienLen.MiniGames
             var rt = spinDialog.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(spinDialog.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
             PlacePx(card.transform, 560 + ox, 300, 800, 460); spinDialogCardRt = card.transform;
-            var title = MakeText(spinDialog.transform, IsKh ? "វិល (SPIN)" : "SPIN", 30, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
+            var title = MakeText(spinDialog.transform, Lang.Tr("SPIN", "វិល (SPIN)"), 30, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(title.transform, 610 + ox, 320, 700, 50); spinDialogTitleRt = title.transform;
             // Big cue ball (white) with the draggable red dot on it.
             // The dot is a child of the ball, so it follows the ball
@@ -933,10 +936,10 @@ namespace TienLen.MiniGames
             if (turnText == null) return;
             string s;
             if (gameOver) s = "";
-            else if (simulating) s = IsKh ? "បាល់កំពុងរត់" : "BALLS ROLLING";
-            else if (practice) s = IsKh ? "ហាត់" : "PRACTICE"; // practice mode: no bot, so no bot name here
-            else if (humanTurn) s = IsKh ? "វេនអ្នក" : "YOUR TURN";
-            else s = IsKh ? "វេន " + BotDiffName(botDiff) : BotDiffName(botDiff) + "'S TURN";
+            else if (simulating) s = Lang.Tr("BALLS ROLLING", "បាល់កំពុងរត់");
+            else if (practice) s = Lang.Tr("PRACTICE", "ហាត់"); // practice mode: no bot, so no bot name here
+            else if (humanTurn) s = Lang.Tr("YOUR TURN", "វេនអ្នក");
+            else s = string.Format(Lang.Tr("{0}'S TURN", "វេន {0}"), BotDiffName(botDiff));
             if (turnText.text != s) turnText.text = s;
         }
         // Shot feedback (spec item 6): the small persistent line under
@@ -953,7 +956,7 @@ namespace TienLen.MiniGames
             // visible like in Dominoes.
             if (scoreText != null) scoreText.text = score[0] + "  -  " + score[1];
             int t = LowestBall();
-            if (targetText != null) targetText.text = t < 0 ? "" : (IsKh ? "បាល់ត្រូវបាញ់៖ លេខ " : "Ball to pot: ") + t;
+            if (targetText != null) targetText.text = t < 0 ? "" : (Lang.Tr("Ball to pot: ", "បាល់ត្រូវបាញ់៖ លេខ ")) + t;
             RefreshTurnText(); // turn / rolling state (see RefreshTurnText)
             if (powerText != null) powerText.text = Mathf.RoundToInt(power * 100f) + "%";
             // Turn highlight: the active player's name is gold, the
@@ -1211,11 +1214,11 @@ namespace TienLen.MiniGames
             // get a visible seat (avatar + name) flanking the score,
             // and the active player's name turns gold.
             youChipImg = MakeSeatChip(570 + ox, "you");
-            youNameText = MakeText(panel.transform, IsKh ? "អ្នក" : "You", 20, TextAnchor.MiddleLeft); youNameText.fontStyle = FontStyle.Bold; PlacePx(youNameText.transform, 632 + ox, 100, 76, 56);
+            youNameText = MakeText(panel.transform, Lang.Tr("You", "អ្នក"), 20, TextAnchor.MiddleLeft); youNameText.fontStyle = FontStyle.Bold; PlacePx(youNameText.transform, 632 + ox, 100, 76, 56);
             youLevelStarImg = MakeLevelBadge(710 + ox, 110, 1, out youLevelText);
             scoreText = MakeText(panel.transform, "", 28, TextAnchor.MiddleCenter); scoreText.fontStyle = FontStyle.Bold; PlacePx(scoreText.transform, 750 + ox, 98, 104, 56);
             botChipImg = MakeSeatChip(860 + ox, "bot1");
-            botNameText = MakeText(panel.transform, IsKh ? "បុត" : "Bot", 20, TextAnchor.MiddleLeft); botNameText.fontStyle = FontStyle.Bold; PlacePx(botNameText.transform, 922 + ox, 100, 76, 56);
+            botNameText = MakeText(panel.transform, Lang.Tr("Bot", "បុត"), 20, TextAnchor.MiddleLeft); botNameText.fontStyle = FontStyle.Bold; PlacePx(botNameText.transform, 922 + ox, 100, 76, 56);
             botLevelStarImg = MakeLevelBadge(1000 + ox, 110, 12, out botLevelText);
             // Live match-set tally under the seats (Neang 2026-12-10):
             // shown only while a set is active (RefreshTally). y 158-190
@@ -1248,7 +1251,7 @@ namespace TienLen.MiniGames
             // inert once the game is over (ResignGame guards it, and the
             // results overlay covers it), so PLAY AGAIN / LOBBY are
             // untouched.
-            resignBtn = MakeButton(panel.transform, "resign", IsKh ? "ចុះចាញ់" : "RESIGN", 1700 + ox, 100, 100, 50, 15, new Color(0.38f, 0.09f, 0.09f));
+            resignBtn = MakeButton(panel.transform, "resign", Lang.Tr("RESIGN", "ចុះចាញ់"), 1700 + ox, 100, 100, 50, 15, new Color(0.38f, 0.09f, 0.09f));
             resignRt = resignBtn.transform;
             var resT = resignBtn.GetComponentInChildren<Text>(); if (resT != null) resT.color = new Color(1f, 0.85f, 0.4f);
             resignBtn.onClick.AddListener(() => { SoundManager.Click(); ResignGame(); });
@@ -1425,7 +1428,7 @@ namespace TienLen.MiniGames
             // + draggable red dot). Right control column, under CUE.
             // Gold when a spin is set, grey when centred (see
             // RefreshSpinDot).
-            spinBtn = MakeButton(panel.transform, null, IsKh ? "វិល" : "SPIN", 1716, 691, 160, 56, 20, new Color(0.38f, 0.09f, 0.09f));
+            spinBtn = MakeButton(panel.transform, null, Lang.Tr("SPIN", "វិល"), 1716, 691, 160, 56, 20, new Color(0.38f, 0.09f, 0.09f));
             spinBtnRt = spinBtn.transform;
             spinBtnImg = spinBtn.GetComponent<Image>();
             spinBtn.onClick.AddListener(() => { SoundManager.Click(); if (spinDialog != null) spinDialog.SetActive(true); });
@@ -1470,16 +1473,14 @@ namespace TienLen.MiniGames
             PlaceInfo(title.transform, 706 + ox, 230, 614, 80); infoTitleRt = title.transform;
             // Short summary only now: the full illustrated how-to lives
             // in the HOW TO PLAY overlay below (BuildHowToPanel).
-            string how = IsKh
-                ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់"
-                : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins\nWin +5,000 coins - lose -5,000 coins";
+            string how = Lang.Tr("6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins\nWin +5,000 coins - lose -5,000 coins", "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់");
             var howText = MakeText(infoPanel.transform, how, 24, TextAnchor.MiddleCenter);
             howText.color = Color.white;
             PlaceInfo(howText.transform, 620 + ox, 330, 680, 150); infoHowRt = howText.transform;
             // HOW TO PLAY: opens the 8-panel illustrated overlay. The
             // info panel stays open underneath, so PLAY / PRACTICE
             // still work when the overlay closes.
-            var howToBtn = MakeButton(infoPanel.transform, null, IsKh ? "របៀបលេង" : "HOW TO PLAY", 760 + ox, 495, 400, 55, 22, new Color(0.38f, 0.09f, 0.09f));
+            var howToBtn = MakeButton(infoPanel.transform, null, Lang.Tr("HOW TO PLAY", "របៀបលេង"), 760 + ox, 495, 400, 55, 22, new Color(0.38f, 0.09f, 0.09f));
             PlaceInfo(howToBtn.transform, 760 + ox, 495, 400, 55);
             infoHowToBtnRt = howToBtn.transform;
             var howToT = howToBtn.GetComponentInChildren<Text>(); if (howToT != null) howToT.color = new Color(1f, 0.85f, 0.4f);
@@ -1487,7 +1488,7 @@ namespace TienLen.MiniGames
             // Cue picker row (round 8): all 4 approved cue designs, tap
             // one to select it. The choice is saved (tienlen_cue) and the
             // in-game cue stick is drawn in that design's colours.
-            var cueLabel = MakeText(infoPanel.transform, IsKh ? "ដំបង៖" : "Cue:", 22, TextAnchor.MiddleLeft); cueLabel.fontStyle = FontStyle.Bold; cueLabel.color = new Color(1f, 0.85f, 0.4f);
+            var cueLabel = MakeText(infoPanel.transform, Lang.Tr("Cue:", "ដំបង៖"), 22, TextAnchor.MiddleLeft); cueLabel.fontStyle = FontStyle.Bold; cueLabel.color = new Color(1f, 0.85f, 0.4f);
             PlaceInfo(cueLabel.transform, 620 + ox, 565, 120, 30); infoCueLabelRt = cueLabel.transform;
             for (int i = 0; i < 4; i++) { infoCueFrames[i] = MakeCueThumb(infoPanel.transform, i, 620 + ox + i * 180, 600, 160, 100, out infoCueThumbRts[i]); PlaceInfo(infoCueThumbRts[i], 620 + ox + i * 180, 600, 160, 100); }
             // Bot difficulty row (item 7): three selectable opponents.
@@ -1495,7 +1496,7 @@ namespace TienLen.MiniGames
             // below the cue row with room to spare (card ends at y 1020
             // on a 1080 screen). Tapping one saves it at once.
             botDiff = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_bot_diff", 2), 0, 2);
-            var diffLabel = MakeText(infoPanel.transform, IsKh ? "ជ្រើសរើសគូប្រកួត៖" : "Choose opponent:", 22, TextAnchor.MiddleLeft); diffLabel.fontStyle = FontStyle.Bold; diffLabel.color = new Color(1f, 0.85f, 0.4f);
+            var diffLabel = MakeText(infoPanel.transform, Lang.Tr("Choose opponent:", "ជ្រើសរើសគូប្រកួត៖"), 22, TextAnchor.MiddleLeft); diffLabel.fontStyle = FontStyle.Bold; diffLabel.color = new Color(1f, 0.85f, 0.4f);
             PlaceInfo(diffLabel.transform, 620 + ox, 715, 400, 30); infoDiffLabelRt = diffLabel.transform;
             for (int i = 0; i < 3; i++) { infoDiffFrames[i] = MakeDiffButton(infoPanel.transform, i, 625 + ox + i * 230, 750, 210, 110, out infoDiffBtnRts[i]); PlaceInfo(infoDiffBtnRts[i], 625 + ox + i * 230, 750, 210, 110); }
             RefreshBotDiffSelection();
@@ -1508,7 +1509,7 @@ namespace TienLen.MiniGames
             // the next open; PLAY starts the set with this length.
             matchLen = PlayerPrefs.GetInt("tienlen_matchlen_snooker", 1);
             if (matchLen != 1 && matchLen != 3 && matchLen != 5) matchLen = 1;
-            var matchLabel = MakeText(infoPanel.transform, IsKh ? "ចំនួនហ្គេម៖" : "Games:", 22, TextAnchor.MiddleLeft); matchLabel.fontStyle = FontStyle.Bold; matchLabel.color = new Color(1f, 0.85f, 0.4f);
+            var matchLabel = MakeText(infoPanel.transform, Lang.Tr("Games:", "ចំនួនហ្គេម៖"), 22, TextAnchor.MiddleLeft); matchLabel.fontStyle = FontStyle.Bold; matchLabel.color = new Color(1f, 0.85f, 0.4f);
             PlaceInfo(matchLabel.transform, 620 + ox, 868, 200, 44); infoMatchLabelRt = matchLabel.transform;
             for (int i = 0; i < 3; i++)
             {
@@ -1528,7 +1529,7 @@ namespace TienLen.MiniGames
             // PRACTICE: free table, no bot, no turn passing, no coin
             // reward. Key is null so the Khmer caption "ហាត់" is drawn
             // as text (no kh_practice label sprite exists).
-            var practiceBtn = MakeButton(infoPanel.transform, null, IsKh ? "ហាត់" : "PRACTICE", 980 + ox, 920, 320, 80, 28, new Color(0.38f, 0.09f, 0.09f));
+            var practiceBtn = MakeButton(infoPanel.transform, null, Lang.Tr("PRACTICE", "ហាត់"), 980 + ox, 920, 320, 80, 28, new Color(0.38f, 0.09f, 0.09f));
             PlaceInfo(practiceBtn.transform, 980 + ox, 920, 320, 80);
             infoPracticeRt = practiceBtn.transform;
             var pracT = practiceBtn.GetComponentInChildren<Text>(); if (pracT != null) pracT.color = new Color(1f, 0.85f, 0.4f);
@@ -1560,7 +1561,7 @@ namespace TienLen.MiniGames
             var rt = howToPanel.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(howToPanel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
             PlacePx(card.transform, 340 + ox, 100, 1240, 880); howToCardRt = card.transform;
-            var title = MakeText(card.transform, IsKh ? "របៀបលេង SNOOKER" : "HOW TO PLAY SNOOKER", 36, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
+            var title = MakeText(card.transform, Lang.Tr("HOW TO PLAY SNOOKER", "របៀបលេង SNOOKER"), 36, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(title.transform, 0, 20, 1240, 56);
             string[] titlesEn = { "Aim", "Fine Aim", "Spin", "Power", "Pot in Order", "Win", "Fouls", "Bots & Practice" };
             string[] titlesKh = { "តម្រង់ទិស", "កំណត់លម្អិត", "បង្វិលបាល់", "កម្លាំង", "បាញ់តាមលំដាប់", "ឈ្នះ", "ហ្វូល", "បុត និងហ្វឹកហាត់" };
@@ -1588,12 +1589,12 @@ namespace TienLen.MiniGames
             {
                 float x = 30 + (i % 4) * 300;
                 float y = 92 + (i / 4) * 350;
-                MakeHowToCard(card.transform, i, x, y, IsKh ? titlesKh[i] : titlesEn[i], IsKh ? capsKh[i] : capsEn[i]);
+                MakeHowToCard(card.transform, i, x, y, Lang.Tr(titlesEn[i], titlesKh[i]), Lang.Tr(capsEn[i], capsKh[i]));
             }
             var closeBtn = MakeButton(card.transform, "X", "X", 1160, 16, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             closeBtn.onClick.AddListener(() => { SoundManager.Click(); HideHowTo(); });
             var hxT = closeBtn.GetComponentInChildren<Text>(); if (hxT != null) hxT.color = Color.white;
-            var doneBtn = MakeButton(card.transform, null, IsKh ? "រួចរាល់" : "DONE", 470, 800, 300, 56, 24, new Color(0.95f, 0.65f, 0.05f));
+            var doneBtn = MakeButton(card.transform, null, Lang.Tr("DONE", "រួចរាល់"), 470, 800, 300, 56, 24, new Color(0.95f, 0.65f, 0.05f));
             doneBtn.onClick.AddListener(() => { SoundManager.Click(); HideHowTo(); });
             howToPanel.SetActive(false);
         }
@@ -1707,13 +1708,13 @@ namespace TienLen.MiniGames
                         ArtBall(art, 78, 39, 18, red, null);
                         ArtBall(art, 151, 33, 84, white, null);
                         ArtBall(art, 184, 102, 18, red, null);
-                        ArtText(art, IsKh ? "តាម" : "Follow", 15, gold, 45, 120, 84, 24);
-                        ArtText(art, IsKh ? "ទាញថយ" : "Draw", 15, gold, 151, 120, 84, 24);
+                        ArtText(art, Lang.Tr("Follow", "តាម"), 15, gold, 45, 120, 84, 24);
+                        ArtText(art, Lang.Tr("Draw", "ទាញថយ"), 15, gold, 151, 120, 84, 24);
                         break;
                     }
                 case 3: // Power: vertical bar on the left + SHOOT on the right.
                     {
-                        ArtText(art, IsKh ? "កម្លាំង" : "POWER", 16, gold, 20, 8, 120, 24);
+                        ArtText(art, Lang.Tr("POWER", "កម្លាំង"), 16, gold, 20, 8, 120, 24);
                         var barBg = MakePanel(art, new Color(0.15f, 0.15f, 0.15f), CardView.RoundedSprite); barBg.raycastTarget = false;
                         PlacePx(barBg.transform, 30, 36, 26, 100);
                         var fill = MakePanel(art, new Color(0.95f, 0.65f, 0.05f), CardView.RoundedSprite); fill.raycastTarget = false;
@@ -1729,7 +1730,7 @@ namespace TienLen.MiniGames
                         for (int i = 0; i < 6; i++)
                             ArtBall(art, 16 + i * 43, 55, 36, ballColor[i + 1], (i + 1).ToString());
                         ArtRing(art, 12, 51, 44, gold);
-                        ArtText(art, IsKh ? "លេខតូចមុន" : "Smallest first", 15, gold, 20, 105, 240, 24);
+                        ArtText(art, Lang.Tr("Smallest first", "លេខតូចមុន"), 15, gold, 20, 105, 240, 24);
                         break;
                     }
                 case 5: // Win: black 6 rolling into a pocket, gold star.
@@ -1920,7 +1921,7 @@ namespace TienLen.MiniGames
             ApplyCueColours(); RefreshCueSelection();
             if (UI != null) UI.HideMiniGameResult();
             if (infoPanel != null) infoPanel.SetActive(true);
-            SetStatus(IsKh ? "ចុច PLAY ដើម្បីចាប់ផ្តើម" : "Tap PLAY to start");
+            SetStatus(Lang.Tr("Tap PLAY to start", "ចុច PLAY ដើម្បីចាប់ផ្តើម"));
             SetLastShot(""); // fresh game: no previous shot yet
             RefreshScore(); RefreshTray(); RebuildBalls(); UpdatePowerFill(); UpdateGuide();
         }
@@ -1961,8 +1962,8 @@ namespace TienLen.MiniGames
             simulating = false; botAiming = false; botTimer = -1f;
             for (int i = 0; i < BALLS; i++) vel[i] = Vector2.zero;
             HideAim();
-            SetStatus(IsKh ? "អ្នកចុះចាញ់ — បុតឈ្នះ" : "You resigned - Bot wins");
-            SetLastShot(IsKh ? "ចុងក្រោយ៖ អ្នកចុះចាញ់" : "Last: You resigned");
+            SetStatus(Lang.Tr("You resigned - Bot wins", "អ្នកចុះចាញ់ — បុតឈ្នះ"));
+            SetLastShot(Lang.Tr("Last: You resigned", "ចុងក្រោយ៖ អ្នកចុះចាញ់"));
             SoundManager.Lose();
             if (UI != null) UI.RecordMatchGame(false, false);
             RefreshTally();
@@ -2100,7 +2101,7 @@ namespace TienLen.MiniGames
                 // above the ghost ring; moves with the aim every frame.
                 if (willHitBg != null)
                 {
-                    if (willHitText != null) willHitText.text = IsKh ? "នឹងបុកបាល់ " + KhDigit(targetBall) : "will hit ball " + targetBall;
+                    if (willHitText != null) willHitText.text = string.Format(Lang.Tr("will hit ball {0}", "នឹងបុកបាល់ {0}"), IsKh ? KhDigit(targetBall) : targetBall.ToString());
                     // Target inside the table only (Neang 2026-12-10):
                     // the label rect is clamped to the table interior
                     // so it never hangs over the rails/surround when
@@ -2133,7 +2134,7 @@ namespace TienLen.MiniGames
         private void OnShoot()
         {
             if (!started || gameOver || simulating || !humanTurn || !active[0]) return;
-            if (power < 0.05f) { SetStatus(IsKh ? "កម្លាំងតិចពេក — ចុច + ឬអូសរបារខាងឆ្វេង" : "Too little power - tap + or drag the left power bar"); return; }
+            if (power < 0.05f) { SetStatus(Lang.Tr("Too little power - tap + or drag the left power bar", "កម្លាំងតិចពេក — ចុច + ឬអូសរបារខាងឆ្វេង")); return; }
             Shoot(aimDir, power, spinOffset);
         }
         // Fine-aim nudge (item 5): rotate the aim by a small fixed step.
@@ -2175,7 +2176,7 @@ namespace TienLen.MiniGames
         {
             if (fineAimHintShown) return;
             fineAimHintShown = true;
-            SetStatus(IsKh ? "អូសយឺតៗ = កំណត់លម្អិត" : "Slow drag = fine aim");
+            SetStatus(Lang.Tr("Slow drag = fine aim", "អូសយឺតៗ = កំណត់លម្អិត"));
         }
         // Did the press land on one of this room's own live control
         // buttons? Explicit rect test, NOT a canvas-wide UI raycast.
@@ -2354,42 +2355,42 @@ namespace TienLen.MiniGames
             // below, after the summary is built. (A wrong first hit also
             // voids a pot made in the same shot — see targetCounts above
             // — so a foul is never just text when the target went in.)
-            string who = humanTurn ? (IsKh ? "អ្នក" : "You") : (IsKh ? "បុត" : "Bot");
+            string who = humanTurn ? (Lang.Tr("You", "អ្នក")) : (Lang.Tr("Bot", "បុត"));
             int next = LowestBall();
             string summary, shortText;
             if (keepTurn)
             {
-                summary = IsKh ? who + "បាញ់ចូលបាល់ " + KhDigit(shotTarget) + " — បាញ់ម្តងទៀត" : who + " potted " + shotTarget + (humanTurn ? " — shoot again" : " — shoots again");
-                shortText = IsKh ? "ចុងក្រោយ៖ " + who + "បាញ់ចូលបាល់ " + KhDigit(shotTarget) : "Last: " + who + " potted " + shotTarget;
+                summary = string.Format(Lang.Tr("{0} potted {1}", "{0}បាញ់ចូលបាល់ {1}"), who, IsKh ? KhDigit(shotTarget) : shotTarget.ToString()) + (IsKh ? " — បាញ់ម្តងទៀត" : Lang.Tr(humanTurn ? " — shoot again" : " — shoots again"));
+                shortText = string.Format(Lang.Tr("Last: {0} potted {1}", "ចុងក្រោយ៖ {0}បាញ់ចូលបាល់ {1}"), who, IsKh ? KhDigit(shotTarget) : shotTarget.ToString());
             }
             else if (cuePotted)
             {
-                summary = IsKh ? "ហ្វូល! បាល់សត្រូវបាញ់ចូល - បាល់សដាក់វិញ" : "Foul! Cue ball potted - cue ball re-spotted";
-                shortText = IsKh ? "ចុងក្រោយ៖ ហ្វូល — បាល់សចូល" : "Last: Foul — cue ball potted";
+                summary = Lang.Tr("Foul! Cue ball potted - cue ball re-spotted", "ហ្វូល! បាល់សត្រូវបាញ់ចូល - បាល់សដាក់វិញ");
+                shortText = Lang.Tr("Last: Foul — cue ball potted", "ចុងក្រោយ៖ ហ្វូល — បាល់សចូល");
             }
             else if (wrongFirst)
             {
                 // The foul message names the ball actually hit first and
                 // the real target — this is the branch defect #8 was
                 // missing: it used to read as a plain miss.
-                summary = IsKh
-                    ? "ហ្វូល! បាល់លេខ " + KhDigit(firstHit) + " មិនមែនគោលដៅ - ត្រូវបាញ់លេខ " + KhDigit(next)
-                    : "Foul! Ball " + firstHit + " is not the target - aim at ball " + next;
-                shortText = IsKh ? "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ " + KhDigit(firstHit) : "Last: Foul — wrong ball " + firstHit;
+                summary = string.Format(Lang.Tr("Foul! Ball {0} is not the target - aim at ball {1}", "ហ្វូល! បាល់លេខ {0} មិនមែនគោលដៅ - ត្រូវបាញ់លេខ {1}"),
+                    IsKh ? KhDigit(firstHit) : firstHit.ToString(), IsKh ? KhDigit(next) : next.ToString());
+                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ {0}"), IsKh ? KhDigit(firstHit) : firstHit.ToString());
             }
             else if (!targetPotted && pottedThisShot.Count > 0)
             {
-                summary = (IsKh ? "ហ្វូល! បាល់លេខ " : "Foul! Ball ") + pottedThisShot[0] + (IsKh ? " មិនមែនគោលដៅ - ត្រូវបាញ់លេខ " : " is not the target - aim at ball ") + next;
-                shortText = IsKh ? "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ " + KhDigit(pottedThisShot[0]) : "Last: Foul — wrong ball " + pottedThisShot[0];
+                summary = (Lang.Tr("Foul! Ball ", "ហ្វូល! បាល់លេខ ")) + pottedThisShot[0] + (Lang.Tr(" is not the target - aim at ball ", " មិនមែនគោលដៅ - ត្រូវបាញ់លេខ ")) + next;
+                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ {0}"), IsKh ? KhDigit(pottedThisShot[0]) : pottedThisShot[0].ToString());
             }
             else
             {
                 // Practice: no bot to pass the turn to — a miss just
                 // means shoot again (the turn never flips, see below).
                 summary = practice
-                    ? (IsKh ? who + "បាញ់ខក — បាញ់ម្តងទៀត" : who + " missed — shoot again")
-                    : (IsKh ? who + "បាញ់ខក — " + (humanTurn ? "វេនបុត" : "វេនអ្នក") : who + " missed — " + (humanTurn ? "turn passes to Bot" : "your turn"));
-                shortText = IsKh ? "ចុងក្រោយ៖ " + who + "បាញ់ខក" : "Last: " + who + " missed";
+                    ? string.Format(Lang.Tr("{0} missed — shoot again", "{0}បាញ់ខក — បាញ់ម្តងទៀត"), who)
+                    : string.Format(Lang.Tr("{0} missed — {1}", "{0}បាញ់ខក — {1}"), who,
+                        humanTurn ? Lang.Tr("turn passes to Bot", "វេនបុត") : Lang.Tr("your turn", "វេនអ្នក"));
+                shortText = string.Format(Lang.Tr("Last: {0} missed", "ចុងក្រោយ៖ {0}បាញ់ខក"), who);
             }
             SetStatus(summary);
             SetLastShot(shortText);
@@ -2405,19 +2406,19 @@ namespace TienLen.MiniGames
             // The winning pot is also the last shot: record it here,
             // because FinishShot returns early via EndGame and never
             // reaches the summary path below.
-            SetLastShot(winner == 0 ? (IsKh ? "ចុងក្រោយ៖ អ្នកបាញ់ចូលបាល់ ៦" : "Last: You potted 6") : (IsKh ? "ចុងក្រោយ៖ បុតបាញ់ចូលបាល់ ៦" : "Last: Bot potted 6"));
+            SetLastShot(winner == 0 ? (Lang.Tr("Last: You potted 6", "ចុងក្រោយ៖ អ្នកបាញ់ចូលបាល់ ៦")) : (Lang.Tr("Last: Bot potted 6", "ចុងក្រោយ៖ បុតបាញ់ចូលបាល់ ៦")));
             if (practice)
             {
                 // Practice table cleared: no bot was beaten, so NO coin
                 // reward (coins are for beating the bot). The shared
                 // results panel still gives PLAY AGAIN / LOBBY; with
                 // coinsDelta 0 it credits nothing and shows +0.
-                SetStatus(IsKh ? "សម្អាតតុរួច!" : "Table cleared!");
+                SetStatus(Lang.Tr("Table cleared!", "សម្អាតតុរួច!"));
                 SoundManager.Win();
                 if (UI != null) UI.ShowMiniGameResult(true, 0);
                 return;
             }
-            SetStatus(winner == 0 ? (IsKh ? "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6" : "You win! You potted all 6 balls") : (IsKh ? "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6" : "Bot wins! Bot potted all 6 balls"));
+            SetStatus(winner == 0 ? (Lang.Tr("You win! You potted all 6 balls", "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6")) : (Lang.Tr("Bot wins! Bot potted all 6 balls", "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6")));
             if (winner == 0) SoundManager.Win(); else SoundManager.Lose();
             // Record this game in the match set BEFORE the result panel
             // shows the tally (same as Dominoes). Practice never reaches
