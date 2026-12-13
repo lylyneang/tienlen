@@ -2218,7 +2218,7 @@ namespace TienLen.UI
             bool simple = PlayerPrefs.GetInt("tienlen_cards", 0) == 1;
             SetValueVisual(cardTypeValueText, cardTypeValueImg, simple ? "Cartoon" : "Classic", simple ? "cardsimple" : "cardpic");
             if (langValueImg != null) langValueImg.gameObject.SetActive(false);
-            if (langValueText != null) { langValueText.gameObject.SetActive(true); langValueText.font = Lang.FontFor(Lang.Current); langValueText.text = Lang.NativeName(Lang.Current); }
+            if (langValueText != null) { langValueText.gameObject.SetActive(true); langValueText.font = Lang.FontFor(Lang.Current); langValueText.fontSize = 30; langValueText.text = Lang.NativeName(Lang.Current); }
         }
         // Keep only printable ASCII (error strings from the ads SDK can
         // carry characters the runtime font blanks out).
@@ -2277,7 +2277,10 @@ namespace TienLen.UI
             if (langPickerPanel != null) Destroy(langPickerPanel);
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             langPickerPanel = new GameObject("LangPicker");
-            langPickerPanel.transform.SetParent(transform, false);
+            // Parent to the CANVAS (settingsPanel's parent), not to this
+            // MonoBehaviour's transform - the latter has no RectTransform
+            // filling the screen, so the picker would be zero-size.
+            langPickerPanel.transform.SetParent(settingsPanel.transform.parent, false);
             var dim = langPickerPanel.AddComponent<Image>(); dim.color = new Color(0f, 0f, 0f, 0.55f);
             Place(langPickerPanel.transform, Vector2.zero, Vector2.one);
             var card = MakePanel(langPickerPanel.transform, new Color(0.95f, 0.93f, 0.87f), Rounded);
