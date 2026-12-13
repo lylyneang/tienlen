@@ -2177,20 +2177,21 @@ namespace TienLen.UI
         // ---------- SETTINGS (cream panel, Neang's reference design) ----------
         // All coordinates inside the panel are fractions of the PANEL
         // (the panel itself covers the right ~71% of the screen).
-        Button SettingsRow(Transform parent, string key, string en, float y, Color brown, out Text stateText, out Image stateImg)
+        Button SettingsRow(Transform parent, string key, string en, float y, Color brown, out Text stateText, out Image stateImg, float x0 = 0.035f, float x1 = 0.965f)
         {
-            var lab = MakeLabel(parent, key, en, 26, TextAnchor.MiddleLeft); SetLabelColor(lab, brown); Place(lab.transform, new Vector2(0.05f, y), new Vector2(0.68f, y + 0.11f));
+            float w = x1 - x0;
+            var lab = MakeLabel(parent, key, en, 26, TextAnchor.MiddleLeft); SetLabelColor(lab, brown); Place(lab.transform, new Vector2(x0 + 0.015f, y), new Vector2(x0 + w * 0.62f, y + 0.115f));
             var b = MakeButton(parent, "ON", 130, 56, 20, new Color(0.05f, 0.55f, 0.52f));
-            Place(b.transform, new Vector2(0.72f, y), new Vector2(0.96f, y + 0.11f));
+            Place(b.transform, new Vector2(x0 + w * 0.66f, y), new Vector2(x1, y + 0.115f));
             stateText = b.GetComponentInChildren<Text>();
             stateImg = MakePanel(b.transform, Color.white, null); stateImg.preserveAspect = true; stateImg.raycastTarget = false;
             Place(stateImg.transform, new Vector2(0.10f, 0.18f), new Vector2(0.90f, 0.82f)); stateImg.gameObject.SetActive(false);
             return b;
         }
-        Button SettingsWideRow(Transform parent, string key, string en, float y, Color brown, out Text valueText, out Image valueImg)
+        Button SettingsWideRow(Transform parent, string key, string en, float y, Color brown, out Text valueText, out Image valueImg, float x0 = 0.035f, float x1 = 0.965f)
         {
             var b = MakeButton(parent, Lang.KeyText(key, en), 600, 62, 22, new Color(0.87f, 0.84f, 0.78f));
-            Place(b.transform, new Vector2(0.035f, y), new Vector2(0.965f, y + 0.115f));
+            Place(b.transform, new Vector2(x0, y), new Vector2(x1, y + 0.115f));
             var t = b.GetComponentInChildren<Text>();
             if (t != null) { t.color = brown; t.alignment = TextAnchor.MiddleLeft; var rt = t.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0.03f, 0f); rt.anchorMax = new Vector2(0.62f, 1f); rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
             if (Kh)
@@ -2297,7 +2298,7 @@ namespace TienLen.UI
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.36f, 0.14f), new Vector2(0.985f, 0.90f)); // v18: shorter panel (Neang), rows stay readable
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.13f, 0.15f), new Vector2(0.97f, 0.90f)); // v18: LANDSCAPE panel (Neang) - wider than tall, two columns, margins all round
             var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.905f), new Vector2(0.90f, 0.975f));
             var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.89f), new Vector2(0.90f, 0.9f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
@@ -2307,20 +2308,20 @@ namespace TienLen.UI
             var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.80f), new Vector2(0.965f, 0.875f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
 
-            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.685f, brown, out musicStateText, out musicStateImg);
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.62f, brown, out musicStateText, out musicStateImg, 0.035f, 0.485f);
             musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.567f, brown, out soundStateText, out soundStateImg);
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.48f, brown, out soundStateText, out soundStateImg, 0.035f, 0.485f);
             soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.449f, brown, out energyStateText, out energyStateImg);
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.34f, brown, out energyStateText, out energyStateImg, 0.035f, 0.485f);
             energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
 
-            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.331f, brown, out cardTypeValueText, out cardTypeValueImg);
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.62f, brown, out cardTypeValueText, out cardTypeValueImg, 0.515f, 0.965f);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
-            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.213f, brown, out langValueText, out langValueImg);
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.48f, brown, out langValueText, out langValueImg, 0.515f, 0.965f);
             languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenLanguagePicker(); });
             // v18 consent row: tap toggles personalised/contextual
             // (under-18 stays contextual). Changeable any time.
-            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.095f, brown, out consentValueText, out consentValueImg);
+            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.34f, brown, out consentValueText, out consentValueImg, 0.515f, 0.965f);
             consentToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ToggleConsent(); });
             // v13 ads diagnostics (live, refreshed in Update while open):
             // init state, rewarded loaded, banner state, TestMode, Game ID.
@@ -2331,7 +2332,7 @@ namespace TienLen.UI
             adsStatusText.color = brown; adsStatusText.raycastTarget = false;
             adsStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
             adsStatusText.verticalOverflow = VerticalWrapMode.Overflow;
-            Place(adsStatusText.transform, new Vector2(0.05f, 0.004f), new Vector2(0.95f, 0.088f));
+            Place(adsStatusText.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.30f));
             RefreshSettingsTexts();
             RefreshAdsDiagnostics();
             settingsPanel.SetActive(false);
