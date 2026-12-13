@@ -418,8 +418,8 @@ namespace TienLen.MiniGames.Ouk
             var t = MakeText(infoPanel.transform, IsKh ? "អុកចត្រង្គ" : "KHMER CHESS", 40, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold; t.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(t.transform, 665 + ox, 250, 745, 70);
             string how = IsKh
-                ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nលេងឥតគិតថ្លៃ — មិនត្រូវការកាក់ទេ។"
-                : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nFree play - no coins needed.";
+                ? "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់"
+                : "You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nWin +5,000 coins - lose -5,000 coins.";
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
             PlacePx(body.transform, 560 + ox, 340, 800, 300);
             // Match length selector (1 / 3 / 5 games in the set): row sits
@@ -610,7 +610,7 @@ namespace TienLen.MiniGames.Ouk
             // A draw records as a played game with no win/loss.
             if (UI != null) UI.RecordMatchGame(humanWon, isDraw);
             RefreshTally();
-            if (UI != null) { UI.ShowMiniGameResult(humanWon, humanWon ? 5000 : 0, isDraw); return; }
+            if (UI != null) { UI.ShowMiniGameResult(humanWon, humanWon ? 5000 : (isDraw ? 0 : -5000), isDraw); return; }
             if (resultPanel == null) return;
             resultTitleText.text = isDraw ? (IsKh ? "ស្មើ!" : "DRAW!") : (humanWon ? (IsKh ? "អ្នកឈ្នះ!" : "YOU WIN!") : (IsKh ? "បុតឈ្នះ!" : "BOT WINS!"));
             resultTitleText.color = humanWon ? new Color(1f, 0.85f, 0.4f) : (isDraw ? Color.white : new Color(1f, 0.45f, 0.4f));

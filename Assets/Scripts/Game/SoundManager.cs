@@ -23,6 +23,7 @@ namespace TienLen.Game
         {
             if (Instance == null) { Instance = this; DontDestroyOnLoad(gameObject); }
             else { Destroy(gameObject); return; }
+            gameObject.AddComponent<AudioListener>(); // the scene has no camera/listener - without this, no audio is heard at all
             musicSource = gameObject.AddComponent<AudioSource>();
             musicSource.loop = true; musicSource.volume = 0.35f;
             sfxSource = gameObject.AddComponent<AudioSource>();

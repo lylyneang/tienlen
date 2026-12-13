@@ -1468,8 +1468,8 @@ namespace TienLen.MiniGames
             // Short summary only now: the full illustrated how-to lives
             // in the HOW TO PLAY overlay below (BuildHowToPanel).
             string how = IsKh
-                ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ"
-                : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins";
+                ? "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់"
+                : "6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins\nWin +5,000 coins - lose -5,000 coins";
             var howText = MakeText(infoPanel.transform, how, 24, TextAnchor.MiddleCenter);
             howText.color = Color.white;
             PlaceInfo(howText.transform, 620 + ox, 330, 680, 150); infoHowRt = howText.transform;
@@ -1936,7 +1936,8 @@ namespace TienLen.MiniGames
         // RESIGN (v8 fix for D5): abandoning the current game LOSES it.
         // A real game records the loss in the match set (same API as a
         // played loss) and shows the same results panel as losing a
-        // game, with the live tally — no coin change (coinsDelta 0).
+        // game, with the live tally — resigning deducts -5,000 coins,
+        // same as a played loss.
         // EndMatchSet is NOT called: the set stays alive so PLAY AGAIN
         // continues it and the tally survives. The bot / balls are
         // stopped first so nothing fires after the panel opens.
@@ -1961,7 +1962,7 @@ namespace TienLen.MiniGames
             SoundManager.Lose();
             if (UI != null) UI.RecordMatchGame(false, false);
             RefreshTally();
-            if (UI != null) UI.ShowMiniGameResult(false, 0);
+            if (UI != null) UI.ShowMiniGameResult(false, -5000);
         }
 
         private void UpdatePowerFill()
@@ -2420,7 +2421,7 @@ namespace TienLen.MiniGames
             // Snooker has no draws: someone always pots ball 6.
             if (UI != null) UI.RecordMatchGame(winner == 0, false);
             RefreshTally();
-            if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : 0);
+            if (UI != null) UI.ShowMiniGameResult(winner == 0, winner == 0 ? 5000 : -5000);
         }
         // Bot turn, two phases. CHOOSE: pick the shot exactly as before
         // (ChooseShot + difficulty errors untouched), set aimDir, then
