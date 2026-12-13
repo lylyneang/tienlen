@@ -48,6 +48,48 @@ namespace TienLen.Monetization
         // TODO BEFORE PUBLISHING: set this to false so real (paid) ads are served.
         public bool TestMode = true;
 
+        // --- v18 consent + age gate (Play Store compliance) ---
+        // Ads must not initialise before the player chooses. First
+        // launch: UIManager shows the age + personalised-ads dialog;
+        // until then Initialize() defers ("waiting-consent"). Choice
+        // is stored locally and changeable in Settings. Under-18
+        // players always get non-personalised (contextual) ads.
+        public static bool ConsentDecided { get { return PlayerPrefs.GetInt("tienlen_consent_set", 0) == 1; } }
+        public static bool Age18 { get { return PlayerPrefs.GetInt("tienlen_age18", 0) == 1; } }
+        public static bool PersonalisedAds
+        {
+            get { return Age18 && PlayerPrefs.GetInt("tienlen_consent_personalised", 0) == 1; }
+        }
+        public static void SetConsent(bool personalised, bool age18)
+        {
+            PlayerPrefs.SetInt("tienlen_consent_set", 1);
+            PlayerPrefs.SetInt("tienlen_age18", age18 ? 1 : 0);
+            PlayerPrefs.SetInt("tienlen_consent_personalised", (age18 && personalised) ? 1 : 0);
+            PlayerPrefs.Save();
+            if (Instance != null)
+            {
+                Instance.ApplyConsentMetadata();
+                if (!Instance.AdsInitialized) Instance.Initialize();
+            }
+        }
+        // Pass the choice to Unity Ads before (and after) init:
+        // gdpr/privacy consent for personalised ads, nonbehavioral
+        // for contextual / under-18.
+        public void ApplyConsentMetadata()
+        {
+            try
+            {
+                bool personalised = PersonalisedAds;
+                var gdpr = new MetaData("gdpr"); gdpr.Set("consent", personalised);
+                Advertisement.SetMetaData(gdpr);
+                var privacy = new MetaData("privacy"); privacy.Set("consent", personalised);
+                Advertisement.SetMetaData(privacy);
+                var user = new MetaData("user"); user.Set("nonbehavioral", !personalised);
+                Advertisement.SetMetaData(user);
+            }
+            catch (System.Exception e) { Debug.LogWarning("[Ads] consent metadata failed: " + e.Message); }
+        }
+
         public bool AdsInitialized = false; // true after Advertisement.Initialize succeeds
 
         // --- Diagnostics (v13): read by the Settings panel + lobby banner
@@ -213,6 +255,8 @@ namespace TienLen.Monetization
         public void Initialize()
         {
             if (AdsInitialized || _initializing) return;
+            if (!ConsentDecided) { InitState = "waiting-consent"; return; } // v18: no ads before the consent choice
+            ApplyConsentMetadata();
 
 #if UNITY_EDITOR || UNITY_WEBGL
             // Editor/WebGL fallback (Unity Ads serves Android/iOS only): pretend ads are ready so Play testing works instantly.

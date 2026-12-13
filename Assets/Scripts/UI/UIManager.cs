@@ -28,11 +28,11 @@ namespace TienLen.UI
         private Button playButton, passButton;
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
-        private Button storeButton, checkinButton, noAdsButton, friendButton, inboxButton, freeCoinsLobbyButton;
+        private Button storeButton, checkinButton, friendButton, inboxButton, freeCoinsLobbyButton;
         private Button lobbyExitButton, lobbyPlayButton, coinBarButton;
         private GameObject getCoinsPanel, coinShopPanel;
-        private Button getCoinsCloseButton, panelWatchAdButton, panelInviteButton, panelBuyButton;
-        private Button shopBackButton; private Button[] packageButtons;
+        private Button getCoinsCloseButton, panelWatchAdButton, panelInviteButton;
+        private Button shopBackButton;
         private Text getCoinsBalanceText, getCoinsStatusText, shopStatusText;
         private Button[] miniButtons;
         private GameObject comingSoonPanel; private Button comingSoonCloseButton;
@@ -73,11 +73,12 @@ namespace TienLen.UI
         private Text shopBalanceText;
         private static readonly int[] ShopFramePrices = { 0, 25000, 25000, 25000, 25000, 25000, 25000, 25000, 25000 };
         private const int ShopCartoonPrice = 75000;
-        private static readonly string[] ShopPackagePrices = { "£0.99", "£3.99", "£6.99", "£29.99" };
         private TienLen.MiniGames.Ouk.OukGame khmerChess;
         private TienLen.MiniGames.SnookerGame snooker;
         private Button tableSettingsButton, tableExitButton;
-        private Button energyToggleButton, cardTypeButton, languageButton;
+        private Button energyToggleButton, cardTypeButton, languageButton, consentToggleButton;
+        private Text consentValueText; private Image consentValueImg;
+        private GameObject consentPanel; private Text consentBodyText; private Button consentBtnA, consentBtnB; private int consentStep;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
         // v13 ads diagnostics: live status in Settings + placeholder text
         // in the lobby banner strip (visible until a real banner shows).
@@ -492,7 +493,7 @@ namespace TienLen.UI
             try { snooker = snkGo.AddComponent<TienLen.MiniGames.SnookerGame>(); snooker.UI = this; snooker.Build(canvasGo.transform); }
             catch (System.Exception e) { Debug.LogError("Snooker Build failed: " + e.Message + "\n" + e.StackTrace); }
             finally { if (snooker != null) snooker.Hide(); }
-            BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
+            BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); BuildConsent(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
             SetBannerVisible(true); // lobby is the first screen: banner in the bottom strip
         }
@@ -573,8 +574,8 @@ namespace TienLen.UI
             storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.95f, 0.76f, 0.22f)); Place(storeButton.transform, new Vector2(0.20f, 0.905f - topPad), new Vector2(0.295f, 0.98f - topPad));
             TintButtonLabel(storeButton, new Color(0.35f, 0.22f, 0.0f));
             storeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
-            noAdsButton = MakeButton(menuPanel.transform, "noads", "No Ads", 150, 52, 19, new Color(0.45f, 0.3f, 0.8f)); Place(noAdsButton.transform, new Vector2(0.305f, 0.905f - topPad), new Vector2(0.42f, 0.98f - topPad));
-            noAdsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoNoAds(); });
+            // v18 earn-only launch: No Ads purchase stub removed
+            // (no IAP at launch - Play Store compliance).
 
             // Gold PLAY TIEN LEN title centred in the top bar (Luxury
             // mockup): stacked PLAY over TIEN LEN.
@@ -624,7 +625,7 @@ namespace TienLen.UI
             // Subtitle centred under the top bar. The solid card fan that
             // used to fill this space is now the faded background shadow
             // (Neang 2026-12-13); PLAY lives on the selected room card.
-            var plaqueSub = MakeText(menuPanel.transform, "Classic Vietnamese Card Game  -  2-4 Players", 15, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.838f - topPad), new Vector2(0.72f, 0.872f - topPad));
+            var plaqueSub = MakeText(menuPanel.transform, Lang.Tr("Classic Vietnamese Card Game  -  2-4 Players", "ហ្គេមបៀរ ទៀនឡែន"), 15, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.838f - topPad), new Vector2(0.72f, 0.872f - topPad));
             AddTextShadow(plaqueSub.gameObject);
             menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.24f, 0.792f - topPad), new Vector2(0.76f, 0.832f - topPad));
 
@@ -670,6 +671,10 @@ namespace TienLen.UI
             var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
             freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
 
+            // v18 virtual-coins disclaimer (compliance), above the hint.
+            var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 14, TextAnchor.MiddleCenter);
+            disclaimer.color = new Color(1f, 0.9f, 0.6f); disclaimer.raycastTarget = false;
+            Place(disclaimer.transform, new Vector2(0.24f, 0.145f), new Vector2(0.65f, 0.178f));
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
             Place(hint.transform, new Vector2(0.24f, 0.10f), new Vector2(0.65f, 0.145f));
@@ -708,7 +713,7 @@ namespace TienLen.UI
                     var el = MakeLabel(cardImg.transform, "entry", "Entry", 19, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.05f, 0.825f), new Vector2(0.45f, 0.895f));
                     var num = MakeText(cardImg.transform, FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; Place(num.transform, new Vector2(0.47f, 0.825f), new Vector2(0.96f, 0.895f));
                 }
-                else { var en = MakeText(cardImg.transform, "Entry " + FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleCenter); Place(en.transform, new Vector2(0.04f, 0.825f), new Vector2(0.96f, 0.895f)); }
+                else { var en = MakeText(cardImg.transform, Lang.Tr("Entry ") + FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleCenter); Place(en.transform, new Vector2(0.04f, 0.825f), new Vector2(0.96f, 0.895f)); }
                 var wl = MakeText(cardImg.transform, "+" + FmtCoins(RoomWins[i]) + " / -" + FmtCoins(RoomEntries[i]), 16, TextAnchor.MiddleCenter); Place(wl.transform, new Vector2(0.03f, 0.765f), new Vector2(0.97f, 0.825f));
                 Card[] faces = { new Card(RoomFaceSuitA[i], RoomFaceStrengths[i]), new Card(RoomFaceSuitB[i], RoomFaceStrengths[i]) };
                 for (int f = 0; f < 2; f++)
@@ -808,6 +813,7 @@ namespace TienLen.UI
         // Update, so direct panel SetActive paths are covered too.
         bool BannerAllowedOnCurrentScreen()
         {
+            if (consentPanel != null && consentPanel.activeSelf) return false;
             if (settingsPanel != null && settingsPanel.activeSelf) return false;
             if (miniInfoPanel != null && miniInfoPanel.activeSelf) return false;
             if (khmerChess != null && khmerChess.IsInfoOpen) return false;
@@ -927,6 +933,54 @@ namespace TienLen.UI
         // Dark teal + gold, like the approved mockup: balance pill on top,
         // three buttons in a row — Watch Ad (+5,000), Invite Friends
         // (+10,000 per friend), Buy (coin packages, no real payment yet).
+        // v18 programmatic gold-style icons for the Get Coins buttons
+        // (Neang asked for clear icons): play triangle in a gold ring
+        // for Watch Ads, two gold people for Invite Friends. Drawn
+        // from the Circle sprite + a generated triangle sprite, so
+        // no new art assets are needed.
+        private static Sprite triangleSprite;
+        static Sprite TriangleSprite()
+        {
+            if (triangleSprite != null) return triangleSprite;
+            int w = 64, h = 64;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    // right-pointing triangle, centred
+                    float fx = x / (float)w, fy = y / (float)h;
+                    bool inside = fx > 0.18f && fx < 0.88f && fy > 0.5f - (0.88f - fx) * 0.55f && fy < 0.5f + (0.88f - fx) * 0.55f;
+                    px[y * w + x] = inside ? Color.white : new Color(0, 0, 0, 0);
+                }
+            tex.SetPixels(px); tex.Apply();
+            triangleSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
+            return triangleSprite;
+        }
+        void AddWatchIcon(Button b)
+        {
+            Color gold = new Color(1f, 0.85f, 0.4f);
+            var ring = MakePanel(b.transform, gold, Circle); ring.preserveAspect = true; ring.raycastTarget = false;
+            Place(ring.transform, new Vector2(0.30f, 0.66f), new Vector2(0.70f, 0.98f));
+            var inner = MakePanel(b.transform, new Color(0.30f, 0.15f, 0.55f), Circle); inner.preserveAspect = true; inner.raycastTarget = false;
+            Place(inner.transform, new Vector2(0.335f, 0.69f), new Vector2(0.665f, 0.95f));
+            var tri = MakePanel(b.transform, Color.white, TriangleSprite()); tri.preserveAspect = true; tri.raycastTarget = false;
+            Place(tri.transform, new Vector2(0.42f, 0.735f), new Vector2(0.60f, 0.905f));
+        }
+        void AddInviteIcon(Button b)
+        {
+            Color gold = new Color(1f, 0.85f, 0.4f);
+            // back person (smaller, right) + front person (left)
+            var head2 = MakePanel(b.transform, gold, Circle); head2.preserveAspect = true; head2.raycastTarget = false;
+            Place(head2.transform, new Vector2(0.52f, 0.80f), new Vector2(0.68f, 0.96f));
+            var body2 = MakePanel(b.transform, gold, Circle); body2.preserveAspect = true; body2.raycastTarget = false;
+            Place(body2.transform, new Vector2(0.50f, 0.62f), new Vector2(0.72f, 0.84f));
+            var head1 = MakePanel(b.transform, Color.white, Circle); head1.preserveAspect = true; head1.raycastTarget = false;
+            Place(head1.transform, new Vector2(0.30f, 0.79f), new Vector2(0.50f, 0.99f));
+            var body1 = MakePanel(b.transform, Color.white, Circle); body1.preserveAspect = true; body1.raycastTarget = false;
+            Place(body1.transform, new Vector2(0.26f, 0.58f), new Vector2(0.54f, 0.86f));
+        }
+
         void BuildGetCoins(Transform parent)
         {
             getCoinsPanel = new GameObject("GetCoins"); getCoinsPanel.transform.SetParent(parent, false);
@@ -940,23 +994,22 @@ namespace TienLen.UI
             getCoinsBalanceText = MakeText(pill.transform, "", 20, TextAnchor.MiddleCenter); getCoinsBalanceText.fontStyle = FontStyle.Bold; getCoinsBalanceText.color = new Color(0.25f, 0.15f, 0f); Place(getCoinsBalanceText.transform, Vector2.zero, Vector2.one);
             getCoinsStatusText = MakeText(getCoinsPanel.transform, "", 16, TextAnchor.MiddleCenter); getCoinsStatusText.color = gold; Place(getCoinsStatusText.transform, new Vector2(0.05f, 0.265f), new Vector2(0.95f, 0.335f));
 
-            panelWatchAdButton = MakeButton(getCoinsPanel.transform, "watchad", "Watch Ad", 300, 64, 20, new Color(0.45f, 0.25f, 0.75f));
-            Place(panelWatchAdButton.transform, new Vector2(0.05f, 0.36f), new Vector2(0.34f, 0.70f));
-            ShrinkButtonLabel(panelWatchAdButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
-            var waAmt = MakeText(panelWatchAdButton.transform, "+5,000 coins", 18, TextAnchor.MiddleCenter); waAmt.fontStyle = FontStyle.Bold; waAmt.color = Color.white; Place(waAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
+            // v18 earn-only: two balanced buttons (Buy removed).
+            panelWatchAdButton = MakeButton(getCoinsPanel.transform, "watchad", "Watch Ad", 300, 64, 22, new Color(0.45f, 0.25f, 0.75f));
+            Place(panelWatchAdButton.transform, new Vector2(0.05f, 0.36f), new Vector2(0.475f, 0.70f));
+            ShrinkButtonLabel(panelWatchAdButton, new Vector2(0.08f, 0.34f), new Vector2(0.92f, 0.62f));
+            AddWatchIcon(panelWatchAdButton);
+            var waAmt = MakeText(panelWatchAdButton.transform, "+5,000 coins", 20, TextAnchor.MiddleCenter); waAmt.fontStyle = FontStyle.Bold; waAmt.color = Color.white; Place(waAmt.transform, new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.32f));
             panelWatchAdButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
 
-            panelInviteButton = MakeButton(getCoinsPanel.transform, "invite", "Invite Friends", 300, 64, 20, new Color(0.10f, 0.55f, 0.30f));
-            Place(panelInviteButton.transform, new Vector2(0.355f, 0.36f), new Vector2(0.645f, 0.70f));
-            ShrinkButtonLabel(panelInviteButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
-            var inAmt = MakeText(panelInviteButton.transform, "+10,000 / friend", 18, TextAnchor.MiddleCenter); inAmt.fontStyle = FontStyle.Bold; inAmt.color = Color.white; Place(inAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
+            panelInviteButton = MakeButton(getCoinsPanel.transform, "invite", "Invite Friends", 300, 64, 22, new Color(0.10f, 0.55f, 0.30f));
+            Place(panelInviteButton.transform, new Vector2(0.525f, 0.36f), new Vector2(0.95f, 0.70f));
+            ShrinkButtonLabel(panelInviteButton, new Vector2(0.08f, 0.34f), new Vector2(0.92f, 0.62f));
+            AddInviteIcon(panelInviteButton);
+            var inAmt = MakeText(panelInviteButton.transform, "+10,000 / friend", 20, TextAnchor.MiddleCenter); inAmt.fontStyle = FontStyle.Bold; inAmt.color = Color.white; Place(inAmt.transform, new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.32f));
             panelInviteButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ShareInviteLink(); });
 
-            panelBuyButton = MakeButton(getCoinsPanel.transform, "buy", "Buy", 300, 64, 20, new Color(0.93f, 0.73f, 0.22f));
-            Place(panelBuyButton.transform, new Vector2(0.66f, 0.36f), new Vector2(0.95f, 0.70f));
-            ShrinkButtonLabel(panelBuyButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
-            var buAmt = MakeText(panelBuyButton.transform, "COIN PACKAGES", 17, TextAnchor.MiddleCenter); buAmt.fontStyle = FontStyle.Bold; buAmt.color = new Color(0.35f, 0.22f, 0f); Place(buAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
-            panelBuyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenCoinShop(); });
+            // v18: Buy removed (earn-only launch, no IAP).
 
             // "Rewards stack" line sits above the reserved ad band: the
             // panel bottom (y 0.025-0.175) is kept clear for a banner ad
@@ -995,44 +1048,37 @@ namespace TienLen.UI
             var pill = MakePanel(coinShopPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(pill.transform, new Vector2(0.30f, 0.835f), new Vector2(0.70f, 0.885f));
             shopBalanceText = MakeText(pill.transform, "", 20, TextAnchor.MiddleCenter); shopBalanceText.fontStyle = FontStyle.Bold; shopBalanceText.color = new Color(0.25f, 0.15f, 0f); Place(shopBalanceText.transform, Vector2.zero, Vector2.one);
 
-            // Coin packages (display prices only — no real payment yet).
-            var pkTitle = MakeLabel(coinShopPanel.transform, "coinpackages", "COIN PACKAGES", 24, TextAnchor.MiddleLeft); SetLabelColor(pkTitle, gold); Place(pkTitle.transform, new Vector2(0.06f, 0.775f), new Vector2(0.45f, 0.825f));
-            string[] amounts = { "100K", "500K", "1M", "5M" };
-            packageButtons = new Button[4];
-            for (int i = 0; i < 4; i++)
-            {
-                float x0 = 0.06f + i * 0.235f;
-                var pk = MakeButton(coinShopPanel.transform, amounts[i] + " coins", 150, 64, 22, new Color(0.93f, 0.73f, 0.22f));
-                Place(pk.transform, new Vector2(x0, 0.60f), new Vector2(x0 + 0.20f, 0.76f));
-                var amt = pk.GetComponentInChildren<Text>();
-                if (amt != null) { Place(amt.transform, new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.95f)); amt.text = amounts[i] + "\ncoins"; amt.color = new Color(0.35f, 0.22f, 0f); }
-                var buyT = MakeText(pk.transform, "BUY", 18, TextAnchor.MiddleCenter); buyT.fontStyle = FontStyle.Bold; buyT.color = new Color(0.35f, 0.22f, 0f); Place(buyT.transform, new Vector2(0.05f, 0.32f), new Vector2(0.95f, 0.60f));
-                var prT = MakeText(pk.transform, ShopPackagePrices[i], 16, TextAnchor.MiddleCenter); prT.color = new Color(0.35f, 0.22f, 0f); Place(prT.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.30f));
-                packageButtons[i] = pk;
-                pk.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; if (shopStatusText != null) shopStatusText.text = Lang.Tr("Coin purchases come in a later version", "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ"); });
-            }
+            // v18 earn-only launch: coin packages (real-money IAP)
+            // removed - coins are earned free only. Frames/decks
+            // below are bought WITH earned coins, which is fine.
+            var earnNote = MakeText(coinShopPanel.transform, Lang.Tr("Coins are earned free: play, check in, watch ads, invite friends.", "កាក់រកបានឥតគិតថ្លៃ៖ លេង ទទួលរង្វាន់ប្រចាំថ្ងៃ មើលពាណិជ្ជកម្ម អញ្ជើញមិត្តភក្តិ។"), 19, TextAnchor.MiddleCenter);
+            earnNote.fontStyle = FontStyle.Bold; earnNote.color = gold; earnNote.raycastTarget = false;
+            Place(earnNote.transform, new Vector2(0.06f, 0.765f), new Vector2(0.94f, 0.825f));
+            var shopDisclaimer = MakeText(coinShopPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 15, TextAnchor.MiddleCenter);
+            shopDisclaimer.color = new Color(1f, 0.9f, 0.6f); shopDisclaimer.raycastTarget = false;
+            Place(shopDisclaimer.transform, new Vector2(0.06f, 0.715f), new Vector2(0.94f, 0.76f));
 
             // Avatar frames for coins (frame 1 free, others 25,000).
-            var frTitle = MakeLabel(coinShopPanel.transform, "frame", "Frames", 24, TextAnchor.MiddleLeft); SetLabelColor(frTitle, gold); Place(frTitle.transform, new Vector2(0.06f, 0.535f), new Vector2(0.30f, 0.585f));
+            var frTitle = MakeLabel(coinShopPanel.transform, "frame", "Frames", 24, TextAnchor.MiddleLeft); SetLabelColor(frTitle, gold); Place(frTitle.transform, new Vector2(0.06f, 0.645f), new Vector2(0.30f, 0.695f));
             for (int i = 0; i < 9; i++)
             {
                 int idx = i;
                 float x0 = 0.06f + i * 0.10f;
                 var item = new GameObject("ShopFrame" + i); item.transform.SetParent(coinShopPanel.transform, false);
                 var ring = item.AddComponent<Image>(); ring.sprite = Rounded; ring.type = Image.Type.Sliced; ring.color = new Color(0.95f, 0.65f, 0.05f); ring.raycastTarget = false;
-                Place(item.transform, new Vector2(x0, 0.375f), new Vector2(x0 + 0.088f, 0.52f));
+                Place(item.transform, new Vector2(x0, 0.475f), new Vector2(x0 + 0.088f, 0.635f));
                 shopFrameRings[i] = ring;
                 var av = MakePanel(item.transform, Color.white, AvatarSprite(AvatarNames[PlayerPrefs.GetInt("tienlen_avatar", 0)])); av.preserveAspect = true; Place(av.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
                 shopFrameAvatars[i] = av;
                 var fr = MakePanel(item.transform, Color.white, FrameSprite("frame" + (i + 1))); fr.preserveAspect = true; fr.raycastTarget = false; Place(fr.transform, Vector2.zero, Vector2.one);
                 var btn = item.AddComponent<Button>(); btn.targetGraphic = av; shopFrameButtons[i] = btn;
                 btn.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; BuyFrame(idx); });
-                var pr = MakeText(coinShopPanel.transform, "", 14, TextAnchor.MiddleCenter); pr.fontStyle = FontStyle.Bold; Place(pr.transform, new Vector2(x0, 0.325f), new Vector2(x0 + 0.088f, 0.365f));
+                var pr = MakeText(coinShopPanel.transform, "", 14, TextAnchor.MiddleCenter); pr.fontStyle = FontStyle.Bold; Place(pr.transform, new Vector2(x0, 0.43f), new Vector2(x0 + 0.088f, 0.47f));
                 shopFramePriceTexts[i] = pr;
             }
 
             // Card decks for coins (Classic free, Cartoon 75,000).
-            var dkTitle = MakeLabel(coinShopPanel.transform, "cardtype", "Choose card type", 24, TextAnchor.MiddleLeft); SetLabelColor(dkTitle, gold); Place(dkTitle.transform, new Vector2(0.06f, 0.26f), new Vector2(0.45f, 0.31f));
+            var dkTitle = MakeLabel(coinShopPanel.transform, "cardtype", "Choose card type", 24, TextAnchor.MiddleLeft); SetLabelColor(dkTitle, gold); Place(dkTitle.transform, new Vector2(0.06f, 0.355f), new Vector2(0.45f, 0.405f));
             string[] deckKeys = { "cardpic", "cardsimple" };
             string[] deckEn = { "Classic", "Cartoon" };
             for (int d = 0; d < 2; d++)
@@ -1040,7 +1086,7 @@ namespace TienLen.UI
                 int dd = d;
                 float x0 = d == 0 ? 0.06f : 0.52f;
                 var db = MakeButton(coinShopPanel.transform, deckKeys[d], deckEn[d], 300, 64, 20, new Color(0.10f, 0.35f, 0.32f));
-                Place(db.transform, new Vector2(x0, 0.09f), new Vector2(x0 + 0.42f, 0.25f));
+                Place(db.transform, new Vector2(x0, 0.115f), new Vector2(x0 + 0.42f, 0.34f));
                 ShrinkButtonLabel(db, new Vector2(0.05f, 0.68f), new Vector2(0.95f, 0.95f));
                 Card[] fan = { new Card(Suit.Spades, 14), new Card(Suit.Hearts, 13), new Card(Suit.Diamonds, 12) };
                 float[] fx = { 0.26f, 0.44f, 0.62f }; float[] fr2 = { -14f, 0f, 14f };
@@ -1106,7 +1152,7 @@ namespace TienLen.UI
                 return;
             }
             CoinWallet.Add(-ShopCartoonPrice); SetDeckOwned(d); SelectDeck(d); RefreshAll(); RefreshShop();
-            if (shopStatusText != null) shopStatusText.text = Lang.Tr("Deck bought!", "បានទិញបៀរហើយ!");
+            if (shopStatusText != null) shopStatusText.text = Lang.Tr("Deck bought!", "បានទិញប្រភេទបៀរហើយ!");
         }
 
         // Open the shop from anywhere (lobby Store, Get Coins BUY, a locked
@@ -1130,7 +1176,7 @@ namespace TienLen.UI
         }
         void RefreshShop()
         {
-            if (shopBalanceText != null) shopBalanceText.text = Lang.Tr("COINS: ", "កាក់៖ ") + FmtCoins(CoinWallet.Balance);
+            if (shopBalanceText != null) shopBalanceText.text = Lang.Tr("Coins: ", "សមតុល្យកាក់៖ ") + FmtCoins(CoinWallet.Balance);
             if (shopStatusText != null) shopStatusText.text = "";
             int curFrame = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_frame", 0), 0, 8);
             int curDeck = PlayerPrefs.GetInt("tienlen_cards", 0);
@@ -1296,7 +1342,7 @@ namespace TienLen.UI
         public string MatchSetTallyText()
         {
             if (!matchActive) return "";
-            return string.Format(Lang.Tr("W {0} - {1} L \u2022 {2} left", "ឈ្នះ {0} - {1} ចាញ់ \u2022 នៅសល់ {2} ហ្គេម"), matchWins, matchLosses, MatchGamesLeft);
+            return string.Format(Lang.Tr("W {0} - {1} L - {2} left", "ឈ្នះ {0} - {1} ចាញ់ - នៅសល់ {2} ហ្គេម"), matchWins, matchLosses, MatchGamesLeft);
         }
         public string MatchSetFinalText()
         {
@@ -1415,8 +1461,8 @@ namespace TienLen.UI
             if (miniResultsCoinsText != null)
             {
                 miniResultsCoinsText.text = won
-                    ? "+" + FmtCoins(coinsDelta) + (Lang.Tr(" COINS WON", " កាក់ឈ្នះ"))
-                    : FmtCoins(coinsDelta) + (Lang.Tr(" COINS", " កាក់"));
+                    ? "+" + FmtCoins(coinsDelta) + (Lang.Tr(" coins won", " កាក់ឈ្នះ"))
+                    : FmtCoins(coinsDelta) + (Lang.Tr(" coins", " កាក់"));
                 miniResultsCoinsText.color = won ? gold : red;
             }
             if (miniResultsStatusText != null) miniResultsStatusText.text = "";
@@ -1626,7 +1672,7 @@ namespace TienLen.UI
         // The shop is not live yet (Unity Purchasing is not configured), so
         // say so honestly instead of leaving a silent button.
         void DoStore() { OpenCoinShop(); }
-        void DoNoAds() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Store: coming in a later version", "ហាង៖ នឹងមាននៅពេលក្រោយ"); IAPManager.Instance.BuyProduct(IAPManager.RemoveAds); }
+
         void DoFriend() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Friend list: coming in a later version", "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ"); }
         void DoInbox() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Inbox is empty", "ប្រអប់សារទទេ"); }
         void DoCheckin() { RefreshCheckinPanel(); checkinPanel.SetActive(true); }
@@ -1644,12 +1690,12 @@ namespace TienLen.UI
             // Immediate feedback: without this the tap looks dead for up
             // to 20s while the ad loads / the watchdog runs (Neang
             // reported Watch Ad as silent on v12).
-            if (menuMessageText != null) menuMessageText.text = Lang.Tr("Loading ad...");
-            if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("Loading ad...");
+            if (menuMessageText != null) menuMessageText.text = Lang.Tr("Loading ad...", "កំពុងផ្ទុកពាណិជ្ជកម្ម...");
+            if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("Loading ad...", "កំពុងផ្ទុកពាណិជ្ជកម្ម...");
             if (AdManager.Instance == null)
             {
-                if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again");
-                if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again");
+                if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again", "គ្មានពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again", "គ្មានពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
                 return;
             }
             AdManager.Instance.ShowRewarded(ok =>
@@ -1657,8 +1703,8 @@ namespace TienLen.UI
                 if (!ok)
                 {
                     // A failed ad must not fail silently: say so.
-                    if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again", "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
-                    if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again", "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
+                    if (menuMessageText != null) menuMessageText.text = Lang.Tr("No ad ready, try again", "គ្មានពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
+                    if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again", "គ្មានពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
                     return;
                 }
                 CoinWallet.Add(5000); RefreshAll();
@@ -1670,7 +1716,7 @@ namespace TienLen.UI
         public void OpenGetCoins()
         {
             if (getCoinsPanel == null) return;
-            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("COIN BALANCE: ") + FmtCoins(CoinWallet.Balance);
+            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("Coins: ", "សមតុល្យកាក់៖ ") + FmtCoins(CoinWallet.Balance);
             if (getCoinsStatusText != null) getCoinsStatusText.text = "";
             if (coinShopPanel != null) coinShopPanel.SetActive(false);
             getCoinsPanel.SetActive(true);
@@ -1774,7 +1820,7 @@ namespace TienLen.UI
             int tw = PlayerPrefs.GetInt("tienlen_wins", 0), tl = PlayerPrefs.GetInt("tienlen_losses", 0);
             int ow = PlayerPrefs.GetInt("tienlen_w_ouk", 0), ol = PlayerPrefs.GetInt("tienlen_l_ouk", 0);
             int sw = PlayerPrefs.GetInt("tienlen_w_snooker", 0), sl = PlayerPrefs.GetInt("tienlen_l_snooker", 0);
-            if (Kh) return "ឈ្នះ-ចាញ់៖ ទៀនឡែន " + tw + "-" + tl + " • អុក " + ow + "-" + ol + " • ស្នូកឃើរ " + sw + "-" + sl;
+            if (Kh) return "ឈ្នះ-ចាញ់៖ ទៀនឡែន " + tw + "-" + tl + " • អុក " + ow + "-" + ol + " • ស្នូកឃ័រ " + sw + "-" + sl;
             return "Record: Tien Len " + tw + "-" + tl + " • Ouk " + ow + "-" + ol + " • Snooker " + sw + "-" + sl;
         }
         void ApplyProfileVisuals()
@@ -1841,7 +1887,7 @@ namespace TienLen.UI
             var nameImg = nameGo.AddComponent<Image>(); nameImg.sprite = Rounded; nameImg.type = Image.Type.Sliced; nameImg.color = Color.white;
             Place(nameGo.transform, new Vector2(0.04f, 0.025f), new Vector2(0.25f, 0.095f));
             var nameText = MakeText(nameGo.transform, "", 17, TextAnchor.MiddleCenter); nameText.color = brown; nameText.raycastTarget = false; Place(nameText.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
-            var namePh = MakeText(nameGo.transform, Lang.Tr("Your name...", "ដាក់ឈ្មោះ..."), 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            var namePh = MakeText(nameGo.transform, Lang.Tr("Your name...", "ឈ្មោះរបស់អ្នក..."), 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             profileNameInput = nameGo.AddComponent<InputField>();
             profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
             profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
@@ -1923,7 +1969,7 @@ namespace TienLen.UI
             if (todayTag != null)
             {
                 float x0 = 0.051f + (focusDay - 1) * 0.1307f;
-                Place(todayTag.transform, new Vector2(x0 + 0.012f, 0.245f), new Vector2(x0 + 0.102f, 0.295f));
+                Place(todayTag.transform, new Vector2(x0 + 0.012f, 0.30f), new Vector2(x0 + 0.102f, 0.345f));
             }
             if (claimButton != null)
             {
@@ -1946,7 +1992,7 @@ namespace TienLen.UI
         {
             checkinPanel = new GameObject("CheckinPanel"); checkinPanel.transform.SetParent(parent, false);
             var bg = checkinPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
-            Place(checkinPanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f));
+            Place(checkinPanel.transform, new Vector2(0.035f, 0.105f), new Vector2(0.965f, 0.995f)); // v18: panel raised, bottom clear of the banner band
             Color brown = new Color(0.30f, 0.13f, 0.08f);
             var ribbon = MakePanel(checkinPanel.transform, new Color(0.04f, 0.42f, 0.36f), Rounded); Place(ribbon.transform, new Vector2(0.02f, 0.865f), new Vector2(0.98f, 0.965f));
             var title = MakeLabel(checkinPanel.transform, "checkintitle", "DAILY CHECK-IN", 38, TextAnchor.MiddleCenter); SetLabelColor(title, Color.white); Place(title.transform, new Vector2(0.25f, 0.88f), new Vector2(0.75f, 0.955f));
@@ -1979,7 +2025,7 @@ namespace TienLen.UI
                 var stampL = MakeLabel(stampHolder.transform, "received", "RECEIVED", 17, TextAnchor.MiddleCenter); SetLabelColor(stampL, new Color(0.85f, 0.2f, 0.15f)); Place(stampL.transform, new Vector2(0.02f, 0.1f), new Vector2(0.98f, 0.9f));
                 dayStamps[i] = stampHolder;
             }
-            var tag = MakePanel(checkinPanel.transform, new Color(0.1f, 0.5f, 0.85f), Rounded); Place(tag.transform, new Vector2(0.063f, 0.31f), new Vector2(0.153f, 0.355f)); todayTag = tag.gameObject;
+            var tag = MakePanel(checkinPanel.transform, new Color(0.1f, 0.5f, 0.85f), Rounded); Place(tag.transform, new Vector2(0.063f, 0.30f), new Vector2(0.153f, 0.345f)); todayTag = tag.gameObject;
             var tagL = MakeLabel(tag.transform, "today", "Today", 16, TextAnchor.MiddleCenter); SetLabelColor(tagL, Color.white); Place(tagL.transform, new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.92f));
             // Claim / Watch Ad sit above the reserved ad band: the panel
             // bottom (y 0.03-0.155) is kept clear for a banner ad (Neang
@@ -1987,12 +2033,13 @@ namespace TienLen.UI
             // anchor to screen edges, so placement is decided at Play
             // Store release; this band is the reserved space.
             claimButton = MakeButton(checkinPanel.transform, "claimcoins", "Claim", 300, 64, 22, new Color(0.04f, 0.65f, 0.55f));
-            Place(claimButton.transform, new Vector2(0.235f, 0.175f), new Vector2(0.435f, 0.27f));
+            Place(claimButton.transform, new Vector2(0.17f, 0.155f), new Vector2(0.44f, 0.26f));
             claimButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoClaimCheckin(); });
             checkinAdButton = MakeButton(checkinPanel.transform, "watchad", "Watch Ad", 340, 64, 22, new Color(0.08f, 0.39f, 0.75f));
-            Place(checkinAdButton.transform, new Vector2(0.455f, 0.175f), new Vector2(0.72f, 0.27f));
+            Place(checkinAdButton.transform, new Vector2(0.46f, 0.155f), new Vector2(0.83f, 0.26f));
+            ShrinkButtonLabel(checkinAdButton, new Vector2(0.04f, 0.16f), new Vector2(0.68f, 0.84f)); // label left, +5,000 right: no overlap
             checkinAdButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
-            var plus = MakeText(checkinAdButton.transform, "+5,000", 19, TextAnchor.MiddleCenter); plus.fontStyle = FontStyle.Bold; plus.color = Color.white; plus.raycastTarget = false; Place(plus.transform, new Vector2(0.76f, 0f), new Vector2(0.98f, 1f));
+            var plus = MakeText(checkinAdButton.transform, "+5,000", 19, TextAnchor.MiddleCenter); plus.fontStyle = FontStyle.Bold; plus.color = Color.white; plus.raycastTarget = false; Place(plus.transform, new Vector2(0.70f, 0f), new Vector2(0.97f, 1f));
             checkinPanel.SetActive(false);
         }
 
@@ -2006,7 +2053,7 @@ namespace TienLen.UI
             var title = MakeLabel(joinPanel.transform, "jointitle", "JOIN TABLE", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.30f, 0.85f), new Vector2(0.70f, 0.95f));
             var div = MakePanel(joinPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.32f, 0.832f), new Vector2(0.68f, 0.85f));
 
-            var vLabel = MakeLabel(joinPanel.transform, "variant", "Variant:", 24, TextAnchor.MiddleLeft); SetLabelColor(vLabel, brown); Place(vLabel.transform, new Vector2(0.13f, 0.70f), new Vector2(0.28f, 0.79f));
+            var vLabel = MakeLabel(joinPanel.transform, "variant", "Room:", 24, TextAnchor.MiddleLeft); SetLabelColor(vLabel, brown); Place(vLabel.transform, new Vector2(0.13f, 0.70f), new Vector2(0.28f, 0.79f));
             joinLeftButton = MakeButton(joinPanel.transform, "<", 60, 60, 26, new Color(0.95f, 0.65f, 0.05f)); Place(joinLeftButton.transform, new Vector2(0.30f, 0.695f), new Vector2(0.365f, 0.795f));
             joinLeftButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(-1); });
             var vBox = MakePanel(joinPanel.transform, new Color(0.20f, 0.05f, 0.06f), Rounded); Place(vBox.transform, new Vector2(0.375f, 0.695f), new Vector2(0.625f, 0.795f));
@@ -2014,7 +2061,7 @@ namespace TienLen.UI
             joinRightButton = MakeButton(joinPanel.transform, ">", 60, 60, 26, new Color(0.95f, 0.65f, 0.05f)); Place(joinRightButton.transform, new Vector2(0.635f, 0.695f), new Vector2(0.70f, 0.795f));
             joinRightButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleVariant(1); });
 
-            var pLabel = MakeLabel(joinPanel.transform, "players", "Number of player:", 22, TextAnchor.MiddleLeft); SetLabelColor(pLabel, brown); Place(pLabel.transform, new Vector2(0.13f, 0.55f), new Vector2(0.37f, 0.63f));
+            var pLabel = MakeLabel(joinPanel.transform, "players", "Number of players:", 22, TextAnchor.MiddleLeft); SetLabelColor(pLabel, brown); Place(pLabel.transform, new Vector2(0.13f, 0.55f), new Vector2(0.37f, 0.63f));
             for (int k = 0; k < 4; k++)
             {
                 var dot = MakePanel(joinPanel.transform, new Color(0.95f, 0.76f, 0.22f), Circle);
@@ -2044,7 +2091,7 @@ namespace TienLen.UI
             // game in PlayerPrefs ("tienlen_matchlen_tienlen", default 1).
             // Free band y 0.20-0.32, between the players/mode rows and
             // QUICK PLAY (0.07-0.185). Selected button gold, others dark.
-            var mlLabel = MakeText(joinPanel.transform, Lang.Tr("Number of games:", "ចំនួនហ្គេម:"), 20, TextAnchor.MiddleLeft); mlLabel.fontStyle = FontStyle.Bold; mlLabel.color = brown; Place(mlLabel.transform, new Vector2(0.13f, 0.235f), new Vector2(0.38f, 0.305f));
+            var mlLabel = MakeText(joinPanel.transform, Lang.Tr("Number of games:", "ចំនួនហ្គេម៖"), 20, TextAnchor.MiddleLeft); mlLabel.fontStyle = FontStyle.Bold; mlLabel.color = brown; Place(mlLabel.transform, new Vector2(0.13f, 0.235f), new Vector2(0.38f, 0.305f));
             for (int i = 0; i < 3; i++)
             {
                 int li = i;
@@ -2161,12 +2208,97 @@ namespace TienLen.UI
             Place(valueImg.transform, new Vector2(0.68f, 0.16f), new Vector2(0.95f, 0.84f)); valueImg.gameObject.SetActive(false);
             return b;
         }
+        // ---------- v18 CONSENT + AGE GATE (first launch) ----------
+        // Ads do not initialise until the player chooses (AdManager
+        // defers with "waiting-consent"). Step 1: age 18+ yes/no.
+        // Step 2 (adults): personalised vs contextual, equal buttons,
+        // no pre-tick. Under-18: contextual only. Changeable later
+        // in Settings (consent row). All 5 languages.
+        void BuildConsent(Transform parent)
+        {
+            consentPanel = new GameObject("Consent");
+            consentPanel.transform.SetParent(parent, false);
+            var dim = consentPanel.AddComponent<Image>(); dim.color = new Color(0f, 0f, 0f, 0.65f);
+            Place(consentPanel.transform, Vector2.zero, Vector2.one);
+            var card = MakePanel(consentPanel.transform, new Color(0.95f, 0.93f, 0.87f), Rounded);
+            Place(card.transform, new Vector2(0.24f, 0.18f), new Vector2(0.76f, 0.82f));
+            Color brown = new Color(0.37f, 0.16f, 0.09f);
+            var title = MakeText(card.transform, Lang.Tr("Ads and privacy", "ពាណិជ្ជកម្ម និងឯកជនភាព"), 34, TextAnchor.MiddleCenter);
+            title.fontStyle = FontStyle.Bold; title.color = brown; title.raycastTarget = false;
+            Place(title.transform, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.97f));
+            consentBodyText = MakeText(card.transform, "", 24, TextAnchor.MiddleCenter);
+            consentBodyText.color = brown; consentBodyText.raycastTarget = false;
+            consentBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Place(consentBodyText.transform, new Vector2(0.07f, 0.44f), new Vector2(0.93f, 0.82f));
+            consentBtnA = MakeButton(card.transform, "", 600, 64, 24, new Color(0.05f, 0.55f, 0.52f));
+            Place(consentBtnA.transform, new Vector2(0.08f, 0.24f), new Vector2(0.92f, 0.40f));
+            consentBtnA.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; lastManualTap = Time.time; ConsentChoice(true); });
+            consentBtnB = MakeButton(card.transform, "", 600, 64, 24, new Color(0.45f, 0.45f, 0.50f));
+            Place(consentBtnB.transform, new Vector2(0.08f, 0.05f), new Vector2(0.92f, 0.21f));
+            consentBtnB.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; lastManualTap = Time.time; ConsentChoice(false); });
+            consentStep = 0;
+            RefreshConsentDialog();
+            consentPanel.SetActive(!TienLen.Monetization.AdManager.ConsentDecided);
+        }
+        void SetConsentButtonText(Button b, string en, string kh)
+        {
+            var t = b.GetComponentInChildren<Text>();
+            if (t != null) { t.text = Lang.Tr(en, kh); t.font = Lang.CurrentFont; }
+        }
+        void RefreshConsentDialog()
+        {
+            if (consentStep == 0)
+            {
+                consentBodyText.text = Lang.Tr("This game shows ads. Are you 18 or older?", "ហ្គេមនេះមានពាណិជ្ជកម្ម។ តើអ្នកមានអាយុ 18 ឆ្នាំឡើងទៅឬទេ?");
+                SetConsentButtonText(consentBtnA, "I am 18 or older", "ខ្ញុំមានអាយុ 18 ឆ្នាំឡើងទៅ");
+                SetConsentButtonText(consentBtnB, "I am under 18", "ខ្ញុំអាយុក្រោម 18 ឆ្នាំ");
+                consentBtnB.gameObject.SetActive(true);
+            }
+            else if (consentStep == 1)
+            {
+                consentBodyText.text = Lang.Tr("Allow personalised ads? Personalised ads use your advertising ID. Contextual ads do not. You can change this in Settings.", "អនុញ្ញាតពាណិជ្ជកម្មផ្ទាល់ខ្លួនឬទេ? ពាណិជ្ជកម្មផ្ទាល់ខ្លួនប្រើលេខសម្គាល់ពាណិជ្ជកម្មរបស់អ្នក។ ពាណិជ្ជកម្មទូទៅមិនប្រើទេ។ អ្នកអាចប្តូរក្នុងការកំណត់បាន។");
+                SetConsentButtonText(consentBtnA, "Allow personalised ads", "អនុញ្ញាតពាណិជ្ជកម្មផ្ទាល់ខ្លួន");
+                SetConsentButtonText(consentBtnB, "Contextual ads only", "ពាណិជ្ជកម្មទូទៅតែប៉ុណ្ណោះ");
+                consentBtnB.gameObject.SetActive(true);
+            }
+            else
+            {
+                consentBodyText.text = Lang.Tr("Ads will not be personalised.", "ពាណិជ្ជកម្មនឹងមិនមែនជាផ្ទាល់ខ្លួនទេ។");
+                SetConsentButtonText(consentBtnA, "Continue", "បន្ត");
+                consentBtnB.gameObject.SetActive(false);
+            }
+        }
+        void ConsentChoice(bool first)
+        {
+            if (consentStep == 0)
+            {
+                if (first) { consentStep = 1; RefreshConsentDialog(); }
+                else { consentStep = 2; RefreshConsentDialog(); }
+                return;
+            }
+            if (consentStep == 1)
+                TienLen.Monetization.AdManager.SetConsent(first, true);
+            else
+                TienLen.Monetization.AdManager.SetConsent(false, false); // under 18: contextual only
+            consentPanel.SetActive(false);
+            RefreshBannerGate();
+            RefreshSettingsTexts();
+        }
+        void ToggleConsent()
+        {
+            bool age18 = TienLen.Monetization.AdManager.Age18;
+            bool now = TienLen.Monetization.AdManager.PersonalisedAds;
+            // Under-18 stays contextual; adults flip the choice.
+            TienLen.Monetization.AdManager.SetConsent(age18 && !now, age18);
+            RefreshSettingsTexts();
+        }
+
         void BuildSettings(Transform parent)
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.36f, 0.07f), new Vector2(0.985f, 0.93f));
-            var title = MakeLabel(settingsPanel.transform, "settings", "SETTING", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.905f), new Vector2(0.90f, 0.975f));
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.36f, 0.14f), new Vector2(0.985f, 0.90f)); // v18: shorter panel (Neang), rows stay readable
+            var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.905f), new Vector2(0.90f, 0.975f));
             var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.89f), new Vector2(0.90f, 0.9f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
             Place(settingsCloseButton.transform, new Vector2(0.90f, 0.90f), new Vector2(0.975f, 0.975f));
@@ -2175,17 +2307,21 @@ namespace TienLen.UI
             var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.80f), new Vector2(0.965f, 0.875f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
 
-            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.675f, brown, out musicStateText, out musicStateImg);
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.685f, brown, out musicStateText, out musicStateImg);
             musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.55f, brown, out soundStateText, out soundStateImg);
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.567f, brown, out soundStateText, out soundStateImg);
             soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.425f, brown, out energyStateText, out energyStateImg);
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.449f, brown, out energyStateText, out energyStateImg);
             energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
 
-            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.295f, brown, out cardTypeValueText, out cardTypeValueImg);
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.331f, brown, out cardTypeValueText, out cardTypeValueImg);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
-            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.165f, brown, out langValueText, out langValueImg);
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.213f, brown, out langValueText, out langValueImg);
             languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenLanguagePicker(); });
+            // v18 consent row: tap toggles personalised/contextual
+            // (under-18 stays contextual). Changeable any time.
+            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.095f, brown, out consentValueText, out consentValueImg);
+            consentToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ToggleConsent(); });
             // v13 ads diagnostics (live, refreshed in Update while open):
             // init state, rewarded loaded, banner state, TestMode, Game ID.
             // English ASCII only so it always renders and Neang can
@@ -2195,7 +2331,7 @@ namespace TienLen.UI
             adsStatusText.color = brown; adsStatusText.raycastTarget = false;
             adsStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
             adsStatusText.verticalOverflow = VerticalWrapMode.Overflow;
-            Place(adsStatusText.transform, new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.155f));
+            Place(adsStatusText.transform, new Vector2(0.05f, 0.004f), new Vector2(0.95f, 0.088f));
             RefreshSettingsTexts();
             RefreshAdsDiagnostics();
             settingsPanel.SetActive(false);
@@ -2217,6 +2353,8 @@ namespace TienLen.UI
             SetStateVisual(energyStateText, energyStateImg, PlayerPrefs.GetInt("tienlen_energy", 0) == 1);
             bool simple = PlayerPrefs.GetInt("tienlen_cards", 0) == 1;
             SetValueVisual(cardTypeValueText, cardTypeValueImg, simple ? "Cartoon" : "Classic", simple ? "cardsimple" : "cardpic");
+            bool personalised = TienLen.Monetization.AdManager.PersonalisedAds;
+            SetValueVisual(consentValueText, consentValueImg, personalised ? "Personalised" : "Contextual", personalised ? "personalised" : "contextual");
             if (langValueImg != null) langValueImg.gameObject.SetActive(false);
             if (langValueText != null) { langValueText.gameObject.SetActive(true); langValueText.font = Lang.FontFor(Lang.Current); langValueText.fontSize = 30; langValueText.text = Lang.NativeName(Lang.Current); }
         }
@@ -2285,7 +2423,7 @@ namespace TienLen.UI
             Place(langPickerPanel.transform, Vector2.zero, Vector2.one);
             var card = MakePanel(langPickerPanel.transform, new Color(0.95f, 0.93f, 0.87f), Rounded);
             Place(card.transform, new Vector2(0.36f, 0.16f), new Vector2(0.72f, 0.84f));
-            var title = MakeText(card.transform, Lang.Tr("Language"), 30, TextAnchor.MiddleCenter);
+            var title = MakeText(card.transform, Lang.Tr("Language", "ភាសា"), 30, TextAnchor.MiddleCenter);
             title.fontStyle = FontStyle.Bold; title.color = brown;
             Place(title.transform, new Vector2(0.05f, 0.885f), new Vector2(0.95f, 0.985f));
             for (int i = 0; i < Lang.Count; i++)
@@ -2365,6 +2503,7 @@ namespace TienLen.UI
             // Settings/Shop controls underneath it (it bought a frame
             // behind the picker in play-test).
             if (langPickerPanel != null && langPickerPanel.activeSelf) return;
+            if (consentPanel != null && consentPanel.activeSelf) return; // v18: dialog buttons only
 
             if (settingsPanel != null && settingsPanel.activeSelf)
             {
@@ -2380,6 +2519,8 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; CycleCardType(); }
                 else if (languageButton != null && RectTransformUtility.RectangleContainsScreenPoint(languageButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenLanguagePicker(); }
+                else if (consentToggleButton != null && RectTransformUtility.RectangleContainsScreenPoint(consentToggleButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; ToggleConsent(); }
                 return;
             }
 
@@ -2442,8 +2583,6 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; WatchAdForCoins(); }
                 else if (panelInviteButton != null && RectTransformUtility.RectangleContainsScreenPoint(panelInviteButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; ShareInviteLink(); }
-                else if (panelBuyButton != null && RectTransformUtility.RectangleContainsScreenPoint(panelBuyButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; shopReturnPanel = getCoinsPanel; if (coinShopPanel != null) coinShopPanel.SetActive(true); getCoinsPanel.SetActive(false); }
                 return;
             }
             if (coinShopPanel != null && coinShopPanel.activeSelf)
@@ -2452,13 +2591,10 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; CloseCoinShop(); }
                 else if (shopCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(shopCloseButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; CloseCoinShop(); }
-                else if (packageButtons != null)
+                else
                 {
                     bool hit = false;
-                    for (int i = 0; i < packageButtons.Length; i++)
-                        if (packageButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(packageButtons[i].GetComponent<RectTransform>(), pos, null))
-                        { lastManualTap = Time.time; if (shopStatusText != null) shopStatusText.text = Lang.Tr("Coin purchases come in a later version", "ការទិញកាក់៖ នឹងមាននៅពេលក្រោយ"); hit = true; break; }
-                    if (!hit && shopFrameButtons != null)
+                    if (shopFrameButtons != null)
                         for (int i = 0; i < 9; i++)
                             if (shopFrameButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(shopFrameButtons[i].GetComponent<RectTransform>(), pos, null))
                             { lastManualTap = Time.time; BuyFrame(i); hit = true; break; }
@@ -2554,8 +2690,6 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; DoCheckin(); }
                 else if (coinBarButton != null && RectTransformUtility.RectangleContainsScreenPoint(coinBarButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenGetCoins(); }
-                else if (noAdsButton != null && RectTransformUtility.RectangleContainsScreenPoint(noAdsButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; DoNoAds(); }
                 else if (friendButton != null && RectTransformUtility.RectangleContainsScreenPoint(friendButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; DoFriend(); }
                 else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
@@ -2632,7 +2766,7 @@ namespace TienLen.UI
             coinText.text = FmtCoins(CoinWallet.Balance);
             RefreshTienlenTally();
             if (menuCoinText != null) menuCoinText.text = Lang.Tr("Coins: ", "") + FmtCoins(CoinWallet.Balance);
-            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("COIN BALANCE: ") + FmtCoins(CoinWallet.Balance);
+            if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("Coins: ", "សមតុល្យកាក់៖ ") + FmtCoins(CoinWallet.Balance);
             if (levelText != null) levelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
             for (int i = 0; i < 3; i++) if (seatCoinTexts[i] != null) seatCoinTexts[i].text = FmtCoins(botCoins[i]);
             if (Game != null && Game.Players.Count == 4)
@@ -2711,13 +2845,13 @@ namespace TienLen.UI
                 return msg;
             }
             if (msg == "Tap a card first, then tap Play") return "ចុចជ្រើសបៀរសិន រួចចុចលេង";
-            if (msg == "Not a valid combo") return "បៀរនេះលេងមិនបានទេ";
-            if (msg.StartsWith("First turn:")) return "វេនដំបូង៖ ត្រូវលេងលេខ 3 មុនគេ";
-            if (msg.StartsWith("Too weak")) return "ខ្សោយពេក — ឈ្នះលើតុមិនបាន";
-            if (msg.StartsWith("You are leading")) return "អ្នកដឹកនាំ — រំលងមិនបាន";
+            if (msg == "Not a valid combo") return "បៀរមិនត្រូវតាមច្បាប់";
+            if (msg.StartsWith("First turn:")) return "វេនដំបូង៖ ត្រូវលេង ៣ ប៉ីក មុនគេ";
+            if (msg.StartsWith("Too weak")) return "បៀរតូចជាងគេលើតុ វាយមិនឈ្នះ";
+            if (msg.StartsWith("You are leading")) return "អ្នកនាំលេង — រំលងមិនបាន";
             if (msg.EndsWith(" passes")) return msg.Substring(0, msg.Length - 7) + " រំលង";
-            if (msg.Contains(" starts (has the 3")) { var n = msg.Substring(0, msg.IndexOf(" starts")); return n + " ចាប់ផ្តើមមុន (មាន 3)"; }
-            if (msg.StartsWith("New round - ") && msg.EndsWith(" leads")) { var n = msg.Substring(12, msg.Length - 18); return "ជុំថ្មី — " + n + " ដឹកនាំ"; }
+            if (msg.Contains(" starts (has the 3")) { var n = msg.Substring(0, msg.IndexOf(" starts")); return n + " ចាប់ផ្តើមមុន (មាន ៣ ប៉ីក)"; }
+            if (msg.StartsWith("New round - ") && msg.EndsWith(" leads")) { var n = msg.Substring(12, msg.Length - 18); return "ជុំថ្មី — " + n + " នាំលេង"; }
             return msg;
         }
         public void ShowPlayed(Player player, List<Card> cards)
@@ -2822,7 +2956,7 @@ namespace TienLen.UI
             {
                 gameOverImg.sprite = LabelSprite(humanWon ? "winyou" : "winbot" + winnerIndex);
                 gameOverImg.gameObject.SetActive(gameOverImg.sprite != null);
-                gameOverText.text = (humanWon ? "+" + FmtCoins(GameManager.WinReward) : "-" + FmtCoins(GameManager.EntryFee)) + " កាក់\nសរុប " + FmtCoins(CoinWallet.Balance) + (CoinWallet.Balance <= 0 ? "\n" : "") + setLines;
+                gameOverText.text = (humanWon ? "+" + FmtCoins(GameManager.WinReward) : "-" + FmtCoins(GameManager.EntryFee)) + " កាក់\nសមតុល្យកាក់៖ " + FmtCoins(CoinWallet.Balance) + (CoinWallet.Balance <= 0 ? "\n" : "") + setLines;
             }
             else
             {

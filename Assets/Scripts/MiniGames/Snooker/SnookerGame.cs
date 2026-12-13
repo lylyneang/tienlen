@@ -619,7 +619,7 @@ namespace TienLen.MiniGames
         }
         private string BotDiffHint(int diff)
         {
-            string[] kh = { "ចាប់ផ្តើមលេង", "លេងបានល្អ", "ខ្លាំង!" };
+            string[] kh = { "អ្នកថ្មី", "លេងបានល្អ", "ខ្លាំង!" };
             string[] en = { "Just starting", "Plays well", "Very strong!" };
             int i = Mathf.Clamp(diff, 0, 2); return Lang.Tr(en[i], kh[i]);
         }
@@ -800,7 +800,7 @@ namespace TienLen.MiniGames
             var rt = cuePopup.GetComponent<RectTransform>(); rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             var card = MakePanel(cuePopup.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
             PlacePx(card.transform, 560 + ox, 380, 800, 280); cuePopupCardRt = card.transform;
-            var title = MakeText(cuePopup.transform, Lang.Tr("Choose your cue", "ជ្រើសរើសដំបង"), 28, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
+            var title = MakeText(cuePopup.transform, Lang.Tr("Choose your cue", "ជ្រើសរើសដង"), 28, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(title.transform, 610 + ox, 400, 700, 50); cuePopupTitleRt = title.transform;
             for (int i = 0; i < 4; i++)
             {
@@ -883,11 +883,11 @@ namespace TienLen.MiniGames
                     PlacePx(im.transform, 182, rowY + 6, Mathf.Min(iw, 256f), 32);
                 }
             }
-            var centreBtn = MakeButton(spinDialog.transform, null, "CENTRE\nកណ្តាល", 920 + ox, 560, 170, 60, 18, new Color(0.38f, 0.09f, 0.09f));
+            var centreBtn = MakeButton(spinDialog.transform, null, Lang.Tr("CENTRE", "CENTRE\nកណ្តាល"), 920 + ox, 560, 170, 60, 18, new Color(0.38f, 0.09f, 0.09f));
             spinCentreRt = centreBtn.transform;
             var centreT = centreBtn.GetComponentInChildren<Text>(); if (centreT != null && KhFont != null) centreT.font = KhFont;
             centreBtn.onClick.AddListener(() => { SoundManager.Click(); spinOffset = Vector2.zero; RefreshSpinDot(); });
-            var doneBtn = MakeButton(spinDialog.transform, null, "DONE\nរួចហើយ", 1110 + ox, 560, 170, 60, 18, new Color(0.95f, 0.65f, 0.05f));
+            var doneBtn = MakeButton(spinDialog.transform, null, Lang.Tr("DONE", "DONE\nរួចហើយ"), 1110 + ox, 560, 170, 60, 18, new Color(0.95f, 0.65f, 0.05f));
             spinDoneRt = doneBtn.transform;
             var doneT = doneBtn.GetComponentInChildren<Text>(); if (doneT != null) { if (KhFont != null) doneT.font = KhFont; doneT.color = new Color(0.3f, 0.18f, 0f); } // DONE is gold: dark text
             doneBtn.onClick.AddListener(() => { SoundManager.Click(); spinDialog.SetActive(false); });
@@ -937,7 +937,7 @@ namespace TienLen.MiniGames
             string s;
             if (gameOver) s = "";
             else if (simulating) s = Lang.Tr("BALLS ROLLING", "បាល់កំពុងរត់");
-            else if (practice) s = Lang.Tr("PRACTICE", "ហាត់"); // practice mode: no bot, so no bot name here
+            else if (practice) s = Lang.Tr("PRACTICE", "ហ្វឹកហាត់"); // practice mode: no bot, so no bot name here
             else if (humanTurn) s = Lang.Tr("YOUR TURN", "វេនអ្នក");
             else s = string.Format(Lang.Tr("{0}'S TURN", "វេន {0}"), BotDiffName(botDiff));
             if (turnText.text != s) turnText.text = s;
@@ -946,9 +946,6 @@ namespace TienLen.MiniGames
         // the status line. It keeps the previous shot's result visible
         // until the next shot replaces it.
         private void SetLastShot(string s) { if (lastShotText != null) lastShotText.text = s; }
-        // Khmer digits ១-៦ for the new summary strings (the older foul
-        // strings are kept verbatim, Arabic digits and all).
-        private static string KhDigit(int n) { return n >= 1 && n <= 6 ? "១២៣៤៥៦".Substring(n - 1, 1) : n.ToString(); }
         private void RefreshScore()
         {
             // Score is just the numbers now - the names live on the seat
@@ -956,7 +953,7 @@ namespace TienLen.MiniGames
             // visible like in Dominoes.
             if (scoreText != null) scoreText.text = score[0] + "  -  " + score[1];
             int t = LowestBall();
-            if (targetText != null) targetText.text = t < 0 ? "" : (Lang.Tr("Ball to pot: ", "បាល់ត្រូវបាញ់៖ លេខ ")) + t;
+            if (targetText != null) targetText.text = t < 0 ? "" : (Lang.Tr("Ball to pot: ", "បាល់ត្រូវបុក៖ លេខ ")) + t;
             RefreshTurnText(); // turn / rolling state (see RefreshTurnText)
             if (powerText != null) powerText.text = Mathf.RoundToInt(power * 100f) + "%";
             // Turn highlight: the active player's name is gold, the
@@ -1473,7 +1470,7 @@ namespace TienLen.MiniGames
             PlaceInfo(title.transform, 706 + ox, 230, 614, 80); infoTitleRt = title.transform;
             // Short summary only now: the full illustrated how-to lives
             // in the HOW TO PLAY overlay below (BuildHowToPanel).
-            string how = Lang.Tr("6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins\nWin +5,000 coins - lose -5,000 coins", "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបាញ់តាមលំដាប់ លេខតូចទៅធំ\nបាញ់ចូល = បាញ់ម្តងទៀត\nអ្នកណាបាញ់ចូលអស់ 6 មុន = ឈ្នះ\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់");
+            string how = Lang.Tr("6 balls, numbered 1 to 6\nPot in order, smallest first\nPot = shoot again, miss = bot's turn\nFirst to pot all 6 wins\nWin +5,000 coins - lose -5,000 coins", "បាល់ 6 គ្រាប់ លេខ 1 ដល់ 6\nបុកតាមលំដាប់ លេខតូចទៅធំ\nបុកចូល = បុកម្តងទៀត\nអ្នកណាបុកចូលអស់ 6 មុន = ឈ្នះ\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់");
             var howText = MakeText(infoPanel.transform, how, 24, TextAnchor.MiddleCenter);
             howText.color = Color.white;
             PlaceInfo(howText.transform, 620 + ox, 330, 680, 150); infoHowRt = howText.transform;
@@ -1488,7 +1485,7 @@ namespace TienLen.MiniGames
             // Cue picker row (round 8): all 4 approved cue designs, tap
             // one to select it. The choice is saved (tienlen_cue) and the
             // in-game cue stick is drawn in that design's colours.
-            var cueLabel = MakeText(infoPanel.transform, Lang.Tr("Cue:", "ដំបង៖"), 22, TextAnchor.MiddleLeft); cueLabel.fontStyle = FontStyle.Bold; cueLabel.color = new Color(1f, 0.85f, 0.4f);
+            var cueLabel = MakeText(infoPanel.transform, Lang.Tr("Cue:", "ដង៖"), 22, TextAnchor.MiddleLeft); cueLabel.fontStyle = FontStyle.Bold; cueLabel.color = new Color(1f, 0.85f, 0.4f);
             PlaceInfo(cueLabel.transform, 620 + ox, 565, 120, 30); infoCueLabelRt = cueLabel.transform;
             for (int i = 0; i < 4; i++) { infoCueFrames[i] = MakeCueThumb(infoPanel.transform, i, 620 + ox + i * 180, 600, 160, 100, out infoCueThumbRts[i]); PlaceInfo(infoCueThumbRts[i], 620 + ox + i * 180, 600, 160, 100); }
             // Bot difficulty row (item 7): three selectable opponents.
@@ -1527,9 +1524,9 @@ namespace TienLen.MiniGames
             var playT = playBtn.GetComponentInChildren<Text>(); if (playT != null) playT.color = new Color(0.3f, 0.18f, 0f);
             playBtn.onClick.AddListener(() => { SoundManager.Click(); if (UI != null) UI.StartMatchSet("snooker", matchLen); StartGame(false); });
             // PRACTICE: free table, no bot, no turn passing, no coin
-            // reward. Key is null so the Khmer caption "ហាត់" is drawn
+            // reward. Key is null so the Khmer caption "ហ្វឹកហាត់" is drawn
             // as text (no kh_practice label sprite exists).
-            var practiceBtn = MakeButton(infoPanel.transform, null, Lang.Tr("PRACTICE", "ហាត់"), 980 + ox, 920, 320, 80, 28, new Color(0.38f, 0.09f, 0.09f));
+            var practiceBtn = MakeButton(infoPanel.transform, null, Lang.Tr("PRACTICE", "ហ្វឹកហាត់"), 980 + ox, 920, 320, 80, 28, new Color(0.38f, 0.09f, 0.09f));
             PlaceInfo(practiceBtn.transform, 980 + ox, 920, 320, 80);
             infoPracticeRt = practiceBtn.transform;
             var pracT = practiceBtn.GetComponentInChildren<Text>(); if (pracT != null) pracT.color = new Color(1f, 0.85f, 0.4f);
@@ -1564,7 +1561,7 @@ namespace TienLen.MiniGames
             var title = MakeText(card.transform, Lang.Tr("HOW TO PLAY SNOOKER", "របៀបលេង SNOOKER"), 36, TextAnchor.MiddleCenter); title.fontStyle = FontStyle.Bold; title.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(title.transform, 0, 20, 1240, 56);
             string[] titlesEn = { "Aim", "Fine Aim", "Spin", "Power", "Pot in Order", "Win", "Fouls", "Bots & Practice" };
-            string[] titlesKh = { "តម្រង់ទិស", "កំណត់លម្អិត", "បង្វិលបាល់", "កម្លាំង", "បាញ់តាមលំដាប់", "ឈ្នះ", "ហ្វូល", "បុត និងហ្វឹកហាត់" };
+            string[] titlesKh = { "តម្រង់ទិស", "កែទិសលម្អិត", "បង្វិលបាល់", "កម្លាំង", "បុកតាមលំដាប់", "ឈ្នះ", "ហ្វូល", "បុត និងហ្វឹកហាត់" };
             string[] capsEn = {
                 "Tap or drag a point on the table to aim - the cue points at it. Drag the back of the cue to adjust.",
                 "Slow drag, or tap the < > buttons to nudge the aim.",
@@ -1579,10 +1576,10 @@ namespace TienLen.MiniGames
                 "ចុច ឬអូសចំណុចលើតុដើម្បីតម្រង់ទិស - ដងចង្អុលទៅចំណុចហ្នឹង។ អូសខាងក្រោយដងដើម្បីកែ។",
                 "អូសយឺតៗ ឬចុចប៊ូតុង < > ដើម្បីកែទិសបន្តិច។",
                 "ចុច SPIN រួចអូសចំណុចក្រហម។ ខាងលើ = តាម, ខាងក្រោម = ទាញថយ។",
-                "អូសរបារកម្លាំង រួចចុច SHOOT ដើម្បីបាញ់។",
-                "បាល់លេខ ១ ដល់ ៦ - បាញ់លេខតូចបំផុតមុនជានិច្ច។",
-                "បាញ់ចូលបាល់លេខ ៦ ដើម្បីឈ្នះ។ បាញ់ចូល = បាញ់ម្តងទៀត!",
-                "បាញ់បាល់ខុសលេខ ឬបាល់សចូល៖ ដាក់បាល់វិញ ហើយឆ្លាស់វេន។",
+                "អូសរបារកម្លាំង រួចចុច SHOOT ដើម្បីបុក។",
+                "បាល់លេខ 1 ដល់ 6 - បុកលេខតូចបំផុតមុនជានិច្ច។",
+                "បុកចូលបាល់លេខ 6 ដើម្បីឈ្នះ។ បុកចូល = បុកម្តងទៀត!",
+                "បុកបាល់ខុសលេខ ឬបាល់សចូល៖ ដាក់បាល់វិញ ហើយឆ្លាស់វេន។",
                 "សុខ (ងាយ), ស្រី (មធ្យម), តា (Pro) - ឬហ្វឹកហាត់លើតុទំនេរ។"
             };
             for (int i = 0; i < 8; i++)
@@ -1782,7 +1779,7 @@ namespace TienLen.MiniGames
             practice = isPractice;
             started = true;
             if (infoPanel != null) infoPanel.SetActive(false);
-            RefreshScore(); // turn text shows PRACTICE / ហាត់ in practice mode
+            RefreshScore(); // turn text shows PRACTICE / ហ្វឹកហាត់ in practice mode
             UpdateGuide();
         }
 
@@ -1963,7 +1960,7 @@ namespace TienLen.MiniGames
             for (int i = 0; i < BALLS; i++) vel[i] = Vector2.zero;
             HideAim();
             SetStatus(Lang.Tr("You resigned - Bot wins", "អ្នកចុះចាញ់ — បុតឈ្នះ"));
-            SetLastShot(Lang.Tr("Last: You resigned", "ចុងក្រោយ៖ អ្នកចុះចាញ់"));
+            SetLastShot(Lang.Tr("Last: You resigned", "មុននេះ៖ អ្នកចុះចាញ់"));
             SoundManager.Lose();
             if (UI != null) UI.RecordMatchGame(false, false);
             RefreshTally();
@@ -2101,7 +2098,7 @@ namespace TienLen.MiniGames
                 // above the ghost ring; moves with the aim every frame.
                 if (willHitBg != null)
                 {
-                    if (willHitText != null) willHitText.text = string.Format(Lang.Tr("will hit ball {0}", "នឹងបុកបាល់ {0}"), IsKh ? KhDigit(targetBall) : targetBall.ToString());
+                    if (willHitText != null) willHitText.text = string.Format(Lang.Tr("will hit ball {0}", "នឹងបុកបាល់ {0}"), targetBall.ToString());
                     // Target inside the table only (Neang 2026-12-10):
                     // the label rect is clamped to the table interior
                     // so it never hangs over the rails/surround when
@@ -2176,7 +2173,7 @@ namespace TienLen.MiniGames
         {
             if (fineAimHintShown) return;
             fineAimHintShown = true;
-            SetStatus(Lang.Tr("Slow drag = fine aim", "អូសយឺតៗ = កំណត់លម្អិត"));
+            SetStatus(Lang.Tr("Slow drag = fine aim", "អូសយឺតៗ = កែទិសលម្អិត"));
         }
         // Did the press land on one of this room's own live control
         // buttons? Explicit rect test, NOT a canvas-wide UI raycast.
@@ -2360,37 +2357,37 @@ namespace TienLen.MiniGames
             string summary, shortText;
             if (keepTurn)
             {
-                summary = string.Format(Lang.Tr("{0} potted {1}", "{0}បាញ់ចូលបាល់ {1}"), who, IsKh ? KhDigit(shotTarget) : shotTarget.ToString()) + (IsKh ? " — បាញ់ម្តងទៀត" : Lang.Tr(humanTurn ? " — shoot again" : " — shoots again"));
-                shortText = string.Format(Lang.Tr("Last: {0} potted {1}", "ចុងក្រោយ៖ {0}បាញ់ចូលបាល់ {1}"), who, IsKh ? KhDigit(shotTarget) : shotTarget.ToString());
+                summary = string.Format(Lang.Tr("{0} potted {1}", "{0} បុកចូលបាល់ {1}"), who, shotTarget.ToString()) + (IsKh ? " — បុកម្តងទៀត" : Lang.Tr(humanTurn ? " — shoot again" : " — shoots again"));
+                shortText = string.Format(Lang.Tr("Last: {0} potted {1}", "មុននេះ៖ {0} បុកចូលបាល់ {1}"), who, shotTarget.ToString());
             }
             else if (cuePotted)
             {
-                summary = Lang.Tr("Foul! Cue ball potted - cue ball re-spotted", "ហ្វូល! បាល់សត្រូវបាញ់ចូល - បាល់សដាក់វិញ");
-                shortText = Lang.Tr("Last: Foul — cue ball potted", "ចុងក្រោយ៖ ហ្វូល — បាល់សចូល");
+                summary = Lang.Tr("Foul! Cue ball potted - cue ball re-spotted", "ហ្វូល! បាល់សត្រូវបុកចូល - បាល់សដាក់វិញ");
+                shortText = Lang.Tr("Last: Foul — cue ball potted", "មុននេះ៖ ហ្វូល — បាល់សចូល");
             }
             else if (wrongFirst)
             {
                 // The foul message names the ball actually hit first and
                 // the real target — this is the branch defect #8 was
                 // missing: it used to read as a plain miss.
-                summary = string.Format(Lang.Tr("Foul! Ball {0} is not the target - aim at ball {1}", "ហ្វូល! បាល់លេខ {0} មិនមែនគោលដៅ - ត្រូវបាញ់លេខ {1}"),
-                    IsKh ? KhDigit(firstHit) : firstHit.ToString(), IsKh ? KhDigit(next) : next.ToString());
-                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ {0}"), IsKh ? KhDigit(firstHit) : firstHit.ToString());
+                summary = string.Format(Lang.Tr("Foul! Ball {0} is not the target - aim at ball {1}", "ហ្វូល! បាល់លេខ {0} មិនមែនគោលដៅ - ត្រូវបុកលេខ {1}"),
+                    firstHit.ToString(), next.ToString());
+                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "មុននេះ៖ ហ្វូល — បាល់ខុសលេខ {0}"), firstHit.ToString());
             }
             else if (!targetPotted && pottedThisShot.Count > 0)
             {
-                summary = (Lang.Tr("Foul! Ball ", "ហ្វូល! បាល់លេខ ")) + pottedThisShot[0] + (Lang.Tr(" is not the target - aim at ball ", " មិនមែនគោលដៅ - ត្រូវបាញ់លេខ ")) + next;
-                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "ចុងក្រោយ៖ ហ្វូល — បាល់ខុសលេខ {0}"), IsKh ? KhDigit(pottedThisShot[0]) : pottedThisShot[0].ToString());
+                summary = (Lang.Tr("Foul! Ball ", "ហ្វូល! បាល់លេខ ")) + pottedThisShot[0] + (Lang.Tr(" is not the target - aim at ball ", " មិនមែនគោលដៅ - ត្រូវបុកលេខ ")) + next;
+                shortText = string.Format(Lang.Tr("Last: Foul — wrong ball {0}", "មុននេះ៖ ហ្វូល — បាល់ខុសលេខ {0}"), pottedThisShot[0].ToString());
             }
             else
             {
                 // Practice: no bot to pass the turn to — a miss just
                 // means shoot again (the turn never flips, see below).
                 summary = practice
-                    ? string.Format(Lang.Tr("{0} missed — shoot again", "{0}បាញ់ខក — បាញ់ម្តងទៀត"), who)
-                    : string.Format(Lang.Tr("{0} missed — {1}", "{0}បាញ់ខក — {1}"), who,
+                    ? string.Format(Lang.Tr("{0} missed — shoot again", "{0} បុកខក — បុកម្តងទៀត"), who)
+                    : string.Format(Lang.Tr("{0} missed — {1}", "{0} បុកខក — {1}"), who,
                         humanTurn ? Lang.Tr("turn passes to Bot", "វេនបុត") : Lang.Tr("your turn", "វេនអ្នក"));
-                shortText = string.Format(Lang.Tr("Last: {0} missed", "ចុងក្រោយ៖ {0}បាញ់ខក"), who);
+                shortText = string.Format(Lang.Tr("Last: {0} missed", "មុននេះ៖ {0} បុកខក"), who);
             }
             SetStatus(summary);
             SetLastShot(shortText);
@@ -2406,19 +2403,19 @@ namespace TienLen.MiniGames
             // The winning pot is also the last shot: record it here,
             // because FinishShot returns early via EndGame and never
             // reaches the summary path below.
-            SetLastShot(winner == 0 ? (Lang.Tr("Last: You potted 6", "ចុងក្រោយ៖ អ្នកបាញ់ចូលបាល់ ៦")) : (Lang.Tr("Last: Bot potted 6", "ចុងក្រោយ៖ បុតបាញ់ចូលបាល់ ៦")));
+            SetLastShot(winner == 0 ? (Lang.Tr("Last: You potted 6", "មុននេះ៖ អ្នកបុកចូលបាល់ 6")) : (Lang.Tr("Last: Bot potted 6", "មុននេះ៖ បុតបុកចូលបាល់ 6")));
             if (practice)
             {
                 // Practice table cleared: no bot was beaten, so NO coin
                 // reward (coins are for beating the bot). The shared
                 // results panel still gives PLAY AGAIN / LOBBY; with
                 // coinsDelta 0 it credits nothing and shows +0.
-                SetStatus(Lang.Tr("Table cleared!", "សម្អាតតុរួច!"));
+                SetStatus(Lang.Tr("Table cleared!", "វាយចូលអស់ហើយ!"));
                 SoundManager.Win();
                 if (UI != null) UI.ShowMiniGameResult(true, 0);
                 return;
             }
-            SetStatus(winner == 0 ? (Lang.Tr("You win! You potted all 6 balls", "អ្នកឈ្នះ! បាញ់ចូលបាល់ទាំង 6")) : (Lang.Tr("Bot wins! Bot potted all 6 balls", "បុតឈ្នះ! បុតបាញ់ចូលបាល់ទាំង 6")));
+            SetStatus(winner == 0 ? (Lang.Tr("You win! You potted all 6 balls", "អ្នកឈ្នះ! បុកចូលបាល់ទាំង 6")) : (Lang.Tr("Bot wins! Bot potted all 6 balls", "បុតឈ្នះ! បុតបុកចូលបាល់ទាំង 6")));
             if (winner == 0) SoundManager.Win(); else SoundManager.Lose();
             // Record this game in the match set BEFORE the result panel
             // shows the tally (same as Dominoes). Practice never reaches

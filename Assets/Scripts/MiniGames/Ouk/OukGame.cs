@@ -335,7 +335,7 @@ namespace TienLen.MiniGames.Ouk
             var sideBg = MakePanel(panel.transform, new Color(0.32f, 0.07f, 0.08f), CardView.RoundedSprite);
             sideBgRt = sideBg.transform;
             PlacePx(sideBg.transform, panelX, BY, 840, 8 * SQ + 16);
-            var infoTitle = MakeText(panel.transform, Lang.Tr("Captured", "បៀរដែលចាប់បាន"), 24, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
+            var infoTitle = MakeText(panel.transform, Lang.Tr("Captured", "កូនអុកដែលចាប់បាន"), 24, TextAnchor.MiddleLeft); infoTitle.fontStyle = FontStyle.Bold; infoTitle.color = new Color(1f, 0.85f, 0.4f);
             sideTitleRt = infoTitle.transform;
             PlacePx(infoTitle.transform, panelX + 30, BY + 30, 780, 44);
             capturedText = MakeText(panel.transform, "", 22, TextAnchor.MiddleLeft);
@@ -418,7 +418,7 @@ namespace TienLen.MiniGames.Ouk
             }
             var t = MakeText(infoPanel.transform, Lang.Tr("KHMER CHESS", "អុកចត្រង្គ"), 40, TextAnchor.MiddleCenter); t.fontStyle = FontStyle.Bold; t.color = new Color(1f, 0.85f, 0.4f);
             PlacePx(t.transform, 665 + ox, 250, 745, 70);
-            string how = Lang.Tr("You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nWin +5,000 coins - lose -5,000 coins.", "អ្នកលេងស មុន — ចាប់ស្តេច (Khoun) របស់បុតដើម្បីឈ្នះ។\n\nKhoun: 1 ជំហាន គ្រប់ទិស • Neang: 1 ជំហាន ទ្រេត\nRua: ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • Ma: រាងអក្សរ L\nTrey: 1 ជំហាន ទ្រេត ឬទៅមុខ • Bia: 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា Neang។\n\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់");
+            string how = Lang.Tr("You play White and move first. Checkmate the bot's\nKhoun (King) to win.\n\nKhoun: 1 step any way - Neang: 1 step diagonally\nRua: straight, any distance - Ma: L-shape\nTrey: 1 step diagonally or forward - Bia: 1 step\nforward, captures diagonally, becomes Neang\non the 6th rank.\n\nWin +5,000 coins - lose -5,000 coins.", "អ្នកលេងខាងស ដើរមុន — ចាប់ស្តេច (ខុន) របស់បុតដើម្បីឈ្នះ។\n\nខុន៖ 1 ជំហាន គ្រប់ទិស • នាង៖ 1 ជំហាន ទ្រេត\nរទេះ៖ ត្រង់ ឆ្ងាយប៉ុនណាក៏បាន • សេះ៖ រាងអក្សរ L\nត្រី៖ 1 ជំហាន ទ្រេត ឬទៅមុខ • ប៊ីយ៉ា៖ 1 ជំហានទៅមុខ\nចាប់ទ្រេត, ដល់ជួរទី 6 ក្លាយជា នាង។\n\nឈ្នះ +5,000 កាក់ • ចាញ់ −5,000 កាក់");
             var body = MakeText(infoPanel.transform, how, 22, TextAnchor.MiddleCenter);
             PlacePx(body.transform, 560 + ox, 340, 800, 300);
             // Match length selector (1 / 3 / 5 games in the set): row sits
@@ -544,7 +544,7 @@ namespace TienLen.MiniGames.Ouk
             history.Clear(); capByWhite.Clear(); capByBlack.Clear(); moveCount = 0;
             if (resultPanel != null) resultPanel.SetActive(false);
             if (UI != null) UI.HideMiniGameResult();
-            SetStatus(Lang.Tr("You play White - tap one of your pieces", "អ្នកលេងស មុន — ចុចបៀររបស់អ្នក"));
+            SetStatus(Lang.Tr("You play White - tap one of your pieces", "អ្នកលេងខាងស ដើរមុន — ចុចកូនអុករបស់អ្នក"));
             SetTurn(); RefreshTally(); Rebuild();
         }
 
@@ -584,19 +584,19 @@ namespace TienLen.MiniGames.Ouk
                 if (board.InCheck(board.WhiteToMove))
                 {
                     bool humanWon = !board.WhiteToMove; // the side to move is mated
-                    SetStatus(humanWon ? (Lang.Tr("You win! Checkmate!", "អ្នកឈ្នះ! ស្តេចរបស់បុតត្រូវចាប់")) : (Lang.Tr("Bot wins! Checkmate!", "បុតឈ្នះ! ស្តេចរបស់អ្នកត្រូវចាប់")));
+                    SetStatus(humanWon ? (Lang.Tr("You win! Checkmate!", "អ្នកឈ្នះ! ស្តេចរបស់បុតជាប់អន្ទាក់")) : (Lang.Tr("Bot wins! Checkmate!", "បុតឈ្នះ! ស្តេចរបស់អ្នកជាប់អន្ទាក់")));
                     EndGame(humanWon, false);
                 }
                 else
                 {
-                    SetStatus(Lang.Tr("Draw! Stalemate - no legal moves", "ស្មើ! គ្មានចលនាទៀតទេ"));
+                    SetStatus(Lang.Tr("Draw! Stalemate - no legal moves", "ស្មើ! គ្មានការដើរទៀតទេ"));
                     EndGame(false, true);
                 }
                 SetTurn();
             }
             else if (board.InCheck(board.WhiteToMove))
             {
-                SetStatus((board.WhiteToMove ? (Lang.Tr("You", "អ្នក")) : "Bot") + (Lang.Tr(" is in check!", " កំពុងត្រូវគំរាម!")));
+                SetStatus((board.WhiteToMove ? (Lang.Tr("You", "អ្នក")) : "Bot") + (Lang.Tr(" is in check!", "៖ ស្តេចកំពុងត្រូវគេវាយ!")));
             }
         }
 
@@ -613,9 +613,9 @@ namespace TienLen.MiniGames.Ouk
             if (resultPanel == null) return;
             resultTitleText.text = isDraw ? (Lang.Tr("DRAW!", "ស្មើ!")) : (humanWon ? (Lang.Tr("YOU WIN!", "អ្នកឈ្នះ!")) : (Lang.Tr("BOT WINS!", "បុតឈ្នះ!")));
             resultTitleText.color = humanWon ? new Color(1f, 0.85f, 0.4f) : (isDraw ? Color.white : new Color(1f, 0.45f, 0.4f));
-            resultSubText.text = isDraw ? (Lang.Tr("No legal moves left", "គ្មានចលនាទៀតទេ"))
-                : (humanWon ? (Lang.Tr("Checkmate - the bot's Khoun is trapped", "ស្តេចរបស់បុតត្រូវចាប់"))
-                : (Lang.Tr("Checkmate - your Khoun is trapped", "ស្តេចរបស់អ្នកត្រូវចាប់")));
+            resultSubText.text = isDraw ? (Lang.Tr("No legal moves left", "គ្មានការដើរទៀតទេ"))
+                : (humanWon ? (Lang.Tr("Checkmate - the bot's Khoun is trapped", "ស្តេចរបស់បុតជាប់អន្ទាក់"))
+                : (Lang.Tr("Checkmate - your Khoun is trapped", "ស្តេចរបស់អ្នកជាប់អន្ទាក់")));
             resultPanel.SetActive(true);
         }
 
@@ -630,7 +630,7 @@ namespace TienLen.MiniGames.Ouk
         private void OnUndo()
         {
             if (gameOver) return;
-            if (history.Count == 0) { SetStatus(Lang.Tr("No moves to undo yet", "មិនទាន់មានចលនាដើម្បីត្រឡប់ទេ")); return; }
+            if (history.Count == 0) { SetStatus(Lang.Tr("No moves to undo yet", "មិនទាន់មានការដើរដើម្បីត្រឡប់ទេ")); return; }
             // Take back the last human+bot pair (or just the human move if
             // the bot has not moved yet).
             int pops = board.WhiteToMove ? 2 : 1;
@@ -653,7 +653,7 @@ namespace TienLen.MiniGames.Ouk
             OukMove m = OukBot.ChooseMove(board, true);
             if (m.IsNull) return;
             hintFrom = m.from; hintTo = m.to; hintTimer = 2.5f;
-            SetStatus((Lang.Tr("Hint: ", "ជំនួយ: ")) + OukBoard.SqName(m.from) + " → " + OukBoard.SqName(m.to));
+            SetStatus((Lang.Tr("Hint: ", "ជំនួយ៖ ")) + OukBoard.SqName(m.from) + " → " + OukBoard.SqName(m.to));
             SoundManager.Click(); Rebuild();
         }
 
@@ -728,11 +728,11 @@ namespace TienLen.MiniGames.Ouk
             {
                 string cw = ""; foreach (int p in capByWhite) cw += OukBoard.PieceLetter(p) + " ";
                 string cb = ""; foreach (int p in capByBlack) cb += OukBoard.PieceLetter(p) + " ";
-                capturedText.text = (Lang.Tr("You captured: ", "អ្នកចាប់បាន: ")) + (cw == "" ? "-" : cw) + "\n" + (Lang.Tr("Bot captured: ", "បុតចាប់បាន: ")) + (cb == "" ? "-" : cb);
+                capturedText.text = (Lang.Tr("You captured: ", "អ្នកចាប់បាន៖ ")) + (cw == "" ? "-" : cw) + "\n" + (Lang.Tr("Bot captured: ", "បុតចាប់បាន៖ ")) + (cb == "" ? "-" : cb);
             }
             if (movesText != null)
             {
-                string log = (Lang.Tr("Moves: ", "ចលនា: ")) + moveCount + "\n";
+                string log = (Lang.Tr("Moves: ", "ការដើរ៖ ")) + moveCount + "\n";
                 int start = Math.Max(0, history.Count - 8);
                 for (int i = start; i < history.Count; i++)
                 {
@@ -788,7 +788,7 @@ namespace TienLen.MiniGames.Ouk
             {
                 sel = sq; selMoves.Clear();
                 foreach (var m in board.LegalMoves(true)) if (m.from == sq) selMoves.Add(m.to);
-                if (selMoves.Count == 0) SetStatus(Lang.Tr("That piece has no legal moves", "បៀរនេះមិនអាចលេងបានទេ"));
+                if (selMoves.Count == 0) SetStatus(Lang.Tr("That piece has no legal moves", "កូនអុកនេះដើរមិនបានទេ"));
                 Rebuild();
             }
             else { sel = -1; selMoves.Clear(); Rebuild(); }
