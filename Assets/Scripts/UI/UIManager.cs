@@ -322,7 +322,7 @@ namespace TienLen.UI
         // The human's own seat on the table screen (bottom-left in the design).
         private void MakeHumanSeat(Transform parent)
         {
-            var panel = MakePanel(parent, new Color(0, 0, 0, 0.35f), Rounded); Place(panel.transform, new Vector2(0.005f, 0.03f + safeBotPad), new Vector2(0.098f, 0.30f + safeBotPad));
+            var panel = MakePanel(parent, new Color(0, 0, 0, 0.35f), Rounded); Place(panel.transform, new Vector2(0.005f, 0.105f + safeBotPad), new Vector2(0.098f, 0.355f + safeBotPad)); // lifted above the reserved bottom ad band
             var avatar = MakePanel(panel.transform, new Color(0.15f, 0.6f, 0.3f), Circle);
             Place(avatar.transform, new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.97f));
             var ini = MakeText(avatar.transform, "Y", 20, TextAnchor.MiddleCenter); ini.fontStyle = FontStyle.Bold; Place(ini.transform, Vector2.zero, Vector2.one);
@@ -416,8 +416,8 @@ namespace TienLen.UI
             tienlenTallyText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleLeft); tienlenTallyText.fontStyle = FontStyle.Bold; tienlenTallyText.color = new Color(1f, 0.85f, 0.4f);
             Place(tienlenTallyText.transform, new Vector2(0.008f, 0.905f), new Vector2(0.40f, 0.98f));
             tienlenTallyText.gameObject.SetActive(false);
-            turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.265f), new Vector2(0.70f, 0.325f));
-            turnImg = MakePanel(canvasGo.transform, Color.white, null); turnImg.preserveAspect = true; turnImg.raycastTarget = false; Place(turnImg.transform, new Vector2(0.22f, 0.26f), new Vector2(0.78f, 0.33f)); turnImg.gameObject.SetActive(false);
+            turnText = MakeText(canvasGo.transform, "", 20, TextAnchor.MiddleCenter); Place(turnText.transform, new Vector2(0.30f, 0.315f), new Vector2(0.70f, 0.375f));
+            turnImg = MakePanel(canvasGo.transform, Color.white, null); turnImg.preserveAspect = true; turnImg.raycastTarget = false; Place(turnImg.transform, new Vector2(0.22f, 0.31f), new Vector2(0.78f, 0.38f)); turnImg.gameObject.SetActive(false);
 
             var tableGo = new GameObject("Table"); tableGo.transform.SetParent(canvasGo.transform, false);
             var tl = tableGo.AddComponent<HorizontalLayoutGroup>(); tl.spacing = 4; tl.childAlignment = TextAnchor.MiddleCenter;
@@ -443,14 +443,19 @@ namespace TienLen.UI
             winBannerText = MakeText(wb.transform, "", 40, TextAnchor.MiddleCenter); winBannerText.fontStyle = FontStyle.Bold; winBannerText.color = Color.white; winBannerText.raycastTarget = false; Place(winBannerText.transform, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f));
             winnerBanner = wb.gameObject; winnerBanner.SetActive(false);
 
+            // Reserved banner-ad band along the bottom edge (Neang
+            // 2026-12-13): y 0-0.09 stays clear — hand, Play/Pass and the
+            // human seat all sit above it. No live banner is wired yet;
+            // Unity Ads anchors BOTTOM_CENTER when ads go live at Play
+            // Store release, and this band is where it will sit.
             var handGo = new GameObject("Hand"); handGo.transform.SetParent(canvasGo.transform, false);
-            var hl = handGo.AddComponent<HorizontalLayoutGroup>(); hl.spacing = 4; hl.childAlignment = TextAnchor.MiddleCenter;
+            var hl = handGo.AddComponent<HorizontalLayoutGroup>(); hl.spacing = -10; hl.childAlignment = TextAnchor.MiddleCenter;
             hl.childForceExpandWidth = false; hl.childForceExpandHeight = false; // hand cards keep ONE fixed size, however many are left
-            Place(handGo.transform, new Vector2(0.16f, 0.02f + safeBotPad), new Vector2(0.76f, 0.25f + safeBotPad)); handArea = handGo.transform; // centred between the player seat and the buttons: the hand stays in the middle at any count
+            Place(handGo.transform, new Vector2(0.16f, 0.095f + safeBotPad), new Vector2(0.76f, 0.325f + safeBotPad)); handArea = handGo.transform; // centred between the player seat and the buttons: the hand stays in the middle at any count
 
             var btnRow = new GameObject("Buttons"); btnRow.transform.SetParent(canvasGo.transform, false);
             btnRow.AddComponent<VerticalLayoutGroup>().spacing = 8;
-            Place(btnRow.transform, new Vector2(0.75f, 0.02f), new Vector2(0.90f, 0.25f));
+            Place(btnRow.transform, new Vector2(0.75f, 0.095f), new Vector2(0.90f, 0.325f));
             playButton = MakeButton(btnRow.transform, "play", "Play", 150, 56, 22, new Color(0.85f, 0.6f, 0.05f));
             passButton = MakeButton(btnRow.transform, "pass", "Pass", 150, 56, 22, new Color(0.25f, 0.3f, 0.4f));
             playButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Game.HumanPlay(SelectedCards()); });
@@ -847,30 +852,35 @@ namespace TienLen.UI
             var bg = MakePanel(getCoinsPanel.transform, new Color(0.32f, 0.07f, 0.08f), Rounded); Place(bg.transform, new Vector2(0.015f, 0.02f), new Vector2(0.985f, 0.98f));
             Color gold = new Color(1f, 0.85f, 0.4f);
             var title = MakeLabel(getCoinsPanel.transform, "getcoins", "GET FREE COINS", 34, TextAnchor.MiddleCenter); SetLabelColor(title, gold);
-            Place(title.transform, new Vector2(0.10f, 0.82f), new Vector2(0.90f, 0.94f));
-            var pill = MakePanel(getCoinsPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(pill.transform, new Vector2(0.30f, 0.70f), new Vector2(0.70f, 0.79f));
+            Place(title.transform, new Vector2(0.10f, 0.84f), new Vector2(0.90f, 0.95f));
+            var pill = MakePanel(getCoinsPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(pill.transform, new Vector2(0.30f, 0.735f), new Vector2(0.70f, 0.815f));
             getCoinsBalanceText = MakeText(pill.transform, "", 20, TextAnchor.MiddleCenter); getCoinsBalanceText.fontStyle = FontStyle.Bold; getCoinsBalanceText.color = new Color(0.25f, 0.15f, 0f); Place(getCoinsBalanceText.transform, Vector2.zero, Vector2.one);
-            getCoinsStatusText = MakeText(getCoinsPanel.transform, "", 16, TextAnchor.MiddleCenter); getCoinsStatusText.color = gold; Place(getCoinsStatusText.transform, new Vector2(0.05f, 0.16f), new Vector2(0.95f, 0.24f));
+            getCoinsStatusText = MakeText(getCoinsPanel.transform, "", 16, TextAnchor.MiddleCenter); getCoinsStatusText.color = gold; Place(getCoinsStatusText.transform, new Vector2(0.05f, 0.265f), new Vector2(0.95f, 0.335f));
 
             panelWatchAdButton = MakeButton(getCoinsPanel.transform, "watchad", "Watch Ad", 300, 64, 20, new Color(0.45f, 0.25f, 0.75f));
-            Place(panelWatchAdButton.transform, new Vector2(0.05f, 0.28f), new Vector2(0.34f, 0.62f));
+            Place(panelWatchAdButton.transform, new Vector2(0.05f, 0.36f), new Vector2(0.34f, 0.70f));
             ShrinkButtonLabel(panelWatchAdButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
             var waAmt = MakeText(panelWatchAdButton.transform, "+5,000 coins", 18, TextAnchor.MiddleCenter); waAmt.fontStyle = FontStyle.Bold; waAmt.color = Color.white; Place(waAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
             panelWatchAdButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
 
             panelInviteButton = MakeButton(getCoinsPanel.transform, "invite", "Invite Friends", 300, 64, 20, new Color(0.10f, 0.55f, 0.30f));
-            Place(panelInviteButton.transform, new Vector2(0.355f, 0.28f), new Vector2(0.645f, 0.62f));
+            Place(panelInviteButton.transform, new Vector2(0.355f, 0.36f), new Vector2(0.645f, 0.70f));
             ShrinkButtonLabel(panelInviteButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
             var inAmt = MakeText(panelInviteButton.transform, "+10,000 / friend", 18, TextAnchor.MiddleCenter); inAmt.fontStyle = FontStyle.Bold; inAmt.color = Color.white; Place(inAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
             panelInviteButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ShareInviteLink(); });
 
             panelBuyButton = MakeButton(getCoinsPanel.transform, "buy", "Buy", 300, 64, 20, new Color(0.93f, 0.73f, 0.22f));
-            Place(panelBuyButton.transform, new Vector2(0.66f, 0.28f), new Vector2(0.95f, 0.62f));
+            Place(panelBuyButton.transform, new Vector2(0.66f, 0.36f), new Vector2(0.95f, 0.70f));
             ShrinkButtonLabel(panelBuyButton, new Vector2(0.08f, 0.52f), new Vector2(0.92f, 0.92f));
             var buAmt = MakeText(panelBuyButton.transform, "COIN PACKAGES", 17, TextAnchor.MiddleCenter); buAmt.fontStyle = FontStyle.Bold; buAmt.color = new Color(0.35f, 0.22f, 0f); Place(buAmt.transform, new Vector2(0.05f, 0.10f), new Vector2(0.95f, 0.48f));
             panelBuyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenCoinShop(); });
 
-            var foot = MakeText(getCoinsPanel.transform, "Rewards stack  -  No purchase required for ad & invite", 14, TextAnchor.MiddleCenter); foot.color = new Color(0.75f, 0.85f, 0.75f); Place(foot.transform, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.13f));
+            // "Rewards stack" line sits above the reserved ad band: the
+            // panel bottom (y 0.025-0.175) is kept clear for a banner ad
+            // (Neang 2026-12-13). No live banner is wired yet — Unity Ads
+            // banners anchor to screen edges, so placement is decided at
+            // Play Store release; this band is the reserved space.
+            var foot = MakeText(getCoinsPanel.transform, "Rewards stack  -  No purchase required for ad & invite", 14, TextAnchor.MiddleCenter); foot.color = new Color(0.75f, 0.85f, 0.75f); Place(foot.transform, new Vector2(0.05f, 0.195f), new Vector2(0.95f, 0.255f));
             getCoinsCloseButton = MakeButton(getCoinsPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             Place(getCoinsCloseButton.transform, new Vector2(0.90f, 0.86f), new Vector2(0.97f, 0.96f));
             getCoinsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseGetCoins(); });
@@ -1839,9 +1849,9 @@ namespace TienLen.UI
             var bg = checkinPanel.AddComponent<Image>(); bg.sprite = Rounded; bg.color = new Color(0.94f, 0.91f, 0.85f); bg.type = Image.Type.Sliced;
             Place(checkinPanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f));
             Color brown = new Color(0.30f, 0.13f, 0.08f);
-            var ribbon = MakePanel(checkinPanel.transform, new Color(0.04f, 0.42f, 0.36f), Rounded); Place(ribbon.transform, new Vector2(0.02f, 0.85f), new Vector2(0.98f, 0.96f));
-            var title = MakeLabel(checkinPanel.transform, "checkintitle", "DAILY CHECK-IN", 38, TextAnchor.MiddleCenter); SetLabelColor(title, Color.white); Place(title.transform, new Vector2(0.25f, 0.865f), new Vector2(0.75f, 0.945f));
-            var sub = MakeLabel(checkinPanel.transform, "checkinsub", "Come back every day - day 7 pays the most!", 20, TextAnchor.MiddleCenter); SetLabelColor(sub, brown); Place(sub.transform, new Vector2(0.10f, 0.775f), new Vector2(0.90f, 0.835f));
+            var ribbon = MakePanel(checkinPanel.transform, new Color(0.04f, 0.42f, 0.36f), Rounded); Place(ribbon.transform, new Vector2(0.02f, 0.865f), new Vector2(0.98f, 0.965f));
+            var title = MakeLabel(checkinPanel.transform, "checkintitle", "DAILY CHECK-IN", 38, TextAnchor.MiddleCenter); SetLabelColor(title, Color.white); Place(title.transform, new Vector2(0.25f, 0.88f), new Vector2(0.75f, 0.955f));
+            var sub = MakeLabel(checkinPanel.transform, "checkinsub", "Come back every day - day 7 pays the most!", 20, TextAnchor.MiddleCenter); SetLabelColor(sub, brown); Place(sub.transform, new Vector2(0.10f, 0.80f), new Vector2(0.90f, 0.855f));
             checkinCloseButton = MakeButton(checkinPanel.transform, "X", 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             Place(checkinCloseButton.transform, new Vector2(0.935f, 0.875f), new Vector2(0.982f, 0.945f));
             checkinCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; checkinPanel.SetActive(false); });
@@ -1851,7 +1861,7 @@ namespace TienLen.UI
             {
                 float x0 = 0.051f + i * 0.1307f;
                 var cardImg = MakePanel(checkinPanel.transform, new Color(0.05f, 0.45f, 0.38f), Rounded);
-                Place(cardImg.transform, new Vector2(x0, 0.30f), new Vector2(x0 + 0.114f, 0.755f));
+                Place(cardImg.transform, new Vector2(x0, 0.36f), new Vector2(x0 + 0.114f, 0.785f));
                 dayCardImgs[i] = cardImg;
                 var dayL = MakeLabel(cardImg.transform, "day", "Day", 20, TextAnchor.MiddleCenter); SetLabelColor(dayL, Color.white); Place(dayL.transform, new Vector2(0.06f, 0.865f), new Vector2(0.58f, 0.965f));
                 var dayN = MakeText(cardImg.transform, (i + 1).ToString(), 22, TextAnchor.MiddleLeft); dayN.fontStyle = FontStyle.Bold; dayN.color = Color.white; Place(dayN.transform, new Vector2(0.58f, 0.865f), new Vector2(0.94f, 0.965f));
@@ -1870,13 +1880,18 @@ namespace TienLen.UI
                 var stampL = MakeLabel(stampHolder.transform, "received", "RECEIVED", 17, TextAnchor.MiddleCenter); SetLabelColor(stampL, new Color(0.85f, 0.2f, 0.15f)); Place(stampL.transform, new Vector2(0.02f, 0.1f), new Vector2(0.98f, 0.9f));
                 dayStamps[i] = stampHolder;
             }
-            var tag = MakePanel(checkinPanel.transform, new Color(0.1f, 0.5f, 0.85f), Rounded); Place(tag.transform, new Vector2(0.063f, 0.245f), new Vector2(0.153f, 0.295f)); todayTag = tag.gameObject;
+            var tag = MakePanel(checkinPanel.transform, new Color(0.1f, 0.5f, 0.85f), Rounded); Place(tag.transform, new Vector2(0.063f, 0.31f), new Vector2(0.153f, 0.355f)); todayTag = tag.gameObject;
             var tagL = MakeLabel(tag.transform, "today", "Today", 16, TextAnchor.MiddleCenter); SetLabelColor(tagL, Color.white); Place(tagL.transform, new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.92f));
+            // Claim / Watch Ad sit above the reserved ad band: the panel
+            // bottom (y 0.03-0.155) is kept clear for a banner ad (Neang
+            // 2026-12-13). No live banner is wired yet — Unity Ads banners
+            // anchor to screen edges, so placement is decided at Play
+            // Store release; this band is the reserved space.
             claimButton = MakeButton(checkinPanel.transform, "claimcoins", "Claim", 300, 64, 22, new Color(0.04f, 0.65f, 0.55f));
-            Place(claimButton.transform, new Vector2(0.235f, 0.065f), new Vector2(0.435f, 0.16f));
+            Place(claimButton.transform, new Vector2(0.235f, 0.175f), new Vector2(0.435f, 0.27f));
             claimButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoClaimCheckin(); });
             checkinAdButton = MakeButton(checkinPanel.transform, "watchad", "Watch Ad", 340, 64, 22, new Color(0.08f, 0.39f, 0.75f));
-            Place(checkinAdButton.transform, new Vector2(0.455f, 0.065f), new Vector2(0.72f, 0.16f));
+            Place(checkinAdButton.transform, new Vector2(0.455f, 0.175f), new Vector2(0.72f, 0.27f));
             checkinAdButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; WatchAdForCoins(); });
             var plus = MakeText(checkinAdButton.transform, "+5,000", 19, TextAnchor.MiddleCenter); plus.fontStyle = FontStyle.Bold; plus.color = Color.white; plus.raycastTarget = false; Place(plus.transform, new Vector2(0.76f, 0f), new Vector2(0.98f, 1f));
             checkinPanel.SetActive(false);
@@ -2373,15 +2388,18 @@ namespace TienLen.UI
 
             if (handArea != null)
             {
-                foreach (Transform child in handArea)
+                // Rightmost first: hand cards overlap slightly (spacing
+                // -10), so the topmost (right) card must win the tap,
+                // matching what the player sees. Vertical margin 14 px
+                // keeps the bottom edge tappable; no horizontal margin,
+                // or it would steal taps from the neighbouring card.
+                for (int ci = handArea.childCount - 1; ci >= 0; ci--)
                 {
+                    var child = handArea.GetChild(ci);
                     var v = child.GetComponent<CardView>(); if (v == null) continue;
-                    // Hit test with a 14 px margin: the whole card — incl.
-                    // its bottom edge — must be tappable (the old exact-rect
-                    // test missed the bottom ~15 px).
                     var crt = child.GetComponent<RectTransform>();
                     var corners = new Vector3[4]; crt.GetWorldCorners(corners);
-                    float minX = Mathf.Min(corners[0].x, corners[2].x) - 14f, maxX = Mathf.Max(corners[0].x, corners[2].x) + 14f;
+                    float minX = Mathf.Min(corners[0].x, corners[2].x), maxX = Mathf.Max(corners[0].x, corners[2].x);
                     float minY = Mathf.Min(corners[0].y, corners[2].y) - 14f, maxY = Mathf.Max(corners[0].y, corners[2].y) + 14f;
                     if (pos.x >= minX && pos.x <= maxX && pos.y >= minY && pos.y <= maxY)
                     { v.lastManualTapTime = Time.time; v.Selected = !v.Selected; v.Refresh(); SoundManager.Card(); return; }
@@ -2417,7 +2435,11 @@ namespace TienLen.UI
                 {
                     var hv = CardView.Create(handArea, card, clickable: true);
                     var hle = hv.GetComponent<LayoutElement>();
-                    if (hle != null) { hle.preferredWidth = 80f; hle.preferredHeight = 80f / 0.72f; }
+                    // Bigger hand cards (Neang 2026-12-13): 96 wide with a
+                    // slight overlap (spacing -10) — all 13 fit the hand
+                    // area (13*96 - 12*10 = 1128 of 1152 px) and each
+                    // exposed strip stays 86 px wide for tapping.
+                    if (hle != null) { hle.preferredWidth = 96f; hle.preferredHeight = 96f / 0.72f; }
                 }
                 // If the human must open with the 3 of Spades, pre-select it
                 // (gold) so one tap on Play starts the game.
@@ -2481,7 +2503,7 @@ namespace TienLen.UI
             ShowMessage(Kh ? player.Name + " លេងបៀរ " + cards.Count : player.Name + " played " + cards.Count + " card(s)");
             foreach (Transform child in tableArea) Destroy(child.gameObject);
             int n = cards.Count;
-            float w = Mathf.Min(92f, (680f - (n - 1) * 4f) / Mathf.Max(1, n));
+            float w = Mathf.Min(100f, (700f - (n - 1) * 4f) / Mathf.Max(1, n)); // played cards a bit bigger too (was cap 92 / budget 680)
             foreach (var c in cards)
             {
                 var v = CardView.Create(tableArea, c, clickable: false);
