@@ -82,7 +82,7 @@ namespace TienLen.UI
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
         // v13 ads diagnostics: live status in Settings + placeholder text
         // in the lobby banner strip (visible until a real banner shows).
-        private Text adsStatusText, bannerStripText;
+        private Text bannerStripText;
         private float adsDiagTimer;
         private Image musicStateImg, soundStateImg, energyStateImg, cardTypeValueImg, langValueImg;
         private Image roomLabelImg, turnImg, gameOverImg, menuCoinChip;
@@ -270,7 +270,7 @@ namespace TienLen.UI
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = UiFont;
-            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
+            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; go.AddComponent<LabelOverlay>(); return t; // v19 label images
         }
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
         {
@@ -2180,9 +2180,9 @@ namespace TienLen.UI
         Button SettingsRow(Transform parent, string key, string en, float y, Color brown, out Text stateText, out Image stateImg, float x0 = 0.035f, float x1 = 0.965f)
         {
             float w = x1 - x0;
-            var lab = MakeLabel(parent, key, en, 26, TextAnchor.MiddleLeft); SetLabelColor(lab, brown); Place(lab.transform, new Vector2(x0 + 0.015f, y), new Vector2(x0 + w * 0.62f, y + 0.115f));
+            var lab = MakeLabel(parent, key, en, 26, TextAnchor.MiddleLeft); SetLabelColor(lab, brown); Place(lab.transform, new Vector2(x0 + 0.015f, y), new Vector2(x0 + w * 0.62f, y + 0.14f));
             var b = MakeButton(parent, "ON", 130, 56, 20, new Color(0.05f, 0.55f, 0.52f));
-            Place(b.transform, new Vector2(x0 + w * 0.66f, y), new Vector2(x1, y + 0.115f));
+            Place(b.transform, new Vector2(x0 + w * 0.66f, y), new Vector2(x1, y + 0.14f));
             stateText = b.GetComponentInChildren<Text>();
             stateImg = MakePanel(b.transform, Color.white, null); stateImg.preserveAspect = true; stateImg.raycastTarget = false;
             Place(stateImg.transform, new Vector2(0.10f, 0.18f), new Vector2(0.90f, 0.82f)); stateImg.gameObject.SetActive(false);
@@ -2191,7 +2191,7 @@ namespace TienLen.UI
         Button SettingsWideRow(Transform parent, string key, string en, float y, Color brown, out Text valueText, out Image valueImg, float x0 = 0.035f, float x1 = 0.965f)
         {
             var b = MakeButton(parent, Lang.KeyText(key, en), 600, 62, 22, new Color(0.87f, 0.84f, 0.78f));
-            Place(b.transform, new Vector2(x0, y), new Vector2(x1, y + 0.115f));
+            Place(b.transform, new Vector2(x0, y), new Vector2(x1, y + 0.14f));
             var t = b.GetComponentInChildren<Text>();
             if (t != null) { t.color = brown; t.alignment = TextAnchor.MiddleLeft; var rt = t.GetComponent<RectTransform>(); rt.anchorMin = new Vector2(0.03f, 0f); rt.anchorMax = new Vector2(0.62f, 1f); rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
             if (Kh)
@@ -2298,43 +2298,33 @@ namespace TienLen.UI
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.13f, 0.15f), new Vector2(0.97f, 0.90f)); // v18: LANDSCAPE panel (Neang) - wider than tall, two columns, margins all round
-            var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.905f), new Vector2(0.90f, 0.975f));
-            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.89f), new Vector2(0.90f, 0.9f));
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.25f, 0.25f), new Vector2(0.75f, 0.75f)); // v19: 25% of screen (50% x 50%), centred, landscape-ish (Neang: shrink)
+            var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.88f), new Vector2(0.90f, 0.97f));
+            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.862f), new Vector2(0.90f, 0.875f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
-            Place(settingsCloseButton.transform, new Vector2(0.90f, 0.90f), new Vector2(0.975f, 0.975f));
+            Place(settingsCloseButton.transform, new Vector2(0.90f, 0.885f), new Vector2(0.975f, 0.97f));
             settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseSettings(); });
             var xT = settingsCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = brown;
-            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.80f), new Vector2(0.965f, 0.875f));
+            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.755f), new Vector2(0.965f, 0.84f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
 
-            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.62f, brown, out musicStateText, out musicStateImg, 0.035f, 0.485f);
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.55f, brown, out musicStateText, out musicStateImg, 0.035f, 0.485f);
             musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.48f, brown, out soundStateText, out soundStateImg, 0.035f, 0.485f);
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.37f, brown, out soundStateText, out soundStateImg, 0.035f, 0.485f);
             soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.34f, brown, out energyStateText, out energyStateImg, 0.035f, 0.485f);
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.19f, brown, out energyStateText, out energyStateImg, 0.035f, 0.485f);
             energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
 
-            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.62f, brown, out cardTypeValueText, out cardTypeValueImg, 0.515f, 0.965f);
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.55f, brown, out cardTypeValueText, out cardTypeValueImg, 0.515f, 0.965f);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
-            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.48f, brown, out langValueText, out langValueImg, 0.515f, 0.965f);
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.37f, brown, out langValueText, out langValueImg, 0.515f, 0.965f);
             languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenLanguagePicker(); });
             // v18 consent row: tap toggles personalised/contextual
             // (under-18 stays contextual). Changeable any time.
-            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.34f, brown, out consentValueText, out consentValueImg, 0.515f, 0.965f);
+            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.19f, brown, out consentValueText, out consentValueImg, 0.515f, 0.965f);
             consentToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ToggleConsent(); });
-            // v13 ads diagnostics (live, refreshed in Update while open):
-            // init state, rewarded loaded, banner state, TestMode, Game ID.
-            // English ASCII only so it always renders and Neang can
-            // screenshot it for support.
-            adsStatusText = MakeText(settingsPanel.transform, "", 19, TextAnchor.UpperLeft);
-            adsStatusText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            adsStatusText.color = brown; adsStatusText.raycastTarget = false;
-            adsStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            adsStatusText.verticalOverflow = VerticalWrapMode.Overflow;
-            Place(adsStatusText.transform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.30f));
+            // v19: ads diagnostics removed from Settings (Neang) - log/code only.
             RefreshSettingsTexts();
-            RefreshAdsDiagnostics();
             settingsPanel.SetActive(false);
         }
         void SetStateVisual(Text txt, Image img, bool on)
@@ -2371,23 +2361,6 @@ namespace TienLen.UI
         void RefreshAdsDiagnostics()
         {
             var am = AdManager.Instance;
-            if (adsStatusText != null)
-            {
-                string txt;
-                if (am == null) txt = "Ads: manager missing";
-                else
-                {
-                    txt = "Ads init: " + am.InitStateDisplay
-                        + (string.IsNullOrEmpty(am.LastInitError) ? "" : " (" + AsciiOnly(am.LastInitError) + ")")
-                        + "\nRewarded loaded: " + (am.RewardedLoaded ? "yes" : "no")
-                        + (string.IsNullOrEmpty(am.LastRewardedError) ? "" : " (" + AsciiOnly(am.LastRewardedError) + ")")
-                        + "\nBanner: " + am.BannerState + " gate:" + (am.BannerAllowed ? "allowed" : "blocked")
-                        + (string.IsNullOrEmpty(am.LastBannerError) ? "" : " (" + AsciiOnly(am.LastBannerError) + ")")
-                        + "\nTestMode: " + (am.TestMode ? "ON" : "OFF") + "  Game ID: " + AdManager.CurrentGameId
-                        + "  SDK: " + am.SdkVersion;
-                }
-                if (adsStatusText.text != txt) adsStatusText.text = txt;
-            }
             if (bannerStripText != null)
             {
                 string txt; bool show = true;

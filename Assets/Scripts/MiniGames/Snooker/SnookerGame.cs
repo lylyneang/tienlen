@@ -296,7 +296,7 @@ namespace TienLen.MiniGames
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>(); t.raycastTarget = false; t.font = UiFont;
-            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; return t;
+            t.text = Lang.Tr(text); t.fontSize = size; t.alignment = anchor; t.color = Color.white; go.AddComponent<LabelOverlay>(); return t; // v19 label images
         }
         private Image MakePanel(Transform parent, Color color, Sprite sprite)
         {
