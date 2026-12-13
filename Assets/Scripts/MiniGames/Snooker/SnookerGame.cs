@@ -36,29 +36,26 @@ namespace TienLen.MiniGames
     {
         public UIManager UI;
 
-        // Table (Neang 2026-12-10: smaller, so it stops crowding the
-        // screen edges and the bottom controls; then moved down +
-        // shortened so the pockets - the gold rings, FULLY OUTSIDE
-        // the table with a 4-unit gap - clear the score row above
-        // (bottom 156) and stay on-screen below on phones (canvas
-        // ~960 tall): 240..1620 x 248..868. (The PHYSICS pockets are
-        // the mouth points on the table edge; see Build.) Left margin
-        // (0..240) holds the vertical power column; right margin
-        // (1620..1920) holds the potted-ball tray + the right control
-        // column (SHOOT / CUE / SPIN / nudge).
-        private const float TX0 = 240f, TY0 = 248f, TX1 = 1620f, TY1 = 868f;
+        // Table (v16, Neang 2026-12-13: banner stays visible in
+        // Snooker, so the table is ~10% smaller and raised up):
+        // 309..1551 x 240..798 in the 1920x1080 reference canvas.
+        // The lowest pocket ring ends at y=878, clear of the bottom
+        // banner band. Pockets stay FULLY OUTSIDE the table with the
+        // 4-unit gap. Left margin holds the vertical power column;
+        // right margin holds the tray + SHOOT/CUE/SPIN/nudge column.
+        private const float TX0 = 309f, TY0 = 240f, TX1 = 1551f, TY1 = 798f;
         // Left vertical power column: label + % on top, "+" button,
         // vertical bar, "-" button. Column centre x = 120 (+ox on wide
         // screens), so it stays glued to the table's left edge.
         private const float PowerColX = 40f;    // label / % text left edge (label 120 wide, % text 160 wide)
-        private const float PowerLabelY = 220f; // "POWER" label top
-        private const float PowerPctY = 264f;   // "%" text top
-        private const float PowerUpY = 310f;    // "+" button top (90x60)
+        private const float PowerLabelY = 200f; // "POWER" label top
+        private const float PowerPctY = 244f;   // "%" text top
+        private const float PowerUpY = 290f;    // "+" button top (90x60)
         private const float PowerBarX = 90f;    // vertical bar left edge (60 wide)
-        private const float PowerBarY = 380f;   // vertical bar top edge
+        private const float PowerBarY = 360f;   // vertical bar top edge
         private const float PowerBarW = 60f;
-        private const float PowerBarH = 360f;   // vertical bar height
-        private const float PowerDownY = 750f;  // "-" button top (90x60)
+        private const float PowerBarH = 330f;   // vertical bar height
+        private const float PowerDownY = 700f;  // "-" button top (90x60)
         // Room centring (match 0.5 scaler): on wider screens the canvas
         // is wider than 1920, so the whole table shifts right by ox and
         // the physics bounds shift with it (tX0/tX1).
@@ -1075,10 +1072,10 @@ namespace TienLen.MiniGames
         private void PlaceRightCol()
         {
             float x = RightColX();
-            if (cueBtnRt != null) PlacePx(cueBtnRt, x, 625f, 160, 56);
-            if (spinBtnRt != null) PlacePx(spinBtnRt, x, 691f, 160, 56);
-            if (nudgeLeftRt != null) PlacePx(nudgeLeftRt, x, 757f, 76, 56);
-            if (nudgeRightRt != null) PlacePx(nudgeRightRt, x + 84f, 757f, 76, 56);
+            if (cueBtnRt != null) PlacePx(cueBtnRt, x, 586f, 160, 56);
+            if (spinBtnRt != null) PlacePx(spinBtnRt, x, 652f, 160, 56);
+            if (nudgeLeftRt != null) PlacePx(nudgeLeftRt, x, 718f, 76, 56);
+            if (nudgeRightRt != null) PlacePx(nudgeRightRt, x + 84f, 718f, 76, 56);
         }
         private void PlaceShoot()
         {
@@ -1136,15 +1133,13 @@ namespace TienLen.MiniGames
             pocketVis[3] = new Vector2(tX0 - pockDiag, TY1 + pockDiag); pocketVis[4] = new Vector2((tX0 + tX1) / 2, TY1 + pockOut); pocketVis[5] = new Vector2(tX1 + pockDiag, TY1 + pockDiag);
             pockets[0] = new Vector2(tX0, TY0); pockets[1] = new Vector2((tX0 + tX1) / 2, TY0); pockets[2] = new Vector2(tX1, TY0);
             pockets[3] = new Vector2(tX0, TY1); pockets[4] = new Vector2((tX0 + tX1) / 2, TY1); pockets[5] = new Vector2(tX1, TY1);
-            // Home spots, scaled into the shorter table (old table
-            // 240..1620 x 180..900 -> new 240..1620 x 248..868, y
-            // factor 620/720): same relative layout, so the rack shape
-            // and the cue-to-ball-1 distance stay familiar. Physics +
-            // bot take the table bounds as parameters, so they follow
-            // automatically. Nearest home spot is 333 from its mouth point.
-            home[0] = new Vector2(470 + ox, 558);
-            home[1] = new Vector2(1086 + ox, 558); home[2] = new Vector2(1209 + ox, 485); home[3] = new Vector2(1209 + ox, 631);
-            home[4] = new Vector2(1357 + ox, 452); home[5] = new Vector2(1357 + ox, 558); home[6] = new Vector2(1357 + ox, 664);
+            // Home spots scaled with the v16 table (0.9 around the
+            // table centre 930,519): same relative rack shape. Physics
+            // and bot take the table bounds/pockets as parameters, so
+            // they follow the new rect automatically.
+            home[0] = new Vector2(516 + ox, 519);
+            home[1] = new Vector2(1070 + ox, 519); home[2] = new Vector2(1181 + ox, 453); home[3] = new Vector2(1181 + ox, 585);
+            home[4] = new Vector2(1314 + ox, 424); home[5] = new Vector2(1314 + ox, 519); home[6] = new Vector2(1314 + ox, 614);
             ballColor[0] = new Color(0.96f, 0.96f, 0.96f);
             ballColor[1] = new Color(1f, 0.85f, 0.1f); ballColor[2] = new Color(0.15f, 0.65f, 0.25f); ballColor[3] = new Color(0.6f, 0.38f, 0.15f);
             ballColor[4] = new Color(0.15f, 0.35f, 0.9f); ballColor[5] = new Color(0.95f, 0.55f, 0.7f); ballColor[6] = new Color(0.15f, 0.15f, 0.15f);
@@ -1156,6 +1151,14 @@ namespace TienLen.MiniGames
             // Hide FIRST: if anything below throws, the panel must never be
             // left covering the lobby (that was the FINAL-build boot bug).
             panel.SetActive(false);
+            // Reserved bottom banner band (v16): the native banner
+            // anchors BOTTOM_CENTER over this strip; table, pockets
+            // and controls all end above it.
+            var bannerBand = MakePanel(panel.transform, new Color(0.01f, 0.01f, 0.03f), null);
+            bannerBand.raycastTarget = false;
+            var bbrt = bannerBand.GetComponent<RectTransform>();
+            bbrt.anchorMin = new Vector2(0f, 0f); bbrt.anchorMax = new Vector2(1f, 0.095f);
+            bbrt.offsetMin = Vector2.zero; bbrt.offsetMax = Vector2.zero;
 
             // Title row: shifted down below the Android status bar and
             // left clear of the nav bar (ComputeSafeLayout). On desktop
@@ -1529,7 +1532,7 @@ namespace TienLen.MiniGames
             PlaceInfo(practiceBtn.transform, 980 + ox, 920, 320, 80);
             infoPracticeRt = practiceBtn.transform;
             var pracT = practiceBtn.GetComponentInChildren<Text>(); if (pracT != null) pracT.color = new Color(1f, 0.85f, 0.4f);
-            practiceBtn.onClick.AddListener(() => { SoundManager.Click(); if (UI != null) UI.SetBannerVisible(false); StartGame(true); });
+            practiceBtn.onClick.AddListener(() => { SoundManager.Click(); StartGame(true); if (UI != null) UI.RefreshBannerGate(); });
             // X (close): go back to the lobby without pressing PLAY.
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1290 + ox, 220, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             PlaceInfo(closeBtn.transform, 1290 + ox, 220, 54, 54);
@@ -1890,6 +1893,7 @@ namespace TienLen.MiniGames
 
         public void Show() { ApplyOx(); if (gameOver || practice) NewGame(); panel.SetActive(true); if (!started && infoPanel != null) infoPanel.SetActive(true); if (howToPanel != null) howToPanel.SetActive(false); RefreshCoins(); RefreshProfileAvatar(); RefreshBotIdentity(); RefreshScore(); UpdateGuide(); SetStatus(""); }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
+        public bool IsHowToOpen { get { return howToPanel != null && howToPanel.activeSelf; } }
         public void Hide() { if (panel != null) panel.SetActive(false); if (infoPanel != null) infoPanel.SetActive(false); if (howToPanel != null) howToPanel.SetActive(false); }
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
         private void RefreshProfileAvatar()

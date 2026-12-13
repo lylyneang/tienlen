@@ -479,7 +479,7 @@ namespace TienLen.MiniGames.Ouk
 
         public void ShowInfo() { if (panel != null) { panel.SetActive(true); ApplyLayoutIfChanged(); infoPanel.SetActive(true); RefreshCoins(); RefreshProfileAvatar(); RefreshTally(); } }
         public bool IsInfoOpen { get { return infoPanel != null && infoPanel.activeSelf; } }
-        public void Hide() { if (panel != null) panel.SetActive(false); }
+        public void Hide() { if (panel != null) panel.SetActive(false); if (infoPanel != null) infoPanel.SetActive(false); if (resultPanel != null) resultPanel.SetActive(false); }
 
         public void RefreshCoins() { if (coinsText != null) coinsText.text = CoinWallet.Balance.ToString("N0"); }
 

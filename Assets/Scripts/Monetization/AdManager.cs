@@ -110,6 +110,13 @@ namespace TienLen.Monetization
         private bool _wantRewardedShow = false;
         private bool _wantInterstitialShow = false;
         private bool _wantBannerShow = false;
+        // v16 single banner gate: UIManager owns the current-screen
+        // decision and calls SetBannerAllowed. Every banner load,
+        // show, callback and retry checks this gate, so a load that
+        // finishes after entering Ouk / an info panel / Settings can
+        // never pop up over that screen.
+        private bool _bannerAllowed = false;
+        public bool BannerAllowed { get { return _bannerAllowed; } }
         private bool _rewardedShowing = false;
         // Banner lifecycle guards (v14): the native banner is a single
         // instance. Calling Banner.Load again while one exists (loading,
@@ -269,7 +276,7 @@ namespace TienLen.Monetization
             Debug.Log("[Ads] Unity Ads initialized.");
             LoadRewarded();
             LoadInterstitial();
-            if (_wantBannerShow) ShowBanner();
+            if (_bannerAllowed && _wantBannerShow) ShowBanner();
         }
 
         public void OnInitializationFailed(UnityAdsInitializationError error, string message)
@@ -504,9 +511,29 @@ namespace TienLen.Monetization
         // Banner (bottom of the screen)
         // Banner ads in SDK 4.x use load/show callbacks, not a listener interface.
         // ---------------------------------------------------------------
+        public void SetBannerAllowed(bool allowed)
+        {
+            if (CoinWallet.RemoveAds) allowed = false;
+            bool changed = _bannerAllowed != allowed;
+            _bannerAllowed = allowed;
+            if (!allowed)
+            {
+                HideBannerInternal();
+                return;
+            }
+            _wantBannerShow = true;
+            if (changed || BannerState == "hidden" || BannerState == "idle") ShowBanner();
+        }
+
         public void ShowBanner()
         {
-            if (CoinWallet.RemoveAds) return; // player bought Remove Ads
+            if (CoinWallet.RemoveAds) { _bannerAllowed = false; HideBannerInternal(); return; }
+            if (!_bannerAllowed)
+            {
+                _wantBannerShow = false;
+                BannerState = "hidden";
+                return;
+            }
 
 #if UNITY_EDITOR || UNITY_WEBGL
             BannerState = "simulated";
@@ -556,6 +583,12 @@ namespace TienLen.Monetization
 
         private void ShowBannerNow()
         {
+            if (!_bannerAllowed || CoinWallet.RemoveAds)
+            {
+                DestroyBanner();
+                BannerState = "hidden";
+                return;
+            }
             int gen = _bannerGeneration;
             BannerOptions options = new BannerOptions
             {
@@ -575,7 +608,8 @@ namespace TienLen.Monetization
             LastBannerError = "";
             Debug.Log("[Ads] Banner loaded.");
             _bannerLoadRetries = 0;
-            if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
+            if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
+            else { DestroyBanner(); BannerState = "hidden"; }
         }
 
         private void OnBannerError(int gen, string message)
@@ -591,8 +625,8 @@ namespace TienLen.Monetization
             // the retry Load starts clean (this was the v13 bug: retrying
             // Load on top of it gave "already in use" forever).
             DestroyBanner();
-            BannerState = "error"; // keep the error visible during backoff
-            if (_wantBannerShow && _bannerLoadRetries < 6)
+            BannerState = _bannerAllowed ? "error" : "hidden"; // keep the error visible during backoff
+            if (_bannerAllowed && _wantBannerShow && _bannerLoadRetries < 6)
             {
                 _bannerLoadRetries++;
                 float delay = Mathf.Min(5f * (1 << (_bannerLoadRetries - 1)), 30f); // 5,10,20,30,30,30
@@ -604,7 +638,7 @@ namespace TienLen.Monetization
         private void RetryBanner()
         {
             _bannerRetryScheduled = false;
-            if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBanner();
+            if (_bannerAllowed && _wantBannerShow && !CoinWallet.RemoveAds) ShowBanner();
         }
 
         // Destroy the native banner so the next Load is legal.
@@ -643,6 +677,12 @@ namespace TienLen.Monetization
         private void OnBannerShown(int gen)
         {
             if (gen != _bannerGeneration) return;
+            if (!_bannerAllowed || CoinWallet.RemoveAds)
+            {
+                DestroyBanner();
+                BannerState = "hidden";
+                return;
+            }
             _bannerShowing = true;
             BannerState = "shown";
             LastBannerError = "";
@@ -660,6 +700,12 @@ namespace TienLen.Monetization
         private void OnBannerClicked() { Debug.Log("[Ads] Banner clicked."); }
 
         public void HideBanner()
+        {
+            _bannerAllowed = false;
+            HideBannerInternal();
+        }
+
+        private void HideBannerInternal()
         {
             _wantBannerShow = false;
             _bannerLoadRetries = 0; // fresh retry budget next time it shows

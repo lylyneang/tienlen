@@ -99,9 +99,11 @@ namespace TienLen.UI
         // row sat) plus the bottom strip (y 0-0.095, under the raised
         // bottom bar) are the ADS area (Neang 2026-12-13): the Unity Ads
         // banner anchors BOTTOM_CENTER, so it sits in the bottom strip
-        // and the bottom bar was raised above it. Banner is wired:
-        // shown in the lobby + Tien Len table, hidden in Snooker/Ouk
-        // (see SetBannerVisible). TestMode stays ON until publishing.
+        // and the bottom bar was raised above it. v16 banner gate:
+        // allowed in lobby, check-in, free coins, Tien Len table and
+        // Snooker (smaller/raised table); blocked in Ouk, the pre-game
+        // info panels and Settings (see RefreshBannerGate).
+        // TestMode stays ON until publishing.
         // Round 8 safe area (fractions of the canvas the Android status /
         // nav bars cover), computed once in BuildUI and used by the table
         // seats, buttons and hand as well as the lobby (BuildMenu has its
@@ -415,7 +417,7 @@ namespace TienLen.UI
             tableSettingsButton = MakeButton(canvasGo.transform, "settings", "Settings", 120, 48, 15, new Color(0.38f, 0.09f, 0.09f));
             Place(tableSettingsButton.transform, new Vector2(0.862f - safeRightPad, 0.905f - safeTopPad), new Vector2(0.938f - safeRightPad, 0.98f - safeTopPad));
             TintButtonLabel(tableSettingsButton, new Color(1f, 0.85f, 0.4f));
-            tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
+            tableSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenSettings(); });
             tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
             Place(tableExitButton.transform, new Vector2(0.943f - safeRightPad, 0.905f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.98f - safeTopPad));
             tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
@@ -613,7 +615,7 @@ namespace TienLen.UI
             // Top-right: SETTINGS gear + red EXIT (the approved lobby look).
             // Settings moved here from the bottom-right corner.
             menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.38f, 0.09f, 0.09f)); Place(menuSettingsButton.transform, new Vector2(0.805f - rightPad, 0.905f - topPad), new Vector2(0.885f - rightPad, 0.98f - topPad));
-            menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(true); RefreshSettingsTexts(); });
+            menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenSettings(); });
             TintButtonLabel(menuSettingsButton, new Color(1f, 0.85f, 0.4f));
             lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(0.89f - rightPad, 0.905f - topPad), new Vector2(0.985f - rightPad, 0.98f - topPad));
             lobbyExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Application.Quit(); });
@@ -790,33 +792,62 @@ namespace TienLen.UI
             lastMiniGame = i;
             if (i == 0) { if (khmerChess != null) khmerChess.ShowInfo(); }
             else { if (snooker != null) snooker.Show(); }
+            RefreshBannerGate(); // info panel open: banner blocked
         }
-        // Banner ad visibility (Neang 2026-12-13: ads must actually show
-        // in the reserved bands). The Unity Ads banner anchors
-        // BOTTOM_CENTER: it sits in the lobby bottom strip (bottom bar
-        // raised above it) and in the Tien Len table bottom band.
-        // Hidden inside Snooker / Khmer Chess so it never covers their
-        // tables. Panels over the lobby keep it (it sits below them).
-        // TestMode stays ON in AdManager until publishing.
+        // Banner gate (v16, Neang 2026-12-13). One decision point for
+        // every screen; AdManager enforces it in ShowBanner and in
+        // every load/show callback and retry, so a banner that
+        // finishes loading after a screen change cannot pop up over
+        // a blocked screen. Allowed: lobby, check-in panel, free
+        // coins panel, Tien Len table, Snooker. Blocked: Ouk, the
+        // pre-Ouk/pre-Snooker info panels, Settings (native banner
+        // always renders over Unity UI, so hiding is the only way to
+        // put Settings above ads), and other full panels not in the
+        // allowed list. RefreshBannerGate runs every frame from
+        // Update, so direct panel SetActive paths are covered too.
+        bool BannerAllowedOnCurrentScreen()
+        {
+            if (settingsPanel != null && settingsPanel.activeSelf) return false;
+            if (miniInfoPanel != null && miniInfoPanel.activeSelf) return false;
+            if (khmerChess != null && khmerChess.IsInfoOpen) return false;
+            if (snooker != null && (snooker.IsInfoOpen || snooker.IsHowToOpen)) return false;
+            if (profilePanel != null && profilePanel.activeSelf) return false;
+            if (coinShopPanel != null && coinShopPanel.activeSelf) return false;
+            if (comingSoonPanel != null && comingSoonPanel.activeSelf) return false;
+            if (joinPanel != null && joinPanel.activeSelf) return false;
+            if (getCoinsPanel != null && getCoinsPanel.activeSelf) return true;
+            if (checkinPanel != null && checkinPanel.activeSelf) return true;
+            if (khmerChess != null && khmerChess.IsOpen) return false;
+            if (snooker != null && snooker.IsOpen) return true;
+            return true; // lobby or Tien Len table
+        }
+        public void RefreshBannerGate()
+        {
+            if (AdManager.Instance == null) return;
+            AdManager.Instance.SetBannerAllowed(BannerAllowedOnCurrentScreen());
+        }
+        // Legacy call sites: "show" now means "re-evaluate the gate"
+        // (never force a banner over a blocked screen); "hide" blocks
+        // immediately until the next gate refresh.
         public void SetBannerVisible(bool show)
         {
             if (AdManager.Instance == null) return;
-            if (show) AdManager.Instance.ShowBanner();
-            else AdManager.Instance.HideBanner();
+            if (show) RefreshBannerGate();
+            else AdManager.Instance.SetBannerAllowed(false);
         }
         void OpenKhmerChess()
         {
             if (khmerChess == null) return;
-            SetBannerVisible(false);
             menuPanel.SetActive(false);
             khmerChess.Show();
+            RefreshBannerGate();
         }
         void OpenSnooker()
         {
             if (snooker == null) return;
-            SetBannerVisible(false);
             menuPanel.SetActive(false);
             snooker.Show();
+            RefreshBannerGate();
         }
         // Called by a mini-game EXIT button and by the mini-game Settings gear.
         public void ReturnToLobby()
@@ -825,12 +856,18 @@ namespace TienLen.UI
             if (khmerChess != null) khmerChess.Hide();
             if (snooker != null) snooker.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
-            SetBannerVisible(true);
+            RefreshBannerGate();
             RefreshAll();
         }
         public void OpenSettings()
         {
             if (settingsPanel != null) { settingsPanel.SetActive(true); RefreshSettingsTexts(); }
+            RefreshBannerGate(); // Settings above ads: banner hidden while open
+        }
+        public void CloseSettings()
+        {
+            if (settingsPanel != null) settingsPanel.SetActive(false);
+            RefreshBannerGate(); // restore banner if the screen below allows it
         }
         // Tint a button's caption gold (label picture in Khmer mode, text in English).
         // NEVER tint the button's own background Image: buttons are built
@@ -1224,9 +1261,11 @@ namespace TienLen.UI
             matchLength = length >= 5 ? 5 : (length >= 3 ? 3 : 1);
             matchWins = 0; matchLosses = 0; matchDraws = 0;
             matchActive = true;
-            // Banner: Tien Len table has a reserved bottom band, so it
-            // stays; Snooker / Khmer Chess tables hide it.
-            SetBannerVisible(gameKey == "tienlen");
+            // Banner gate re-evaluates from the actual screen: the
+            // info panel is still open at this call, so it stays
+            // blocked until PLAY closes it; then Snooker/Tien Len
+            // allow it and Ouk keeps it blocked.
+            RefreshBannerGate();
         }
         public void RecordMatchGame(bool won, bool isDraw)
         {
@@ -2130,7 +2169,7 @@ namespace TienLen.UI
             var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.89f), new Vector2(0.90f, 0.9f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
             Place(settingsCloseButton.transform, new Vector2(0.90f, 0.90f), new Vector2(0.975f, 0.975f));
-            settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(false); });
+            settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseSettings(); });
             var xT = settingsCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = brown;
             var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.80f), new Vector2(0.965f, 0.875f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
@@ -2201,7 +2240,7 @@ namespace TienLen.UI
                         + (string.IsNullOrEmpty(am.LastInitError) ? "" : " (" + AsciiOnly(am.LastInitError) + ")")
                         + "\nRewarded loaded: " + (am.RewardedLoaded ? "yes" : "no")
                         + (string.IsNullOrEmpty(am.LastRewardedError) ? "" : " (" + AsciiOnly(am.LastRewardedError) + ")")
-                        + "\nBanner: " + am.BannerState
+                        + "\nBanner: " + am.BannerState + " gate:" + (am.BannerAllowed ? "allowed" : "blocked")
                         + (string.IsNullOrEmpty(am.LastBannerError) ? "" : " (" + AsciiOnly(am.LastBannerError) + ")")
                         + "\nTestMode: " + (am.TestMode ? "ON" : "OFF") + "  Game ID: " + AdManager.CurrentGameId
                         + "  SDK: " + am.SdkVersion;
@@ -2236,7 +2275,7 @@ namespace TienLen.UI
         {
             foreach (Transform child in transform) Destroy(child.gameObject);
             BuildUI();
-            settingsPanel.SetActive(true); RefreshSettingsTexts();
+            OpenSettings();
         }
         void BuildGameOver(Transform parent)
         {
@@ -2262,6 +2301,7 @@ namespace TienLen.UI
         // normal Button listeners ignore the duplicate click that follows.
         void Update()
         {
+            RefreshBannerGate(); // v16: enforce the banner gate every frame
             // v13: keep the ads diagnostics live (Settings status line +
             // lobby banner-strip placeholder), twice a second.
             adsDiagTimer -= Time.deltaTime;
@@ -2279,7 +2319,7 @@ namespace TienLen.UI
                 else if (soundToggleButton != null && RectTransformUtility.RectangleContainsScreenPoint(soundToggleButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); }
                 else if (settingsCloseButton != null && RectTransformUtility.RectangleContainsScreenPoint(settingsCloseButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; settingsPanel.SetActive(false); }
+                { lastManualTap = Time.time; CloseSettings(); }
                 else if (energyToggleButton != null && RectTransformUtility.RectangleContainsScreenPoint(energyToggleButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); }
                 else if (cardTypeButton != null && RectTransformUtility.RectangleContainsScreenPoint(cardTypeButton.GetComponent<RectTransform>(), pos, null))
@@ -2451,7 +2491,7 @@ namespace TienLen.UI
                 else if (lobbyExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyExitButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; Application.Quit(); }
                 else if (menuSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(menuSettingsButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); }
+                { lastManualTap = Time.time; OpenSettings(); }
                 else if (profileButton != null && RectTransformUtility.RectangleContainsScreenPoint(profileButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenProfile(); }
                 else if (storeButton != null && RectTransformUtility.RectangleContainsScreenPoint(storeButton.GetComponent<RectTransform>(), pos, null))
@@ -2497,7 +2537,7 @@ namespace TienLen.UI
             if (tableExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableExitButton.GetComponent<RectTransform>(), pos, null))
             { lastManualTap = Time.time; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); return; }
             if (tableSettingsButton != null && RectTransformUtility.RectangleContainsScreenPoint(tableSettingsButton.GetComponent<RectTransform>(), pos, null))
-            { lastManualTap = Time.time; settingsPanel.SetActive(true); RefreshSettingsTexts(); return; }
+            { lastManualTap = Time.time; OpenSettings(); return; }
 
             if (Game == null || !Game.WaitingForHuman) return;
 
