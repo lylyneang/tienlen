@@ -10,7 +10,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-WebGL-v1
+          key: Library-WebGL-v2
       - name: Free disk space for the Unity image
         run: |
           sudo rm -rf /usr/share/dotnet

@@ -8,7 +8,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-v1
+          key: Library-Android-v2
       - name: Free disk space for the Unity image
         run: |
           sudo rm -rf /usr/share/dotnet
