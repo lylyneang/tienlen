@@ -296,7 +296,12 @@ namespace TienLen.UI
             return b;
         }
         private void Stretch(RectTransform rt, Vector2 min, Vector2 max) { rt.anchorMin = min; rt.anchorMax = max; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
-        private void Place(Transform t, Vector2 min, Vector2 max) { Stretch(t.GetComponent<RectTransform>(), min, max); }
+        private void Place(Transform t, Vector2 min, Vector2 max)
+        {
+            var rt = t.GetComponent<RectTransform>();
+            if (rt == null) rt = t.gameObject.AddComponent<RectTransform>(); // guard: bare GameObjects (v8/v11 boot NREs)
+            Stretch(rt, min, max);
+        }
 
         // One AI seat: dark pill + avatar picture + name / coin balance / card count.
         private Text MakeSeat(Transform parent, string name, string initials, Color avatarColor, Vector2 min, Vector2 max, int botIndex)
@@ -507,6 +512,7 @@ namespace TienLen.UI
             // whole lobby ("put it as a shadow under the game"). Pure
             // decoration: no raycast, never blocks a tap.
             var fanShadow = new GameObject("FanShadow"); fanShadow.transform.SetParent(menuPanel.transform, false);
+            fanShadow.AddComponent<RectTransform>(); // bare GameObject has no RectTransform — Place() would NRE (v11 boot bug)
             Place(fanShadow.transform, new Vector2(0.10f, 0.02f), new Vector2(0.90f, 0.86f));
             Card[] shadowCards = { new Card(Suit.Spades, 14), new Card(Suit.Spades, 13), new Card(Suit.Spades, 12), new Card(Suit.Spades, 11) };
             float[] shadowX0 = { 0.04f, 0.27f, 0.50f, 0.73f };
