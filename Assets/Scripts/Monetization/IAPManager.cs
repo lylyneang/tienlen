@@ -32,7 +32,7 @@ namespace TienLen.Monetization
         {
             if (productId == CoinsSmall) CoinWallet.Add(1000);
             else if (productId == CoinsBig) CoinWallet.Add(5500);
-            else if (productId == RemoveAds) CoinWallet.RemoveAds = true;
+            else if (productId == RemoveAds) { CoinWallet.RemoveAds = true; if (AdManager.Instance != null) AdManager.Instance.HideBanner(); }
         }
     }
 }

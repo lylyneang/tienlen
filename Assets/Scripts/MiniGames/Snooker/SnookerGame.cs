@@ -1529,7 +1529,7 @@ namespace TienLen.MiniGames
             PlaceInfo(practiceBtn.transform, 980 + ox, 920, 320, 80);
             infoPracticeRt = practiceBtn.transform;
             var pracT = practiceBtn.GetComponentInChildren<Text>(); if (pracT != null) pracT.color = new Color(1f, 0.85f, 0.4f);
-            practiceBtn.onClick.AddListener(() => { SoundManager.Click(); StartGame(true); });
+            practiceBtn.onClick.AddListener(() => { SoundManager.Click(); if (UI != null) UI.SetBannerVisible(false); StartGame(true); });
             // X (close): go back to the lobby without pressing PLAY.
             var closeBtn = MakeButton(infoPanel.transform, "X", "X", 1290 + ox, 220, 54, 54, 22, new Color(0.85f, 0.25f, 0.2f));
             PlaceInfo(closeBtn.transform, 1290 + ox, 220, 54, 54);

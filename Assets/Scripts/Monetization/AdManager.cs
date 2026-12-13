@@ -53,6 +53,13 @@ namespace TienLen.Monetization
         private bool _initializing = false;
         private bool _rewardedLoaded = false;
         private bool _interstitialLoaded = false;
+        // Slow-network retries: one failed init/load at boot must not
+        // leave ads dead for the whole session (Neang 2026-12-13:
+        // Watch Ad never popped up on his phone).
+        private int _initRetries = 0;
+        private int _rewardedLoadRetries = 0;
+        private int _interstitialLoadRetries = 0;
+        private int _bannerLoadRetries = 0;
 
         // A rewarded request made before the ad finished loading is remembered
         // and shown as soon as the load completes.
@@ -60,6 +67,7 @@ namespace TienLen.Monetization
         private bool _wantRewardedShow = false;
         private bool _wantInterstitialShow = false;
         private bool _wantBannerShow = false;
+        private bool _rewardedShowing = false;
 
         // Game ID for the current platform. Editor falls back to the Android ID.
         public static string CurrentGameId
@@ -130,8 +138,8 @@ namespace TienLen.Monetization
         {
             if (AdsInitialized || _initializing) return;
 
-#if UNITY_EDITOR
-            // Editor fallback: pretend ads are ready so Play testing works instantly.
+#if UNITY_EDITOR || UNITY_WEBGL
+            // Editor/WebGL fallback (Unity Ads serves Android/iOS only): pretend ads are ready so Play testing works instantly.
             AdsInitialized = true;
             Debug.Log("[Ads] Editor mode: ads simulated (real ads run on Android/iOS builds). TestMode=" + TestMode);
 #else
@@ -148,6 +156,7 @@ namespace TienLen.Monetization
         public void OnInitializationComplete()
         {
             _initializing = false;
+            _initRetries = 0;
             AdsInitialized = true;
             Debug.Log("[Ads] Unity Ads initialized.");
             LoadRewarded();
@@ -161,6 +170,9 @@ namespace TienLen.Monetization
             AdsInitialized = false;
             Debug.LogWarning("[Ads] Initialization failed: " + error + " - " + message);
             FailPendingRewarded();
+            // Retry in the background (slow connection at boot is the
+            // usual cause) so the next Watch Ad tap can succeed.
+            if (_initRetries < 6) { _initRetries++; Invoke(nameof(Initialize), 5f); }
         }
 
         // ---------------------------------------------------------------
@@ -185,11 +197,13 @@ namespace TienLen.Monetization
             if (adUnitId == CurrentRewardedPlacement)
             {
                 _rewardedLoaded = true;
+                _rewardedLoadRetries = 0;
                 if (_wantRewardedShow) ShowRewardedAdNow();
             }
             else if (adUnitId == CurrentInterstitialPlacement)
             {
                 _interstitialLoaded = true;
+                _interstitialLoadRetries = 0;
                 if (_wantInterstitialShow)
                 {
                     _wantInterstitialShow = false;
@@ -205,11 +219,13 @@ namespace TienLen.Monetization
             {
                 _rewardedLoaded = false;
                 FailPendingRewarded();
+                if (_rewardedLoadRetries < 6) { _rewardedLoadRetries++; Invoke(nameof(LoadRewarded), 5f); }
             }
             else if (adUnitId == CurrentInterstitialPlacement)
             {
                 _interstitialLoaded = false;
                 _wantInterstitialShow = false;
+                if (_interstitialLoadRetries < 6) { _interstitialLoadRetries++; Invoke(nameof(LoadInterstitial), 5f); }
             }
         }
 
@@ -218,11 +234,16 @@ namespace TienLen.Monetization
         // ---------------------------------------------------------------
         public void ShowRewarded(Action<bool> onDone)
         {
-#if UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL
             Debug.Log("[Ads] Simulated rewarded ad (Editor) -> success");
             if (onDone != null) onDone(true);
             return;
 #else
+            if (_pendingRewardedCallback != null) return; // already in flight (double-tap)
+            // Watchdog: the callback must ALWAYS fire, even if init/load
+            // never answers on a bad connection (UI must not hang).
+            CancelInvoke(nameof(RewardedWatchdog));
+            Invoke(nameof(RewardedWatchdog), 20f);
             if (!AdsInitialized)
             {
                 // Not ready yet: remember the request, start init/load, show when ready.
@@ -252,8 +273,19 @@ namespace TienLen.Monetization
             Advertisement.Show(CurrentRewardedPlacement, this);
         }
 
+        private void RewardedWatchdog()
+        {
+            if (_pendingRewardedCallback != null && !_rewardedShowing)
+            {
+                Debug.LogWarning("[Ads] Rewarded watchdog: no ad after 20s, failing request.");
+                FailPendingRewarded();
+            }
+        }
+
         private void FailPendingRewarded()
         {
+            CancelInvoke(nameof(RewardedWatchdog));
+            _rewardedShowing = false;
             _wantRewardedShow = false;
             Action<bool> cb = _pendingRewardedCallback;
             _pendingRewardedCallback = null;
@@ -262,6 +294,8 @@ namespace TienLen.Monetization
 
         private void CompletePendingRewarded(bool success)
         {
+            CancelInvoke(nameof(RewardedWatchdog));
+            _rewardedShowing = false;
             Action<bool> cb = _pendingRewardedCallback;
             _pendingRewardedCallback = null;
             LoadRewarded(); // preload the next one
@@ -275,7 +309,7 @@ namespace TienLen.Monetization
         {
             if (CoinWallet.RemoveAds) return; // player bought Remove Ads
 
-#if UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL
             Debug.Log("[Ads] Simulated interstitial (Editor) -> no-op");
             return;
 #else
@@ -339,6 +373,11 @@ namespace TienLen.Monetization
         public void OnUnityAdsShowStart(string adUnitId)
         {
             Debug.Log("[Ads] Show start: " + adUnitId);
+            if (adUnitId == CurrentRewardedPlacement)
+            {
+                _rewardedShowing = true; // watchdog no longer applies
+                CancelInvoke(nameof(RewardedWatchdog));
+            }
         }
 
         public void OnUnityAdsShowClick(string adUnitId)
@@ -354,8 +393,8 @@ namespace TienLen.Monetization
         {
             if (CoinWallet.RemoveAds) return; // player bought Remove Ads
 
-#if UNITY_EDITOR
-            Debug.Log("[Ads] Simulated banner (Editor) -> no-op");
+#if UNITY_EDITOR || UNITY_WEBGL
+            Debug.Log("[Ads] Simulated banner (Editor/WebGL) -> no-op");
             return;
 #else
             _wantBannerShow = true;
@@ -396,12 +435,14 @@ namespace TienLen.Monetization
         private void OnBannerLoaded()
         {
             Debug.Log("[Ads] Banner loaded.");
+            _bannerLoadRetries = 0;
             if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
         }
 
         private void OnBannerError(string message)
         {
             Debug.LogWarning("[Ads] Banner error: " + message);
+            if (_wantBannerShow && _bannerLoadRetries < 6) { _bannerLoadRetries++; Invoke(nameof(ShowBanner), 5f); }
         }
 
         private void OnBannerShown() { Debug.Log("[Ads] Banner shown."); }
@@ -411,7 +452,8 @@ namespace TienLen.Monetization
         public void HideBanner()
         {
             _wantBannerShow = false;
-#if UNITY_EDITOR
+            CancelInvoke(nameof(ShowBanner)); // kill any pending retry
+#if UNITY_EDITOR || UNITY_WEBGL
             Debug.Log("[Ads] Simulated banner hide (Editor) -> no-op");
 #else
             if (AdsInitialized) Advertisement.Banner.Hide();

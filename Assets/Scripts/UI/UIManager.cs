@@ -91,10 +91,13 @@ namespace TienLen.UI
         private const float LobbyRowX0 = 0.02f;
         private const float LobbyRowY0 = 0.315f;
         private const float LobbyRowY1 = 0.775f;
-        // The band under the row (y ~0.10-0.26, where the old Mini Games
-        // row sat) is RESERVED FOR ADS (Neang 2026-12-13): keep it clear
-        // of UI. AdManager.ShowBanner() exists but has no callers yet —
-        // the banner gets wired at Play Store release.
+        // The band under the row (y ~0.185-0.26, where the old Mini Games
+        // row sat) plus the bottom strip (y 0-0.095, under the raised
+        // bottom bar) are the ADS area (Neang 2026-12-13): the Unity Ads
+        // banner anchors BOTTOM_CENTER, so it sits in the bottom strip
+        // and the bottom bar was raised above it. Banner is wired:
+        // shown in the lobby + Tien Len table, hidden in Snooker/Ouk
+        // (see SetBannerVisible). TestMode stays ON until publishing.
         // Round 8 safe area (fractions of the canvas the Android status /
         // nav bars cover), computed once in BuildUI and used by the table
         // seats, buttons and hand as well as the lobby (BuildMenu has its
@@ -484,6 +487,7 @@ namespace TienLen.UI
             finally { if (snooker != null) snooker.Hide(); }
             BuildGameOver(canvasGo.transform); BuildSettings(canvasGo.transform); BuildProfile(canvasGo.transform); BuildCheckin(canvasGo.transform); BuildComingSoon(canvasGo.transform); BuildGetCoins(canvasGo.transform); BuildCoinShop(canvasGo.transform); BuildMiniInfo(canvasGo.transform); BuildMiniResults(canvasGo.transform); ApplyProfileVisuals(); RefreshPlayerName();
             RefreshAll();
+            SetBannerVisible(true); // lobby is the first screen: banner in the bottom strip
         }
 
         // ---------- LOBBY (Neang's opening-screen design) ----------
@@ -623,16 +627,19 @@ namespace TienLen.UI
             if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.268f), new Vector2(0.76f, 0.31f)); roomLabel.gameObject.SetActive(false); }
 
             // Dark bottom band with a thin gold line on top (Luxury look):
-            // Friend / Inbox / hint / Free Coins sit on this band.
+            // Friend / Inbox / hint / Free Coins sit on this band. The
+            // whole bar is raised 0.095 so the Unity Ads banner
+            // (BOTTOM_CENTER) sits in the clear strip under it without
+            // covering any button (Neang 2026-12-13: ads must show).
             var botBar = MakePanel(menuPanel.transform, new Color(0.02f, 0.05f, 0.04f, 0.85f), null); botBar.raycastTarget = false;
-            Place(botBar.transform, new Vector2(0f, 0f), new Vector2(1f, 0.085f));
+            Place(botBar.transform, new Vector2(0f, 0.095f), new Vector2(1f, 0.18f));
             var botGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); botGold.raycastTarget = false;
-            Place(botGold.transform, new Vector2(0f, 0.085f), new Vector2(1f, 0.09f));
+            Place(botGold.transform, new Vector2(0f, 0.18f), new Vector2(1f, 0.185f));
 
             // Bottom-left: Friend / Inbox (placeholders with an honest message)
-            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.01f), new Vector2(0.115f, 0.075f));
+            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.115f, 0.17f));
             friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoFriend(); });
-            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.01f), new Vector2(0.22f, 0.075f));
+            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.105f), new Vector2(0.22f, 0.17f));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
 
             // Bottom-right: Free Coins. Opens the same GET FREE COINS
@@ -640,13 +647,13 @@ namespace TienLen.UI
             // Buy) — it used to fire WatchAdForCoins() directly, which
             // is a silent no-op where no ad is ready (WebGL), so the
             // bar looked dead and no panel ever opened.
-            freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.68f, 0.01f), new Vector2(0.98f, 0.075f));
+            freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.68f, 0.105f), new Vector2(0.98f, 0.17f));
             var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
             freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
 
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
-            Place(hint.transform, new Vector2(0.24f, 0.005f), new Vector2(0.65f, 0.05f));
+            Place(hint.transform, new Vector2(0.24f, 0.10f), new Vector2(0.65f, 0.145f));
 
             selectedRoom = 0; GameManager.SetRoom(RoomNames[0], RoomEntries[0], RoomWins[0]); RefreshRoomUI();
         }
@@ -768,15 +775,30 @@ namespace TienLen.UI
             if (i == 0) { if (khmerChess != null) khmerChess.ShowInfo(); }
             else { if (snooker != null) snooker.Show(); }
         }
+        // Banner ad visibility (Neang 2026-12-13: ads must actually show
+        // in the reserved bands). The Unity Ads banner anchors
+        // BOTTOM_CENTER: it sits in the lobby bottom strip (bottom bar
+        // raised above it) and in the Tien Len table bottom band.
+        // Hidden inside Snooker / Khmer Chess so it never covers their
+        // tables. Panels over the lobby keep it (it sits below them).
+        // TestMode stays ON in AdManager until publishing.
+        public void SetBannerVisible(bool show)
+        {
+            if (AdManager.Instance == null) return;
+            if (show) AdManager.Instance.ShowBanner();
+            else AdManager.Instance.HideBanner();
+        }
         void OpenKhmerChess()
         {
             if (khmerChess == null) return;
+            SetBannerVisible(false);
             menuPanel.SetActive(false);
             khmerChess.Show();
         }
         void OpenSnooker()
         {
             if (snooker == null) return;
+            SetBannerVisible(false);
             menuPanel.SetActive(false);
             snooker.Show();
         }
@@ -787,6 +809,7 @@ namespace TienLen.UI
             if (khmerChess != null) khmerChess.Hide();
             if (snooker != null) snooker.Hide();
             if (menuPanel != null) menuPanel.SetActive(true);
+            SetBannerVisible(true);
             RefreshAll();
         }
         public void OpenSettings()
@@ -1185,6 +1208,9 @@ namespace TienLen.UI
             matchLength = length >= 5 ? 5 : (length >= 3 ? 3 : 1);
             matchWins = 0; matchLosses = 0; matchDraws = 0;
             matchActive = true;
+            // Banner: Tien Len table has a reserved bottom band, so it
+            // stays; Snooker / Khmer Chess tables hide it.
+            SetBannerVisible(gameKey == "tienlen");
         }
         public void RecordMatchGame(bool won, bool isDraw)
         {
