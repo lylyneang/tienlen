@@ -2360,6 +2360,12 @@ namespace TienLen.UI
             else if (Input.GetMouseButtonDown(0)) { pos = Input.mousePosition; pressed = true; }
             if (!pressed) return;
 
+            // v17: while the language picker is open its own Buttons
+            // handle taps; the raw-tap fallback must not fire the
+            // Settings/Shop controls underneath it (it bought a frame
+            // behind the picker in play-test).
+            if (langPickerPanel != null && langPickerPanel.activeSelf) return;
+
             if (settingsPanel != null && settingsPanel.activeSelf)
             {
                 if (musicToggleButton != null && RectTransformUtility.RectangleContainsScreenPoint(musicToggleButton.GetComponent<RectTransform>(), pos, null))
