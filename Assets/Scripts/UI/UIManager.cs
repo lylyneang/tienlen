@@ -79,6 +79,10 @@ namespace TienLen.UI
         private Button tableSettingsButton, tableExitButton;
         private Button energyToggleButton, cardTypeButton, languageButton;
         private Text musicStateText, soundStateText, energyStateText, cardTypeValueText, langValueText;
+        // v13 ads diagnostics: live status in Settings + placeholder text
+        // in the lobby banner strip (visible until a real banner shows).
+        private Text adsStatusText, bannerStripText;
+        private float adsDiagTimer;
         private Image musicStateImg, soundStateImg, energyStateImg, cardTypeValueImg, langValueImg;
         private Image roomLabelImg, turnImg, gameOverImg, menuCoinChip;
         private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
@@ -635,6 +639,18 @@ namespace TienLen.UI
             Place(botBar.transform, new Vector2(0f, 0.095f), new Vector2(1f, 0.18f));
             var botGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); botGold.raycastTarget = false;
             Place(botGold.transform, new Vector2(0f, 0.18f), new Vector2(1f, 0.185f));
+            // Banner strip (y 0-0.095, under the raised bottom bar): dark
+            // band + centred placeholder text while no real banner is
+            // showing, so the reserved strip is visible and its state is
+            // readable in a screenshot (v13 diagnostics). The real Unity
+            // Ads banner overlays BOTTOM_CENTER on top of this; the text
+            // hides itself once the banner actually shows.
+            var strip = MakePanel(menuPanel.transform, new Color(0f, 0f, 0f, 0.55f), null); strip.raycastTarget = false;
+            Place(strip.transform, new Vector2(0f, 0f), new Vector2(1f, 0.095f));
+            bannerStripText = MakeText(menuPanel.transform, "Ads loading...", 20, TextAnchor.MiddleCenter);
+            bannerStripText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); // ASCII diagnostics
+            bannerStripText.color = new Color(1f, 0.9f, 0.6f); bannerStripText.raycastTarget = false;
+            Place(bannerStripText.transform, new Vector2(0.05f, 0.008f), new Vector2(0.95f, 0.088f));
 
             // Bottom-left: Friend / Inbox (placeholders with an honest message)
             friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.115f, 0.17f));
@@ -1585,13 +1601,24 @@ namespace TienLen.UI
         // instead of taking money.
         void WatchAdForCoins()
         {
+            // Immediate feedback: without this the tap looks dead for up
+            // to 20s while the ad loads / the watchdog runs (Neang
+            // reported Watch Ad as silent on v12).
+            if (menuMessageText != null) menuMessageText.text = "Loading ad...";
+            if (getCoinsStatusText != null) getCoinsStatusText.text = "Loading ad...";
+            if (AdManager.Instance == null)
+            {
+                if (getCoinsStatusText != null) getCoinsStatusText.text = "No ad ready, try again";
+                if (menuMessageText != null) menuMessageText.text = "No ad ready, try again";
+                return;
+            }
             AdManager.Instance.ShowRewarded(ok =>
             {
                 if (!ok)
                 {
                     // A failed ad must not fail silently: say so.
-                    if (menuMessageText != null) menuMessageText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ — សាកម្តងទៀត" : "No ad ready, try again";
-                    if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ — សាកម្តងទៀត" : "No ad ready, try again";
+                    if (menuMessageText != null) menuMessageText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត" : "No ad ready, try again";
+                    if (getCoinsStatusText != null) getCoinsStatusText.text = Kh ? "គ្មានការផ្សាយពាណិជ្ជកម្មទេ - សាកម្តងទៀត" : "No ad ready, try again";
                     return;
                 }
                 CoinWallet.Add(5000); RefreshAll();
@@ -2099,27 +2126,38 @@ namespace TienLen.UI
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
             var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.36f, 0.07f), new Vector2(0.985f, 0.93f));
-            var title = MakeLabel(settingsPanel.transform, "settings", "SETTING", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.86f), new Vector2(0.90f, 0.96f));
-            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.845f), new Vector2(0.90f, 0.858f));
+            var title = MakeLabel(settingsPanel.transform, "settings", "SETTING", 40, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.10f, 0.905f), new Vector2(0.90f, 0.975f));
+            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.10f, 0.89f), new Vector2(0.90f, 0.9f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
             Place(settingsCloseButton.transform, new Vector2(0.90f, 0.90f), new Vector2(0.975f, 0.975f));
             settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; settingsPanel.SetActive(false); });
             var xT = settingsCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = brown;
-            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.735f), new Vector2(0.965f, 0.825f));
+            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.035f, 0.80f), new Vector2(0.965f, 0.875f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 26, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
 
-            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.615f, brown, out musicStateText, out musicStateImg);
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.675f, brown, out musicStateText, out musicStateImg);
             musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.475f, brown, out soundStateText, out soundStateImg);
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.55f, brown, out soundStateText, out soundStateImg);
             soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.335f, brown, out energyStateText, out energyStateImg);
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.425f, brown, out energyStateText, out energyStateImg);
             energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
 
-            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.155f, brown, out cardTypeValueText, out cardTypeValueImg);
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.295f, brown, out cardTypeValueText, out cardTypeValueImg);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
-            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.03f, brown, out langValueText, out langValueImg);
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.165f, brown, out langValueText, out langValueImg);
             languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SwitchLanguage(); });
+            // v13 ads diagnostics (live, refreshed in Update while open):
+            // init state, rewarded loaded, banner state, TestMode, Game ID.
+            // English ASCII only so it always renders and Neang can
+            // screenshot it for support.
+            adsStatusText = MakeText(settingsPanel.transform, "", 19, TextAnchor.UpperLeft);
+            adsStatusText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            adsStatusText.color = brown; adsStatusText.raycastTarget = false;
+            adsStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            adsStatusText.verticalOverflow = VerticalWrapMode.Overflow;
+            Place(adsStatusText.transform, new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.155f));
             RefreshSettingsTexts();
+            RefreshAdsDiagnostics();
             settingsPanel.SetActive(false);
         }
         void SetStateVisual(Text txt, Image img, bool on)
@@ -2140,6 +2178,46 @@ namespace TienLen.UI
             bool simple = PlayerPrefs.GetInt("tienlen_cards", 0) == 1;
             SetValueVisual(cardTypeValueText, cardTypeValueImg, simple ? "Cartoon" : "Classic", simple ? "cardsimple" : "cardpic");
             SetValueVisual(langValueText, langValueImg, "English", "langname");
+        }
+        // Keep only printable ASCII (error strings from the ads SDK can
+        // carry characters the runtime font blanks out).
+        static string AsciiOnly(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return "";
+            var sb = new System.Text.StringBuilder(t.Length);
+            foreach (char c in t) sb.Append(c >= 32 && c < 127 ? c : '-');
+            return sb.ToString();
+        }
+        void RefreshAdsDiagnostics()
+        {
+            var am = AdManager.Instance;
+            if (adsStatusText != null)
+            {
+                string txt;
+                if (am == null) txt = "Ads: manager missing";
+                else
+                {
+                    txt = "Ads init: " + am.InitState
+                        + (string.IsNullOrEmpty(am.LastInitError) ? "" : " (" + AsciiOnly(am.LastInitError) + ")")
+                        + "\nRewarded loaded: " + (am.RewardedLoaded ? "yes" : "no")
+                        + (string.IsNullOrEmpty(am.LastRewardedError) ? "" : " (" + AsciiOnly(am.LastRewardedError) + ")")
+                        + "\nBanner: " + am.BannerState
+                        + (string.IsNullOrEmpty(am.LastBannerError) ? "" : " (" + AsciiOnly(am.LastBannerError) + ")")
+                        + "\nTestMode: " + (am.TestMode ? "ON" : "OFF") + "  Game ID: " + AdManager.CurrentGameId;
+                }
+                if (adsStatusText.text != txt) adsStatusText.text = txt;
+            }
+            if (bannerStripText != null)
+            {
+                string txt; bool show = true;
+                if (am == null) txt = "Ads loading...";
+                else if (am.BannerShown) { txt = ""; show = false; }
+                else if (am.BannerState == "error") txt = "Ads banner error: " + AsciiOnly(am.LastBannerError);
+                else if (am.BannerState == "simulated") txt = "Ads loading... (WebGL simulation - real banner on Android)";
+                else txt = "Ads loading... (init: " + am.InitState + ", banner: " + am.BannerState + ")";
+                if (bannerStripText.text != txt) bannerStripText.text = txt;
+                if (bannerStripText.gameObject.activeSelf != show) bannerStripText.gameObject.SetActive(show);
+            }
         }
         void ApplyEnergy() { Application.targetFrameRate = PlayerPrefs.GetInt("tienlen_energy", 0) == 1 ? 30 : 60; }
         void SetEnergy(bool on) { PlayerPrefs.SetInt("tienlen_energy", on ? 1 : 0); PlayerPrefs.Save(); ApplyEnergy(); }
@@ -2183,6 +2261,10 @@ namespace TienLen.UI
         // normal Button listeners ignore the duplicate click that follows.
         void Update()
         {
+            // v13: keep the ads diagnostics live (Settings status line +
+            // lobby banner-strip placeholder), twice a second.
+            adsDiagTimer -= Time.deltaTime;
+            if (adsDiagTimer <= 0f) { adsDiagTimer = 0.5f; RefreshAdsDiagnostics(); }
             // Check real touch first, then mouse (Editor).
             Vector2 pos = Vector2.zero; bool pressed = false;
             if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began) { pos = Input.GetTouch(0).position; pressed = true; }

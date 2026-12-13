@@ -50,6 +50,17 @@ namespace TienLen.Monetization
 
         public bool AdsInitialized = false; // true after Advertisement.Initialize succeeds
 
+        // --- Diagnostics (v13): read by the Settings panel + lobby banner
+        // strip so Neang can screenshot exactly where ads are stuck.
+        // Plain ASCII strings only (runtime font blanks fancy punctuation).
+        public string InitState = "not started";   // not started / initializing / initialized / failed / simulated
+        public string LastInitError = "";
+        public string BannerState = "idle";        // idle / waiting-init / loading / loaded / shown / hidden / error / simulated
+        public string LastBannerError = "";
+        public string LastRewardedError = "";
+        public bool RewardedLoaded { get { return _rewardedLoaded; } }
+        public bool BannerShown { get { return BannerState == "shown"; } }
+
         private bool _initializing = false;
         private bool _rewardedLoaded = false;
         private bool _interstitialLoaded = false;
@@ -141,9 +152,13 @@ namespace TienLen.Monetization
 #if UNITY_EDITOR || UNITY_WEBGL
             // Editor/WebGL fallback (Unity Ads serves Android/iOS only): pretend ads are ready so Play testing works instantly.
             AdsInitialized = true;
+            InitState = "simulated";
+            BannerState = "simulated";
+            _rewardedLoaded = true;
             Debug.Log("[Ads] Editor mode: ads simulated (real ads run on Android/iOS builds). TestMode=" + TestMode);
 #else
             _initializing = true;
+            InitState = "initializing";
             string gameId = CurrentGameId;
             Debug.Log("[Ads] Initializing Unity Ads, Game ID " + gameId + ", TestMode=" + TestMode);
             Advertisement.Initialize(gameId, TestMode, this);
@@ -158,6 +173,8 @@ namespace TienLen.Monetization
             _initializing = false;
             _initRetries = 0;
             AdsInitialized = true;
+            InitState = "initialized";
+            LastInitError = "";
             Debug.Log("[Ads] Unity Ads initialized.");
             LoadRewarded();
             LoadInterstitial();
@@ -168,6 +185,8 @@ namespace TienLen.Monetization
         {
             _initializing = false;
             AdsInitialized = false;
+            InitState = "failed";
+            LastInitError = error + " - " + message;
             Debug.LogWarning("[Ads] Initialization failed: " + error + " - " + message);
             FailPendingRewarded();
             // Retry in the background (slow connection at boot is the
@@ -197,6 +216,7 @@ namespace TienLen.Monetization
             if (adUnitId == CurrentRewardedPlacement)
             {
                 _rewardedLoaded = true;
+                LastRewardedError = "";
                 _rewardedLoadRetries = 0;
                 if (_wantRewardedShow) ShowRewardedAdNow();
             }
@@ -218,6 +238,7 @@ namespace TienLen.Monetization
             if (adUnitId == CurrentRewardedPlacement)
             {
                 _rewardedLoaded = false;
+                LastRewardedError = error + " - " + message;
                 FailPendingRewarded();
                 if (_rewardedLoadRetries < 6) { _rewardedLoadRetries++; Invoke(nameof(LoadRewarded), 5f); }
             }
@@ -394,17 +415,20 @@ namespace TienLen.Monetization
             if (CoinWallet.RemoveAds) return; // player bought Remove Ads
 
 #if UNITY_EDITOR || UNITY_WEBGL
+            BannerState = "simulated";
             Debug.Log("[Ads] Simulated banner (Editor/WebGL) -> no-op");
             return;
 #else
             _wantBannerShow = true;
             if (!AdsInitialized)
             {
+                BannerState = "waiting-init";
                 Initialize(); // OnInitializationComplete calls ShowBanner again
                 return;
             }
 
             Advertisement.Banner.SetPosition(BannerPosition.BOTTOM_CENTER);
+            BannerState = "loading";
             if (Advertisement.Banner.isLoaded)
             {
                 ShowBannerNow();
@@ -434,6 +458,8 @@ namespace TienLen.Monetization
 
         private void OnBannerLoaded()
         {
+            BannerState = "loaded";
+            LastBannerError = "";
             Debug.Log("[Ads] Banner loaded.");
             _bannerLoadRetries = 0;
             if (_wantBannerShow && !CoinWallet.RemoveAds) ShowBannerNow();
@@ -441,17 +467,20 @@ namespace TienLen.Monetization
 
         private void OnBannerError(string message)
         {
+            BannerState = "error";
+            LastBannerError = message;
             Debug.LogWarning("[Ads] Banner error: " + message);
             if (_wantBannerShow && _bannerLoadRetries < 6) { _bannerLoadRetries++; Invoke(nameof(ShowBanner), 5f); }
         }
 
-        private void OnBannerShown() { Debug.Log("[Ads] Banner shown."); }
-        private void OnBannerHidden() { Debug.Log("[Ads] Banner hidden."); }
+        private void OnBannerShown() { BannerState = "shown"; LastBannerError = ""; Debug.Log("[Ads] Banner shown."); }
+        private void OnBannerHidden() { if (BannerState == "shown") BannerState = "hidden"; Debug.Log("[Ads] Banner hidden."); }
         private void OnBannerClicked() { Debug.Log("[Ads] Banner clicked."); }
 
         public void HideBanner()
         {
             _wantBannerShow = false;
+            if (BannerState != "simulated") BannerState = "hidden";
             CancelInvoke(nameof(ShowBanner)); // kill any pending retry
 #if UNITY_EDITOR || UNITY_WEBGL
             Debug.Log("[Ads] Simulated banner hide (Editor) -> no-op");
