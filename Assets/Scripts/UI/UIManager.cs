@@ -2298,34 +2298,35 @@ namespace TienLen.UI
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
-            // v20 (Neang, repeated instruction): SMALL panel on the
-            // RIGHT side of the screen, like the area he drew - not
-            // centred, not large. 36% wide x 64% high = ~23% of the
-            // screen, right margin 2%. Single column of rows.
-            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.62f, 0.18f), new Vector2(0.98f, 0.82f));
-            var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 34, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.04f, 0.925f), new Vector2(0.82f, 0.985f));
-            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.04f, 0.905f), new Vector2(0.96f, 0.917f));
+            // v21 (Neang): EXPAND Settings to the screen edges as a
+            // right-side drawer - flush to the right edge (right
+            // anchor 1.0, no right margin), full height top-to-bottom
+            // (y anchors 0 to 1), same ~36% width as v20 (left anchor
+            // 0.64). Single column of 6 rows spread across full height.
+            var bgI = settingsPanel.AddComponent<Image>(); bgI.color = new Color(0.95f, 0.93f, 0.87f); Place(settingsPanel.transform, new Vector2(0.64f, 0f), new Vector2(1f, 1f));
+            var title = MakeLabel(settingsPanel.transform, "settings", "SETTINGS", 34, TextAnchor.MiddleCenter); SetLabelColor(title, brown); Place(title.transform, new Vector2(0.04f, 0.945f), new Vector2(0.82f, 0.99f));
+            var div = MakePanel(settingsPanel.transform, brown, Rounded); Place(div.transform, new Vector2(0.04f, 0.928f), new Vector2(0.96f, 0.938f));
             settingsCloseButton = MakeButton(settingsPanel.transform, "X", 54, 54, 22, new Color(0.87f, 0.84f, 0.78f));
-            Place(settingsCloseButton.transform, new Vector2(0.855f, 0.925f), new Vector2(0.97f, 0.985f));
+            Place(settingsCloseButton.transform, new Vector2(0.855f, 0.945f), new Vector2(0.97f, 0.99f));
             settingsCloseButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CloseSettings(); });
             var xT = settingsCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = brown;
-            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.04f, 0.84f), new Vector2(0.96f, 0.89f));
+            var sysBar = MakePanel(settingsPanel.transform, new Color(0.05f, 0.05f, 0.06f), Rounded); Place(sysBar.transform, new Vector2(0.04f, 0.862f), new Vector2(0.96f, 0.912f));
             var sysT = MakeLabel(sysBar.transform, "system", "System", 24, TextAnchor.MiddleLeft); SetLabelColor(sysT, new Color(1f, 0.96f, 0.84f)); Place(sysT.transform, new Vector2(0.03f, 0.05f), new Vector2(0.6f, 0.95f));
 
-            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.71f, brown, out musicStateText, out musicStateImg, 0.04f, 0.96f, 0.11f);
+            musicToggleButton = SettingsRow(settingsPanel.transform, "music", "Music", 0.73f, brown, out musicStateText, out musicStateImg, 0.04f, 0.96f, 0.095f);
             musicToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetMusic(!SoundManager.MusicOn); RefreshSettingsTexts(); });
-            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.585f, brown, out soundStateText, out soundStateImg, 0.04f, 0.96f, 0.11f);
+            soundToggleButton = SettingsRow(settingsPanel.transform, "sound", "Sound", 0.602f, brown, out soundStateText, out soundStateImg, 0.04f, 0.96f, 0.095f);
             soundToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SoundManager.SetSound(!SoundManager.SoundOn); RefreshSettingsTexts(); });
-            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.46f, brown, out energyStateText, out energyStateImg, 0.04f, 0.96f, 0.11f);
+            energyToggleButton = SettingsRow(settingsPanel.transform, "energy", "Energy saving mode", 0.474f, brown, out energyStateText, out energyStateImg, 0.04f, 0.96f, 0.095f);
             energyToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SetEnergy(PlayerPrefs.GetInt("tienlen_energy", 0) == 0); RefreshSettingsTexts(); });
 
-            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.335f, brown, out cardTypeValueText, out cardTypeValueImg, 0.04f, 0.96f, 0.11f);
+            cardTypeButton = SettingsWideRow(settingsPanel.transform, "cardtype", "Choose card type", 0.346f, brown, out cardTypeValueText, out cardTypeValueImg, 0.04f, 0.96f, 0.095f);
             cardTypeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; CycleCardType(); });
-            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.21f, brown, out langValueText, out langValueImg, 0.04f, 0.96f, 0.11f);
+            languageButton = SettingsWideRow(settingsPanel.transform, "language", "Change language", 0.218f, brown, out langValueText, out langValueImg, 0.04f, 0.96f, 0.095f);
             languageButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenLanguagePicker(); });
             // v18 consent row: tap toggles personalised/contextual
             // (under-18 stays contextual). Changeable any time.
-            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.085f, brown, out consentValueText, out consentValueImg, 0.04f, 0.96f, 0.11f);
+            consentToggleButton = SettingsWideRow(settingsPanel.transform, "adsconsent", "Personalised ads", 0.09f, brown, out consentValueText, out consentValueImg, 0.04f, 0.96f, 0.095f);
             consentToggleButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; ToggleConsent(); });
             // v19: ads diagnostics removed from Settings (Neang) - log/code only.
             RefreshSettingsTexts();
