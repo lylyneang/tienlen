@@ -38,4 +38,4 @@ jobs:
           APK=$(find build -name '*.apk' | head -1)
           echo "APK=$APK"
           cp "$APK" TienLen-Firebase.apk
-          gh release create "build-${{ github.run_id }}" TienLen-Firebase.apk --title "TienLen build ${{ github.run_id }}" --notes "Firebase account+coins build" || gh release upload "build-${{ github.run_id }}" TienLen-Firebase.apk --clobber
+          gh release create "build-${{ github.run_id }}" TienLen-Firebase.apk --title "TienLen build ${{ github.run_id }}" --notes "Firebase account+coins+email-verification build" || gh release upload "build-${{ github.run_id }}" TienLen-Firebase.apk --clobber

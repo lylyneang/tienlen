@@ -12,6 +12,9 @@ namespace TienLen.Core
     // Identity Toolkit email/password + Firestore users/{uid}.
     // Offline: game plays with local SecureStore coins; syncs when online.
     // On login the SERVER coin value wins (anti-cheat / multi-device).
+    // Email verification: REGISTER sends a VERIFY_EMAIL link; coin sync /
+    // account features stay locked until lookup says emailVerified=true.
+    // Guest + unverified users can still play offline with local coins.
     public class FirebaseServer : MonoBehaviour
     {
         const string ApiKey = "AIzaSyC1IlTbaYhiOm7d8UN8B8KPd6fiOQWB6FY";
@@ -21,14 +24,20 @@ namespace TienLen.Core
 
         public static FirebaseServer Instance { get; private set; }
         public static bool LoggedIn { get { return Instance != null && !string.IsNullOrEmpty(Instance.uid); } }
+        public static bool EmailVerified { get { return Instance != null && Instance.emailVerified; } }
+        // Coin sync / account features unlock only for a verified account.
+        public static bool CanSync { get { return LoggedIn && EmailVerified; } }
         public static string Email { get { return Instance != null ? Instance.email : ""; } }
 
+        const string VerifyMsgKh = "សូមផ្ទៀងផ្ទាត់ Gmail — បើក Gmail ចុច Link";
+        const string VerifyMsgEn = "Please verify your Gmail — open Gmail and tap the link. Coin sync is locked until verified.";
+
         string uid = "", email = "", idToken = "", refreshToken = "";
-        float tokenExpiry = 0f, syncAt = -1f;
-        bool busy = false, applyingServer = false;
+        float tokenExpiry = 0f, syncAt = -1f, resendReadyAt = 0f;
+        bool busy = false, applyingServer = false, emailVerified = false;
 
         GameObject panel; Text statusText, accountBtnText; InputField emailInput, passInput;
-        Button loginBtn, registerBtn, logoutBtn;
+        Button loginBtn, registerBtn, logoutBtn, resendBtn, checkBtn;
 
         void Awake()
         {
@@ -37,6 +46,7 @@ namespace TienLen.Core
             email = PlayerPrefs.GetString("tl_fb_email", "");
             refreshToken = PlayerPrefs.GetString("tl_fb_refresh", "");
             uid = PlayerPrefs.GetString("tl_fb_uid", "");
+            emailVerified = PlayerPrefs.GetInt("tl_fb_verified", 0) == 1;
             CoinWallet.OnCoinsChanged += QueueSync;
             BuildUI();
             if (!string.IsNullOrEmpty(refreshToken)) StartCoroutine(RefreshAndSync());
@@ -46,20 +56,25 @@ namespace TienLen.Core
 
         void Update()
         {
-            if (syncAt > 0 && Time.time >= syncAt && LoggedIn && !busy)
+            if (syncAt > 0 && Time.time >= syncAt && CanSync && !busy)
             { syncAt = -1f; StartCoroutine(PushCoins()); }
+            if (resendBtn != null && resendBtn.gameObject.activeSelf)
+                resendBtn.interactable = !busy && Time.time >= resendReadyAt;
         }
-        void QueueSync() { if (!applyingServer && LoggedIn) syncAt = Time.time + 3f; }
+        void QueueSync() { if (!applyingServer && CanSync) syncAt = Time.time + 3f; }
 
         // ---------------- Auth ----------------
         public void Login() { StartCoroutine(Auth("signInWithPassword")); }
         public void Register() { StartCoroutine(Auth("signUp")); }
         public void Logout()
         {
-            uid = ""; idToken = ""; refreshToken = "";
-            PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid"); PlayerPrefs.Save();
+            uid = ""; idToken = ""; refreshToken = ""; emailVerified = false; syncAt = -1f;
+            PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
+            PlayerPrefs.DeleteKey("tl_fb_verified"); PlayerPrefs.Save();
             SetStatus("Logged out. Local coins kept."); UpdateUI();
         }
+        public void ResendVerification() { if (!busy && LoggedIn && !emailVerified) StartCoroutine(SendVerificationEmail()); }
+        public void CheckVerification() { if (!busy && LoggedIn) StartCoroutine(CheckVerificationCo()); }
 
         IEnumerator Auth(string mode)
         {
@@ -79,11 +94,77 @@ namespace TienLen.Core
                 uid = JsonGet(j, "localId"); idToken = JsonGet(j, "idToken");
                 refreshToken = JsonGet(j, "refreshToken"); email = JsonGet(j, "email");
                 tokenExpiry = Time.time + 3300f;
+                if (mode == "signUp")
+                {
+                    // New account: unverified until the Gmail link is tapped.
+                    emailVerified = false; SaveSession(); UpdateUI();
+                    yield return SendVerificationEmail();
+                    yield break;
+                }
                 SaveSession();
-                SetStatus("Welcome " + email);
+                // Existing user: check verification, prompt if unverified.
+                yield return LookupVerified();
                 UpdateUI();
-                yield return PullCoins(true);
+                if (emailVerified) { SetStatus("Welcome " + email + " ✓ Verified"); yield return PullCoins(true); }
+                else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
             }
+        }
+
+        // Identity Toolkit sendOobCode VERIFY_EMAIL (register + resend).
+        IEnumerator SendVerificationEmail()
+        {
+            if (!LoggedIn) yield break;
+            yield return EnsureToken();
+            if (string.IsNullOrEmpty(idToken)) { SetStatus("No internet / គ្មាន Internet"); yield break; }
+            busy = true; SetStatus("Sending verification email...");
+            string body = "{\"requestType\":\"VERIFY_EMAIL\",\"idToken\":\"" + JsonEsc(idToken) + "\"}";
+            using (var req = Post(AuthBase + "sendOobCode?key=" + ApiKey, body, null))
+            {
+                yield return req.SendWebRequest();
+                busy = false;
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    resendReadyAt = Time.time + 60f; // avoid spam / quota
+                    SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn + "\nEmail sent to " + email);
+                }
+                else
+                    SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text) +
+                        "\n" + VerifyMsgKh);
+                UpdateUI();
+            }
+        }
+
+        // accounts:lookup -> users[0].emailVerified
+        IEnumerator LookupVerified()
+        {
+            if (!LoggedIn || string.IsNullOrEmpty(idToken)) yield break;
+            busy = true;
+            string body = "{\"idToken\":\"" + JsonEsc(idToken) + "\"}";
+            using (var req = Post(AuthBase + "lookup?key=" + ApiKey, body, null))
+            {
+                yield return req.SendWebRequest();
+                busy = false;
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    emailVerified = JsonBool(req.downloadHandler.text, "emailVerified");
+                    SaveSession();
+                }
+                // On network failure keep the last known state; sync stays
+                // locked for unverified, verified users retry later.
+            }
+        }
+
+        IEnumerator CheckVerificationCo()
+        {
+            yield return EnsureToken();
+            yield return LookupVerified();
+            UpdateUI();
+            if (emailVerified)
+            {
+                SetStatus(email + " ✓ Verified / បានផ្ទៀងផ្ទាត់ហើយ");
+                yield return PullCoins(true); // unlock: sync as before
+            }
+            else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn + "\nNot verified yet.");
         }
 
         IEnumerator RefreshAndSync()
@@ -96,8 +177,11 @@ namespace TienLen.Core
                 var j = req.downloadHandler.text;
                 idToken = JsonGet(j, "id_token"); refreshToken = JsonGet(j, "refresh_token");
                 uid = JsonGet(j, "user_id"); tokenExpiry = Time.time + 3300f;
-                SaveSession(); UpdateUI();
-                yield return PullCoins(true);
+                SaveSession();
+                yield return LookupVerified();
+                UpdateUI();
+                if (emailVerified) yield return PullCoins(true);
+                else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
             }
         }
 
@@ -106,6 +190,7 @@ namespace TienLen.Core
             PlayerPrefs.SetString("tl_fb_email", email);
             PlayerPrefs.SetString("tl_fb_refresh", refreshToken);
             PlayerPrefs.SetString("tl_fb_uid", uid);
+            PlayerPrefs.SetInt("tl_fb_verified", emailVerified ? 1 : 0);
             PlayerPrefs.Save();
         }
 
@@ -118,7 +203,7 @@ namespace TienLen.Core
         // ---------------- Firestore coins ----------------
         IEnumerator PullCoins(bool serverWins)
         {
-            if (!LoggedIn) yield break;
+            if (!CanSync) yield break; // locked until email verified
             busy = true;
             using (var req = UnityWebRequest.Get(FsBase + uid))
             {
@@ -154,7 +239,7 @@ namespace TienLen.Core
 
         IEnumerator PushCoins()
         {
-            if (!LoggedIn) yield break;
+            if (!CanSync) yield break; // locked until email verified
             yield return EnsureToken();
             busy = true;
             string mask = "updateMask.fieldPaths=coins&updateMask.fieldPaths=checkinStreak&updateMask.fieldPaths=checkinLast&updateMask.fieldPaths=wins&updateMask.fieldPaths=name&updateMask.fieldPaths=email&updateMask.fieldPaths=updatedAt";
@@ -196,6 +281,13 @@ namespace TienLen.Core
             int e = j.IndexOf('"', i + 1); if (e < 0) return "";
             return j.Substring(i + 1, e - i - 1);
         }
+        static bool JsonBool(string j, string key)
+        {
+            string pat = "\"" + key + "\""; int i = j.IndexOf(pat); if (i < 0) return false;
+            i = j.IndexOf(':', i + pat.Length); if (i < 0) return false;
+            string rest = j.Substring(i + 1).TrimStart();
+            return rest.StartsWith("true");
+        }
         static string JsonStrField(string j, string field)
         {
             int i = j.IndexOf("\"" + field + "\""); if (i < 0) return "";
@@ -215,6 +307,8 @@ namespace TienLen.Core
                 return "Wrong email/password";
             if (m.Contains("WEAK_PASSWORD")) return "Password 6+ characters";
             if (m.Contains("INVALID_EMAIL")) return "Invalid email";
+            if (m.Contains("TOO_MANY_ATTEMPTS")) return "Too many tries - wait a bit, then RESEND";
+            if (m.Contains("INVALID_ID_TOKEN") || m.Contains("TOKEN_EXPIRED")) return "Session expired - Login again";
             return m == "" ? "network error" : m;
         }
 
@@ -245,30 +339,41 @@ namespace TienLen.Core
             panel.transform.SetParent(canvasGo.transform, false);
             var bg = panel.AddComponent<Image>(); bg.color = new Color(0.08f, 0.10f, 0.18f, 0.97f);
             Place(panel.transform, new Vector2(0.30f, 0.22f), new Vector2(0.70f, 0.82f));
-            MakeText(panel.transform, "ACCOUNT / គណនី Server", 34, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.98f), Color.white);
-            statusText = MakeText(panel.transform, "", 24, new Vector2(0.05f, 0.74f), new Vector2(0.95f, 0.86f), new Color(1f, 0.85f, 0.4f));
-            emailInput = MakeInput(panel.transform, "Email", false, new Vector2(0.08f, 0.60f), new Vector2(0.92f, 0.72f));
-            passInput = MakeInput(panel.transform, "Password", true, new Vector2(0.08f, 0.46f), new Vector2(0.92f, 0.58f));
+            MakeText(panel.transform, "ACCOUNT / គណនី Server", 34, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f), Color.white);
+            statusText = MakeText(panel.transform, "", 23, new Vector2(0.05f, 0.75f), new Vector2(0.95f, 0.88f), new Color(1f, 0.85f, 0.4f));
+            emailInput = MakeInput(panel.transform, "Email", false, new Vector2(0.08f, 0.63f), new Vector2(0.92f, 0.74f));
+            passInput = MakeInput(panel.transform, "Password", true, new Vector2(0.08f, 0.51f), new Vector2(0.92f, 0.62f));
             if (!string.IsNullOrEmpty(email)) emailInput.text = email;
-            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.08f, 0.30f), new Vector2(0.48f, 0.43f), new Color(0.04f, 0.65f, 0.55f));
+            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.08f, 0.38f), new Vector2(0.48f, 0.49f), new Color(0.04f, 0.65f, 0.55f));
             loginBtn.onClick.AddListener(Login);
-            registerBtn = MakeButton(panel.transform, "REGISTER", new Vector2(0.52f, 0.30f), new Vector2(0.92f, 0.43f), new Color(0.95f, 0.76f, 0.22f));
+            registerBtn = MakeButton(panel.transform, "REGISTER", new Vector2(0.52f, 0.38f), new Vector2(0.92f, 0.49f), new Color(0.95f, 0.76f, 0.22f));
             registerBtn.onClick.AddListener(Register);
-            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.08f, 0.14f), new Vector2(0.48f, 0.27f), new Color(0.85f, 0.25f, 0.2f));
+            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.08f, 0.25f), new Vector2(0.48f, 0.36f), new Color(0.85f, 0.25f, 0.2f));
             logoutBtn.onClick.AddListener(Logout);
-            var close = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.14f), new Vector2(0.92f, 0.27f), new Color(0.35f, 0.35f, 0.4f));
+            var close = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.25f), new Vector2(0.92f, 0.36f), new Color(0.35f, 0.35f, 0.4f));
             close.onClick.AddListener(() => panel.SetActive(false));
-            MakeText(panel.transform, "Coins sync to server. Offline play OK.", 20,
-                new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.12f), new Color(0.8f, 0.85f, 0.95f));
+            // Shown only while logged in + unverified (see UpdateUI).
+            resendBtn = MakeButton(panel.transform, "RESEND EMAIL", new Vector2(0.08f, 0.12f), new Vector2(0.48f, 0.23f), new Color(0.55f, 0.30f, 0.85f));
+            resendBtn.onClick.AddListener(ResendVerification);
+            checkBtn = MakeButton(panel.transform, "CHECK AGAIN", new Vector2(0.52f, 0.12f), new Vector2(0.92f, 0.23f), new Color(0.10f, 0.55f, 0.85f));
+            checkBtn.onClick.AddListener(CheckVerification);
+            MakeText(panel.transform, "Verified: coins sync to server. Guest / offline play OK.", 20,
+                new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.10f), new Color(0.8f, 0.85f, 0.95f));
             panel.SetActive(false);
         }
         void SetStatus(string s) { if (statusText != null) statusText.text = s; Debug.Log("[Firebase] " + s); }
         void UpdateUI()
         {
+            bool unverified = LoggedIn && !emailVerified;
             if (accountBtnText != null)
-                accountBtnText.text = LoggedIn ? "ACCOUNT ✓" : "ACCOUNT";
+                accountBtnText.text = !LoggedIn ? "ACCOUNT" : (emailVerified ? "ACCOUNT ✓" : "ACCOUNT !");
             if (logoutBtn != null) logoutBtn.interactable = LoggedIn;
-            if (LoggedIn) SetStatus(email + "  Coins: " + CoinWallet.Balance.ToString("N0"));
+            if (resendBtn != null) resendBtn.gameObject.SetActive(unverified);
+            if (checkBtn != null) { checkBtn.gameObject.SetActive(unverified); checkBtn.interactable = !busy; }
+            if (LoggedIn && emailVerified)
+                SetStatus(email + "  ✓ Verified / បានផ្ទៀងផ្ទាត់  Coins: " + CoinWallet.Balance.ToString("N0"));
+            else if (unverified && (statusText == null || string.IsNullOrEmpty(statusText.text)))
+                SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
         }
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
