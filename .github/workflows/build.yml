@@ -1,5 +1,7 @@
 name: Build Android APK
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,7 +30,12 @@ jobs:
           versioning: None
           targetPlatform: Android
           buildMethod: TienLen.EditorTools.BatchBuild.BuildApkCI
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TienLen-APK
-          path: build
+      - name: Upload APK to Release (artifact storage quota workaround)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find build -type f | head -20
+          APK=$(find build -name '*.apk' | head -1)
+          echo "APK=$APK"
+          cp "$APK" TienLen-Firebase.apk
+          gh release create "build-${{ github.run_id }}" TienLen-Firebase.apk --title "TienLen build ${{ github.run_id }}" --notes "Firebase account+coins build" || gh release upload "build-${{ github.run_id }}" TienLen-Firebase.apk --clobber
