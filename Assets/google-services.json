@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "78584594717",
+    "project_id": "tien-len-5d6eb",
+    "storage_bucket": "tien-len-5d6eb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:78584594717:android:1b4a3818a68a4a0b38a1f4",
+        "android_client_info": {
+          "package_name": "com.samneang.tienlen"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1IlTbaYhiOm7d8UN8B8KPd6fiOQWB6FY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
