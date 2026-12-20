@@ -7,7 +7,7 @@ namespace TienLen.UI
     // V16 look (Neang's design, from his 3 reference screens, drawn our way):
     // LOBBY - wood background, big teal diamond, top bar (player avatar +
     // level, Store / Check-in / No Ads, coins + "+"), a row of room CARDS
-    // (FUN / VIP / LEGEND with entry, card faces and a chip, PLAY on the
+    // (FUN 1K / PRO 10K / VIP 100K / LEGEND 1M, card faces + chip, PLAY on the
     // selected card), Friend / Inbox bottom-left, Free Coins + Settings
     // bottom-right.
     // JOIN TABLE panel - cream card: Variant arrows, "4 players", one
@@ -28,7 +28,7 @@ namespace TienLen.UI
         private Button playButton, passButton;
         private Button menuPlayButton, playAgainButton, mainMenuButton;
         private Button menuSettingsButton, musicToggleButton, soundToggleButton, settingsCloseButton;
-        private Button storeButton, checkinButton, friendButton, inboxButton, freeCoinsLobbyButton;
+        private Button storeButton, checkinButton, friendButton, inboxButton, tournamentButton, freeCoinsLobbyButton;
         private Button lobbyExitButton, lobbyPlayButton, coinBarButton;
         private GameObject getCoinsPanel, coinShopPanel;
         private Button getCoinsCloseButton, panelWatchAdButton, panelInviteButton;
@@ -92,13 +92,13 @@ namespace TienLen.UI
         private bool tableFeltIsSprite;
         private GameObject goldTableBadge;
         private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
-        // One-row lobby (Neang 2026-12-13): the 3 Tien Len room cards and
-        // the 2 mini-game cards share a single row of 5, centred. Slot i starts at
+        // One-row lobby (Neang 2026-12-13): the 4 Tien Len room cards and
+        // the 2 mini-game cards share a single row of 6, centred. Slot i starts at
         // LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
         // and spans LobbyRowY0..LobbyRowY1 (canvas fractions).
-        private const float LobbyCardW = 0.1269f;
-        private const float LobbySlotStep = 0.1389f; // card width + gap
-        private const float LobbyRowX0 = 0.1588f; // centres the 5-card row: (1 - (4*step + cardW)) / 2
+        private const float LobbyCardW = 0.105f;
+        private const float LobbySlotStep = 0.115f; // card width + gap
+        private const float LobbyRowX0 = 0.16f; // centres 4 rooms + 2 mini-games: (1 - (5*step + cardW)) / 2
         private const float LobbyRowY0 = 0.315f;
         private const float LobbyRowY1 = 0.775f;
         // The band under the row (y ~0.185-0.26, where the old Mini Games
@@ -135,19 +135,20 @@ namespace TienLen.UI
         private GameObject todayTag;
         private static readonly string[] AvatarNames = { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
         private static readonly int[] CheckinRewards = { 1000, 2500, 5000, 10000, 25000, 50000, 100000 };
-        // Rooms (Neang 2026-12-20): only 3 coin rooms - 1K / 50K / 1M
-        // (the old 10K and 200K rooms are removed). Win = 3x entry.
-        // The 1M LEGEND room is the special GOLD TABLE (see ApplyTableTheme).
-        private static readonly string[] RoomNames = { "Fun", "VIP", "LEGEND" };
-        private static readonly int[] RoomEntries = { 1000, 50000, 1000000 };
-        private static readonly int[] RoomWins = { 3000, 150000, 3000000 };
-        private static readonly int[] RoomFaceStrengths = { 3, 13, 15 }; // 3, K, 2
-        private static readonly Suit[] RoomFaceSuitA = { Suit.Spades, Suit.Spades, Suit.Spades };
-        private static readonly Suit[] RoomFaceSuitB = { Suit.Clubs, Suit.Hearts, Suit.Hearts };
+        // Rooms (Neang 2026-12-20): 4 coin rooms - 1K / 10K / 100K / 1M.
+        // Default room is 1K (index 0). Win = 3x entry, loss = -entry.
+        // Only the 1M LEGEND room is the special GOLD TABLE (ApplyTableTheme).
+        private static readonly string[] RoomNames = { "Fun", "Pro", "VIP", "LEGEND" };
+        private static readonly int[] RoomEntries = { 1000, 10000, 100000, 1000000 };
+        private static readonly int[] RoomWins = { 3000, 30000, 300000, 3000000 };
+        private static readonly int[] RoomFaceStrengths = { 3, 10, 13, 15 }; // 3, 10, K, 2
+        private static readonly Suit[] RoomFaceSuitA = { Suit.Spades, Suit.Spades, Suit.Spades, Suit.Spades };
+        private static readonly Suit[] RoomFaceSuitB = { Suit.Clubs, Suit.Diamonds, Suit.Hearts, Suit.Hearts };
         // Khmer room-line label images keep their original file numbers
-        // (kh_roomline0 = Fun 1K, kh_roomline2 = VIP 50K,
+        // (kh_roomline0 = Fun 1K, kh_roomline1 = Pro 10K,
+        // kh_roomline2 = VIP 100K regenerated 2026-12-20,
         // kh_roomline4 = LEGEND 1M), so map room index -> image number.
-        private static readonly int[] RoomLabelLines = { 0, 2, 4 };
+        private static readonly int[] RoomLabelLines = { 0, 1, 2, 4 };
         private static Sprite FrameSprite(string name) { return LoadSprite("Frames", name); }
         private float lastManualTap = -10f;
         private GameObject menuPanel, gameOverPanel, joinPanel;
@@ -155,7 +156,7 @@ namespace TienLen.UI
         private Button joinQuickButton, joinCloseButton, joinLeftButton, joinRightButton;
         private readonly Text[] seatCountTexts = new Text[3];
         private readonly Text[] seatCoinTexts = new Text[3];
-        private readonly int[] botCoins = { 84000, 253000, 1030000 }; // display balances (flavour, new economy)
+        private readonly int[] botCoins = { 84000, 253000, 1030000 }; // display balances (flavour)
         private readonly List<Card> lastPlayed = new List<Card>();
 
         // ---------- small texture/sprite helpers (all drawn in code) ----------
@@ -679,11 +680,16 @@ namespace TienLen.UI
             bannerStripText.color = new Color(1f, 0.9f, 0.6f); bannerStripText.raycastTarget = false;
             Place(bannerStripText.transform, new Vector2(0.05f, 0.008f), new Vector2(0.95f, 0.088f));
 
-            // Bottom-left: Friend / Inbox (placeholders with an honest message)
-            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 17, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.115f, 0.17f));
+            // Bottom-left: ONLINE (room code) / MISSIONS / TOURNAMENT
+            // (weekly, Saturday 20:00 Phnom Penh). MISSIONS and
+            // TOURNAMENT both open the Progression panel (rank + daily
+            // missions + tournament leaderboard/prizes).
+            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 15, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.10f, 0.17f));
             friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OnlineRoom.Open(); });
-            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 15, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.125f, 0.105f), new Vector2(0.22f, 0.17f));
+            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 13, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.105f, 0.105f), new Vector2(0.185f, 0.17f));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
+            tournamentButton = MakeButton(menuPanel.transform, "tournament", "TOURNAMENT", 160, 52, 13, new Color(0.75f, 0.45f, 0.05f)); Place(tournamentButton.transform, new Vector2(0.19f, 0.105f), new Vector2(0.275f, 0.17f));
+            tournamentButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
 
             // Bottom-right: Free Coins. Opens the same GET FREE COINS
             // panel as the top coins bar (Watch Ad +5,000 / Invite /
@@ -697,18 +703,18 @@ namespace TienLen.UI
             // v18 virtual-coins disclaimer (compliance), above the hint.
             var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 14, TextAnchor.MiddleCenter);
             disclaimer.color = new Color(1f, 0.9f, 0.6f); disclaimer.raycastTarget = false;
-            Place(disclaimer.transform, new Vector2(0.24f, 0.145f), new Vector2(0.65f, 0.178f));
+            Place(disclaimer.transform, new Vector2(0.285f, 0.145f), new Vector2(0.65f, 0.178f));
             var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
-            Place(hint.transform, new Vector2(0.24f, 0.10f), new Vector2(0.65f, 0.145f));
+            Place(hint.transform, new Vector2(0.285f, 0.10f), new Vector2(0.65f, 0.145f));
 
             selectedRoom = 0; GameManager.SetRoom(RoomNames[0], RoomEntries[0], RoomWins[0]); RefreshRoomUI();
         }
 
-        // Room CARDS: slots 0-2 of the one-row lobby (Neang 2026-12-13;
-        // mini-games share the row in slots 3-4). Name, entry, win/lose,
+        // Room CARDS: slots 0-3 of the one-row lobby (Neang 2026-12-13;
+        // mini-games share the row in slots 4-5). Name, entry, win/lose,
         // two card faces and a chip; the selected card lights up and
-        // shows PLAY. 3 rooms (1K / 50K / 1M), win = 3x entry.
+        // shows PLAY. 4 rooms (1K / 10K / 100K / 1M), win = 3x entry.
         void BuildRoomCards(Transform parent)
         {
             int n = RoomNames.Length;
@@ -730,14 +736,14 @@ namespace TienLen.UI
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); });
                 roomButtons[i] = btn;
 
-                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 28, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.04f, 0.895f), new Vector2(0.96f, 0.98f));
+                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 24, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.04f, 0.895f), new Vector2(0.96f, 0.98f));
                 if (Kh)
                 {
                     var el = MakeLabel(cardImg.transform, "entry", "Entry", 19, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.05f, 0.825f), new Vector2(0.45f, 0.895f));
                     var num = MakeText(cardImg.transform, FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; Place(num.transform, new Vector2(0.47f, 0.825f), new Vector2(0.96f, 0.895f));
                 }
                 else { var en = MakeText(cardImg.transform, Lang.Tr("Entry ") + FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleCenter); Place(en.transform, new Vector2(0.04f, 0.825f), new Vector2(0.96f, 0.895f)); }
-                var wl = MakeText(cardImg.transform, "+" + FmtCoins(RoomWins[i]) + " / -" + FmtCoins(RoomEntries[i]), 16, TextAnchor.MiddleCenter); Place(wl.transform, new Vector2(0.03f, 0.765f), new Vector2(0.97f, 0.825f));
+                var wl = MakeText(cardImg.transform, "+" + FmtCoins(RoomWins[i]) + " / -" + FmtCoins(RoomEntries[i]), 14, TextAnchor.MiddleCenter); Place(wl.transform, new Vector2(0.03f, 0.765f), new Vector2(0.97f, 0.825f));
                 Card[] faces = { new Card(RoomFaceSuitA[i], RoomFaceStrengths[i]), new Card(RoomFaceSuitB[i], RoomFaceStrengths[i]) };
                 for (int f = 0; f < 2; f++)
                 {
@@ -829,13 +835,17 @@ namespace TienLen.UI
         // finishes loading after a screen change cannot pop up over
         // a blocked screen. Allowed: lobby, check-in panel, free
         // coins panel, Tien Len table, Snooker. Blocked: Ouk, the
-        // pre-Ouk/pre-Snooker info panels, Settings (native banner
+        // Online room overlay (PLAY/PASS sit in the banner band),
+        // the Progression overlay, the pre-Ouk/pre-Snooker info
+        // panels, Settings (native banner
         // always renders over Unity UI, so hiding is the only way to
         // put Settings above ads), and other full panels not in the
         // allowed list. RefreshBannerGate runs every frame from
         // Update, so direct panel SetActive paths are covered too.
         bool BannerAllowedOnCurrentScreen()
         {
+            if (OnlineRoom.IsOpen) return false;
+            if (Progression.IsOpen) return false;
             if (consentPanel != null && consentPanel.activeSelf) return false;
             if (settingsPanel != null && settingsPanel.activeSelf) return false;
             if (miniInfoPanel != null && miniInfoPanel.activeSelf) return false;
@@ -1339,7 +1349,7 @@ namespace TienLen.UI
         }
         public void RecordMatchGame(bool won, bool isDraw)
         {
-            Progression.OnGameFinished(won, isDraw); // missions + weekly tournament
+            Progression.OnGameFinished(won, isDraw, matchGameKey == "tienlen"); // missions/rank all games; tournament wins = Tien Len only
             if (isDraw)
             {
                 // A draw counts as a played game with no win/loss, and
@@ -1721,8 +1731,6 @@ namespace TienLen.UI
         // say so honestly instead of leaving a silent button.
         void DoStore() { OpenCoinShop(); }
 
-        void DoFriend() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Friend list: coming in a later version", "មិត្តភក្តិ៖ នឹងមាននៅពេលក្រោយ"); }
-        void DoInbox() { if (menuMessageText != null) menuMessageText.text = Lang.Tr("Inbox is empty", "ប្រអប់សារទទេ"); }
         void DoCheckin() { RefreshCheckinPanel(); checkinPanel.SetActive(true); }
 
         // ---------- GET COINS panel (tappable coins bar in the lobby) ----------
@@ -2212,7 +2220,7 @@ namespace TienLen.UI
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
-                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។");
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + (selectedRoom > 0 ? Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។") : ".");
                 return;
             }
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
@@ -2222,12 +2230,12 @@ namespace TienLen.UI
         void CycleVariant(int dir) { SelectRoom((selectedRoom + dir + RoomNames.Length) % RoomNames.Length); }
 
         // A room can only be entered with at least its entry fee in the wallet,
-        // so nobody can play VIP for free (the fee is only taken on a loss).
+        // so nobody can play a room for free (the fee is only taken on a loss).
         void TryStartGame()
         {
             if (CoinWallet.Balance < GameManager.EntryFee)
             {
-                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។");
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - need ", " — ត្រូវការ ") + FmtCoins(GameManager.EntryFee) + (selectedRoom > 0 ? Lang.Tr(". Pick a smaller room.", "។ រើសបន្ទប់តូចជាង។") : ".");
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
@@ -2243,7 +2251,7 @@ namespace TienLen.UI
             {
                 EndMatchSet(); // out of coins: back to the lobby, set abandoned
                 menuPanel.SetActive(true);
-                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + Lang.Tr(" - pick a smaller room.", " — រើសបន្ទប់តូចជាង។");
+                if (menuMessageText != null) menuMessageText.text = Lang.Tr("Not enough coins for ", "កាក់មិនគ្រប់សម្រាប់បន្ទប់ ") + GameManager.RoomName + (selectedRoom > 0 ? Lang.Tr(" - pick a smaller room.", " — រើសបន្ទប់តូចជាង។") : ".");
                 return;
             }
             // Mid-set PLAY AGAIN continues the SAME set; when the set is
@@ -2724,6 +2732,10 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; ReturnToLobby(); return; }
             }
 
+            // Online / Progression overlays own their taps; the lobby
+            // underneath must stay quiet (same for the account gate).
+            if (OnlineRoom.IsOpen || Progression.IsOpen) return;
+            if (!FirebaseServer.CanEnter) return;
             // V21: a mini-game handles its own taps while it is open.
             if (khmerChess != null && khmerChess.IsOpen) return;
             if (snooker != null && snooker.IsOpen) return;
@@ -2756,9 +2768,11 @@ namespace TienLen.UI
                 else if (coinBarButton != null && RectTransformUtility.RectangleContainsScreenPoint(coinBarButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenGetCoins(); }
                 else if (friendButton != null && RectTransformUtility.RectangleContainsScreenPoint(friendButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; DoFriend(); }
+                { lastManualTap = Time.time; OnlineRoom.Open(); }
                 else if (inboxButton != null && RectTransformUtility.RectangleContainsScreenPoint(inboxButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; DoInbox(); }
+                { lastManualTap = Time.time; Progression.Open(); }
+                else if (tournamentButton != null && RectTransformUtility.RectangleContainsScreenPoint(tournamentButton.GetComponent<RectTransform>(), pos, null))
+                { lastManualTap = Time.time; Progression.Open(); }
                 else if (freeCoinsLobbyButton != null && RectTransformUtility.RectangleContainsScreenPoint(freeCoinsLobbyButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenGetCoins(); }
                 else if (miniButtons != null)

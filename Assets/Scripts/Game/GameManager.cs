@@ -4,9 +4,9 @@ namespace TienLen.Game
 {
     public class GameManager : MonoBehaviour
     {
-        // Room stakes, chosen in the menu (UIManager calls SetRoom):
-        //   Fun 1,000/3,000  Pro 10,000/30,000  VIP 50,000/150,000
-        //   ELITE 200,000/600,000  LEGEND 1,000,000/3,000,000 (win = 3x entry)
+        // Room stakes, chosen in the menu (UIManager calls SetRoom).
+        // 4 coin rooms: Fun 1K, Pro 10K, VIP 100K, LEGEND 1M entry
+        // (win = 3x entry, loss = -entry). Default room is Fun 1K.
         public static int EntryFee = 1000;
         public static int WinReward = 3000;
         public static string RoomName = "Fun";

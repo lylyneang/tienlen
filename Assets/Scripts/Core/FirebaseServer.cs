@@ -314,14 +314,22 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
             string rest = j.Substring(i + 1).TrimStart();
             return rest.StartsWith("true");
         }
+        // Field reads start inside "fields": the document resource
+        // name ("name": "projects/.../documents/...") comes first in
+        // the JSON and must not be mistaken for fields.name.
+        static int FieldsAt(string j)
+        {
+            int i = j.IndexOf("\"fields\"");
+            return i < 0 ? 0 : i;
+        }
         static string JsonStrField(string j, string field)
         {
-            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return "";
+            int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return "";
             return JsonGet(j.Substring(i), "stringValue");
         }
         static long JsonIntField(string j, string field, long def)
         {
-            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return def;
+            int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return def;
             string v = JsonGet(j.Substring(i), "integerValue");
             long n; return long.TryParse(v, out n) ? n : def;
         }

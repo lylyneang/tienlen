@@ -6,7 +6,7 @@
 // ByKey: fixed labels, key = label key passed to MakeLabel/MakeButton
 // (plus variable keys: ouk/snooker, cardpic/cardsimple, howto_*,
 // spin_*, win/lose/draw, winyou/winbot1-3, turn/turn3, on/off,
-// langname, roomline0-4). English source shown in the comment.
+// langname, roomline0/1/2/4, online/missions/tournament). English in comment.
 // ByEnglish: dynamic / plain strings, key = exact English source
 // string (fragments keep their leading/trailing spaces/punctuation).
 using System.Collections.Generic;
@@ -97,9 +97,11 @@ namespace TienLen.Core
             { "langname", new[] { "Tiếng Việt", "ไทย", "ລາວ" } }, // English (language value)
             { "roomline0", new[] { "Phòng: Fun   -   Thắng +3,000 / Thua -1,000", "ห้อง: Fun   -   ชนะ +3,000 / แพ้ -1,000", "ຫ້ອງ: Fun   -   ຊະນະ +3,000 / ແພ້ -1,000" } }, // Room: Fun   -   Win +3,000 / Lose -1,000
             { "roomline1", new[] { "Phòng: Pro   -   Thắng +30,000 / Thua -10,000", "ห้อง: Pro   -   ชนะ +30,000 / แพ้ -10,000", "ຫ້ອງ: Pro   -   ຊະນະ +30,000 / ແພ້ -10,000" } }, // Room: Pro   -   Win +30,000 / Lose -10,000
-            { "roomline2", new[] { "Phòng: VIP   -   Thắng +150,000 / Thua -50,000", "ห้อง: VIP   -   ชนะ +150,000 / แพ้ -50,000", "ຫ້ອງ: VIP   -   ຊະນະ +150,000 / ແພ້ -50,000" } }, // Room: VIP   -   Win +150,000 / Lose -50,000
-            { "roomline3", new[] { "Phòng: ELITE   -   Thắng +600,000 / Thua -200,000", "ห้อง: ELITE   -   ชนะ +600,000 / แพ้ -200,000", "ຫ້ອງ: ELITE   -   ຊະນະ +600,000 / ແພ້ -200,000" } }, // Room: ELITE   -   Win +600,000 / Lose -200,000
+            { "roomline2", new[] { "Phòng: VIP   -   Thắng +300,000 / Thua -100,000", "ห้อง: VIP   -   ชนะ +300,000 / แพ้ -100,000", "ຫ້ອງ: VIP   -   ຊະນະ +300,000 / ແພ້ -100,000" } }, // Room: VIP   -   Win +300,000 / Lose -100,000
             { "roomline4", new[] { "Phòng: LEGEND   -   Thắng +3,000,000 / Thua -1,000,000", "ห้อง: LEGEND   -   ชนะ +3,000,000 / แพ้ -1,000,000", "ຫ້ອງ: LEGEND   -   ຊະນະ +3,000,000 / ແພ້ -1,000,000" } }, // Room: LEGEND   -   Win +3,000,000 / Lose -1,000,000
+            { "online", new[] { "ONLINE", "ONLINE", "ONLINE" } }, // ONLINE (lobby button)
+            { "missions", new[] { "NHIỆM VỤ", "ภารกิจ", "ພາລະກິດ" } }, // MISSIONS (lobby button)
+            { "tournament", new[] { "GIẢI ĐẤU", "ทัวร์นาเมนต์", "ການແຂ່ງຂັນ" } }, // TOURNAMENT (lobby button)
         };
 
         // exact English -> [vi, th, lo]

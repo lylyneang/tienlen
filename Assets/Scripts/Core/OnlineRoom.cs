@@ -21,8 +21,14 @@ namespace TienLen.Core
     //   state   string  hands/table/passes/finished, see EncodeState
     //   updatedAt timestamp
     // Clients poll the room every 2 seconds. The host client also plays
-    // the bot seats. Winner (first empty hand) gets +3000 coins locally
-    // via CoinWallet (which then syncs through FirebaseServer as usual).
+    // the bot seats (bots fill empty seats at START). Winner (first
+    // empty hand) gets +3,000 coins locally via CoinWallet (which then
+    // syncs through FirebaseServer as usual). A finished online game
+    // also counts once for rank / daily missions / weekly tournament
+    // (Progression.OnGameFinished) for every human seat.
+    // Writes use Firestore preconditions: create only if the code is
+    // free, later writes only if updateTime still matches the snapshot
+    // that was read, so two clients cannot silently overwrite a move.
     // Integration: call OnlineRoom.Open() from a lobby button. That is all.
     public class OnlineRoom : MonoBehaviour
     {
@@ -39,12 +45,18 @@ namespace TienLen.Core
             instance.Show();
         }
 
+        public static bool IsOpen
+        {
+            get { return instance != null && instance.panel != null && instance.panel.activeSelf; }
+        }
+
         // ---------------- room model ----------------
         class Room
         {
             public string Code = "", Host = "", Status = "waiting", PlayersRaw = "";
             public int Turn = 0, Version = 0;
             public string UpdatedAt = "";
+            public string UpdateTime = ""; // Firestore doc updateTime (write precondition)
             public List<string> Uids = new List<string>();
             public List<string> Names = new List<string>();
             // game state
@@ -195,6 +207,10 @@ namespace TienLen.Core
         {
             FirebaseServer.ApplyOrientation(false); // landscape, like the game
             panel.SetActive(true);
+            if (room != null && room.Status == "finished")
+                ApplyRoom(room); // award/record once if not done yet
+            else if (room != null)
+                StartCoroutine(FetchAndApply(room.Code, false)); // poll was stopped while closed
             if (room == null)
                 SetMessage(FirebaseServer.CanEnter
                     ? "Create a room and share the code, or join with a code."
@@ -202,13 +218,21 @@ namespace TienLen.Core
             RefreshUI();
         }
         void Start() { StartCoroutine(PollLoop()); }
+        // Poll only while the panel is open and the game is not
+        // finished. Note: the host client plays the bots, so a host
+        // closing the panel pauses bot turns until it is reopened.
         IEnumerator PollLoop()
         {
             while (true)
             {
                 yield return new WaitForSeconds(2f);
-                if (room != null && !busy)
-                    yield return FetchAndApply(room.Code, false);
+                if (panel != null && panel.activeSelf && room != null
+                    && room.Status != "finished" && !busy)
+                {
+                    yield return FirebaseServer.EnsureFreshToken();
+                    if (room != null && !busy)
+                        yield return FetchAndApply(room.Code, false);
+                }
             }
         }
 
@@ -227,8 +251,8 @@ namespace TienLen.Core
             { SetMessage("Login with a verified account first, then play online."); return false; }
             if (Application.internetReachability == NetworkReachability.NotReachable)
             { SetMessage("No internet. Online play needs internet."); return false; }
-            if (string.IsNullOrEmpty(FirebaseServer.IdToken))
-            { SetMessage("Connecting... wait a moment and try again."); return false; }
+            // IdToken may be empty/stale after an offline start; every
+            // action calls EnsureFreshToken before its first request.
             return true;
         }
 
@@ -251,7 +275,7 @@ namespace TienLen.Core
                 var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
                 r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.BuildPlayersRaw();
                 bool saved = false;
-                yield return Patch(r2, s => saved = s);
+                yield return Patch(r2, s => saved = s, true); // create only if code free
                 if (saved)
                 {
                     room = r2; selected.Clear();
@@ -278,7 +302,10 @@ namespace TienLen.Core
             if (r.Uids.Contains(MyUid))
             {
                 room = r; selected.Clear();
-                SetMessage("Back in room " + code + ".");
+                // ApplyRoom also awards/records a finished game on
+                // rejoin (guarded once per room + final state).
+                ApplyRoom(r);
+                if (r.Status != "finished") SetMessage("Back in room " + code + ".");
                 busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
             }
             if (r.Status != "waiting") { SetMessage("That game already started."); busy = false; RefreshUI(); yield break; }
@@ -348,7 +375,7 @@ namespace TienLen.Core
                 else if (seat >= 0 && r.Status == "playing")
                 {
                     // A bot takes over my seat so the game can continue.
-                    r.Uids[seat] = "bot_" + (seat + 1);
+                    r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1..3
                     r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
                     r.BuildPlayersRaw(); r.Version++;
                     bool s3 = false; yield return Patch(r, s => s3 = s);
@@ -533,6 +560,7 @@ namespace TienLen.Core
         // ---------------- applying snapshots ----------------
         IEnumerator FetchAndApply(string code, bool loud)
         {
+            yield return FirebaseServer.EnsureFreshToken();
             Room r = null; bool ok = false;
             yield return Fetch(code, (x, success) => { r = x; ok = success; });
             if (!ok) { if (loud) SetMessage("No connection."); yield break; }
@@ -566,6 +594,7 @@ namespace TienLen.Core
                     int winner = r.Finished[0];
                     SetMessage(r.Names[winner] + " wins the game!" +
                                (winner == seat ? "  +3,000 coins" : ""));
+                    if (seat >= 0) RecordOnce(r, winner == seat);
                     if (winner == seat) AwardOnce(r);
                 }
                 else SetMessage("Host left - room closed. Tap LEAVE, then create or join a new room.");
@@ -586,6 +615,17 @@ namespace TienLen.Core
             }
             if (IsStale(r) && r.Status != "finished")
                 message += "\nRoom looks stale (no move for 10+ min). Host may be offline - LEAVE and make a new room if stuck.";
+        }
+
+        void RecordOnce(Room r, bool won)
+        {
+            // Rank + daily missions + weekly tournament, exactly once
+            // per finished online game (polling must not recount).
+            string key = "tl_online_record_" + r.Code + "_" + StableHash(r.EncodeState());
+            if (PlayerPrefs.GetInt(key, 0) == 1) return;
+            PlayerPrefs.SetInt(key, 1);
+            PlayerPrefs.Save();
+            Progression.OnGameFinished(won, false, true);
         }
 
         void AwardOnce(Room r)
@@ -634,7 +674,8 @@ namespace TienLen.Core
                     PlayersRaw = JsonStrField(j, "players"),
                     Turn = (int)JsonIntField(j, "turn", 0),
                     Version = (int)JsonIntField(j, "version", 0),
-                    UpdatedAt = JsonTsField(j, "updatedAt")
+                    UpdatedAt = JsonTsField(j, "updatedAt"),
+                    UpdateTime = JsonGet(j, "updateTime")
                 };
                 if (r.Status == "") r.Status = "waiting";
                 r.ParsePlayers();
@@ -643,13 +684,16 @@ namespace TienLen.Core
             }
         }
 
-        IEnumerator Patch(Room r, Action<bool> done)
+        IEnumerator Patch(Room r, Action<bool> done, bool createOnly = false)
         {
             r.BuildPlayersRaw();
             string mask = "updateMask.fieldPaths=host&updateMask.fieldPaths=status" +
                 "&updateMask.fieldPaths=players&updateMask.fieldPaths=turn" +
                 "&updateMask.fieldPaths=version&updateMask.fieldPaths=state" +
                 "&updateMask.fieldPaths=updatedAt";
+            if (createOnly) mask += "&currentDocument.exists=false";
+            else if (!string.IsNullOrEmpty(r.UpdateTime))
+                mask += "&currentDocument.updateTime=" + UnityWebRequest.EscapeURL(r.UpdateTime);
             string body = "{\"fields\":{" +
                 "\"host\":{\"stringValue\":\"" + JsonEsc(r.Host) + "\"}," +
                 "\"status\":{\"stringValue\":\"" + JsonEsc(r.Status) + "\"}," +

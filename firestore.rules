@@ -1,25 +1,119 @@
 rules_version = '2';
+// Tien Len (project tien-len-5d6eb). Tightened 2026-12-20.
+// Honest limit: the game is client-authoritative (no Cloud Functions),
+// so a modified client can still lie about its own coins/wins/moves
+// within the bounds below. These rules stop other players' data being
+// read/overwritten, room enumeration, and unbounded values.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function verified() {
+      return signedIn() && request.auth.token.email_verified == true;
+    }
     function owner() {
-      return request.auth != null
+      return signedIn()
         && request.auth.token.email == 'samneang030508@gmail.com';
     }
+
+    // Account + coins. Own doc only (owner/admin panel: full access).
     match /users/{uid} {
-      allow read, write: if owner()
-        || (request.auth != null && request.auth.uid == uid
-          && request.auth.token.email_verified == true
-          && (!('coins' in request.resource.data) || (request.resource.data.coins is int && request.resource.data.coins >= 0 && request.resource.data.coins <= 100000000)));
+      allow read: if owner() || (verified() && request.auth.uid == uid);
+      // 'banned' is set by the owner/admin only; a player write must
+      // leave it exactly as it was (or absent).
+      allow create, update: if owner() || (verified()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+             ['coins', 'checkinStreak', 'checkinLast', 'wins',
+              'name', 'email', 'updatedAt', 'banned'])
+        && request.resource.data.get('banned', false)
+             == (resource == null ? false : resource.data.get('banned', false))
+        && (!('coins' in request.resource.data)
+            || (request.resource.data.coins is int
+                && request.resource.data.coins >= 0
+                && request.resource.data.coins <= 100000000))
+        && (!('wins' in request.resource.data)
+            || (request.resource.data.wins is int
+                && request.resource.data.wins >= 0
+                && request.resource.data.wins <= 1000000))
+        && (!('checkinStreak' in request.resource.data)
+            || (request.resource.data.checkinStreak is int
+                && request.resource.data.checkinStreak >= 0
+                && request.resource.data.checkinStreak <= 10000))
+        && (!('name' in request.resource.data)
+            || (request.resource.data.name is string
+                && request.resource.data.name.size() <= 64))
+        && (!('email' in request.resource.data)
+            || request.resource.data.email == request.auth.token.email));
+      allow delete: if owner();
     }
+
+    // Online rooms rooms/{code}. No list: rooms cannot be enumerated;
+    // a player must know the 6-letter code to read/join a room.
+    // players is "uid:name;uid:name;..." (bots are bot_1.. / bot_seatN).
     match /rooms/{code} {
-      allow read, write: if request.auth != null
-        && request.auth.token.email_verified == true;
+      function member(data) {
+        return data.players is string
+          && data.players.matches('.*' + request.auth.uid + ':.*');
+      }
+      function roomFieldsOk(data) {
+        return data.keys().hasOnly(
+             ['host', 'status', 'players', 'turn', 'version',
+              'state', 'updatedAt'])
+          && data.host is string
+          && data.status in ['waiting', 'playing', 'finished']
+          && data.players is string && data.players.size() <= 500
+          && data.turn is int && data.turn >= 0 && data.turn <= 3
+          && data.version is int && data.version >= 1
+          && data.state is string && data.state.size() <= 2000;
+      }
+      allow get: if verified() || owner();
+      allow list: if owner();
+      allow create: if verified()
+        && roomFieldsOk(request.resource.data)
+        && request.resource.data.host == request.auth.uid
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.version == 1
+        && member(request.resource.data);
+      // Update: a member of the room before or after the write (join
+      // adds the writer, leaving-waiting removes them). Host cannot
+      // change; version must step by exactly 1 per write.
+      allow update: if verified()
+        && roomFieldsOk(request.resource.data)
+        && request.resource.data.host == resource.data.host
+        && request.resource.data.version == resource.data.version + 1
+        && (member(resource.data) || member(request.resource.data));
+      allow delete: if owner()
+        || (verified() && resource.data.host == request.auth.uid);
     }
+
+    // Weekly tournament (cycle ends Saturday 20:00 Asia/Phnom_Penh).
+    // Leaderboard is readable by verified players; each player writes
+    // only their own doc. No email field (uid identifies the player).
     match /tournament/{uid} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid
-        && request.auth.token.email_verified == true;
+      allow get, list: if verified() || owner();
+      allow create, update: if verified()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+             ['name', 'uid', 'weekId', 'weekWins',
+              'prevWeekId', 'prevWeekWins', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 64
+        && request.resource.data.weekId is string
+        && request.resource.data.weekId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.weekWins is int
+        && request.resource.data.weekWins >= 0
+        && request.resource.data.weekWins <= 10000
+        && (!('prevWeekId' in request.resource.data)
+            || request.resource.data.prevWeekId == ''
+            || request.resource.data.prevWeekId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+        && (!('prevWeekWins' in request.resource.data)
+            || (request.resource.data.prevWeekWins is int
+                && request.resource.data.prevWeekWins >= 0
+                && request.resource.data.prevWeekWins <= 10000));
+      allow delete: if owner();
     }
+
     match /announcements/{id} {
       allow read: if true;
       allow write: if owner();

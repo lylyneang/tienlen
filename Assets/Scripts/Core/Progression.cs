@@ -9,8 +9,8 @@ using TienLen.Game;
 
 namespace TienLen.Core
 {
-    // Progression overlay: rank (by lifetime tienlen_wins), daily
-    // missions, weekly tournament leaderboard. Self-contained: builds
+    // Progression overlay: rank points, daily missions, weekly
+    // tournament leaderboard. Self-contained: builds
     // its own canvas, no scene setup. English only (legacy Text breaks
     // Khmer subscripts, so no Khmer strings here).
     //
@@ -19,14 +19,29 @@ namespace TienLen.Core
     //   Progression.Open();                 // lobby button
     //   Progression.OnGameFinished(won);    // NOT for draws/practice
     //   Progression.OnGameFinished(false, true); // draw: played only
+    //   Progression.OnGameFinished(won, false, false); // mini-game:
+    //        rank + missions count, tournament win does NOT
     //   Progression.OnAdWatched();          // rewarded ad completed
     //   Progression.RankName();             // "Bronze"/"Silver"/...
     //   Progression.RankProgressText();     // "Silver - 12 wins, 18 to Gold"
     //
     // NOTE: this class never increments tienlen_wins (UIManager.
-    // ShowGameOver already does that for Tien Len); rank only reads it.
+    // ShowGameOver already does that for Tien Len).
+    // Rank: win +10, lose -5 (floor 0), draw 0. Bronze <50,
+    // Silver 50, Gold 150, Diamond 400 points.
+    // Daily missions (Phnom Penh date): play 3 = 2,500,
+    // win 1 = 2,500, win 3 = 5,000 coins.
+    // Weekly tournament: a cycle ends every Saturday 20:00
+    // Asia/Phnom_Penh (UTC+7, no DST). Tien Len wins in the cycle
+    // count; at 20:00 the cycle closes and the top 3 claim
+    // 100K / 50K / 25K during the following week (claim needs the
+    // Firestore leaderboard, so it needs internet + verified login).
     // Weekly wins live in Firestore tournament/{uid} (NOT users/{uid},
-    // which is own-doc only and cannot be queried for a leaderboard).
+    // which is own-doc only and cannot be queried for a leaderboard):
+    //   name, uid, weekId (ending Saturday yyyy-MM-dd), weekWins,
+    //   (no email in tournament docs; self is matched by uid)
+    //   prevWeekId, prevWeekWins (just-ended cycle, kept for claims),
+    //   updatedAt.
     // Rules needed: tournament read if signed in, write only own uid.
     public class Progression : MonoBehaviour
     {
@@ -37,11 +52,12 @@ namespace TienLen.Core
         // Daily missions: target / reward.
         const int PlayTarget = 3, PlayReward = 2500;
         const int WinTarget = 1, WinReward = 2500;
-        const int AdTarget = 3, AdReward = 5000; // Win 3 games
-        // Weekly: honest fixed prize, NOT "top 1 gets 50,000" (that
-        // cannot be verified/paid safely from the client).
-        static readonly int[] WeekPrizes = { 100000, 50000, 25000 }; // Mon-Sun top 3
-        int myWeekPos = 0; // 1..3 from leaderboard, 0 = not top 3 / unknown
+        const int Win3Target = 3, Win3Reward = 5000; // Win 3 games
+        // Weekly tournament prizes for the top 3 of the ended cycle.
+        static readonly int[] WeekPrizes = { 100000, 50000, 25000 };
+        int myPrevPos = 0; // 1..3 in last cycle, 0 = not top 3 / unknown
+        string lastCycleSeen = "";
+        float tickAt = 0f;
 
         static Progression instance;
 
@@ -61,9 +77,10 @@ namespace TienLen.Core
             EnsureDay(); EnsureWeek();
             if (p.root == null) p.BuildUI();
             p.root.SetActive(true);
+            p.lastCycleSeen = WeekId();
+            p.myPrevPos = 0; // claim position is re-read from the board
             p.Refresh();
-            p.StartCoroutine(p.SyncTournament());
-            p.StartCoroutine(p.FetchLeaderboard());
+            p.StartCoroutine(p.SyncThenFetch());
         }
 
         public static void Close()
@@ -107,9 +124,12 @@ namespace TienLen.Core
             return w / 50f;
         }
 
-        public static void OnGameFinished(bool won) { OnGameFinished(won, false); }
+        public static void OnGameFinished(bool won) { OnGameFinished(won, false, true); }
+        public static void OnGameFinished(bool won, bool isDraw) { OnGameFinished(won, isDraw, true); }
 
-        public static void OnGameFinished(bool won, bool isDraw)
+        // countForTournament: true only for Tien Len (offline + online);
+        // mini-game wins still count for rank + daily missions.
+        public static void OnGameFinished(bool won, bool isDraw, bool countForTournament)
         {
             EnsureDay(); EnsureWeek();
             PlayerPrefs.SetInt("tl_prog_play", PlayerPrefs.GetInt("tl_prog_play", 0) + 1);
@@ -118,13 +138,16 @@ namespace TienLen.Core
             if (won && !isDraw)
             {
                 PlayerPrefs.SetInt("tl_prog_win", PlayerPrefs.GetInt("tl_prog_win", 0) + 1);
-                PlayerPrefs.SetInt("tl_prog_weekWins", PlayerPrefs.GetInt("tl_prog_weekWins", 0) + 1);
-                PlayerPrefs.SetInt("tl_prog_weekDirty", 1);
+                if (countForTournament)
+                {
+                    PlayerPrefs.SetInt("tl_prog_weekWins", PlayerPrefs.GetInt("tl_prog_weekWins", 0) + 1);
+                    PlayerPrefs.SetInt("tl_prog_weekDirty", 1);
+                }
             }
             PlayerPrefs.Save();
             var p = Ensure();
             if (IsOpen) p.Refresh();
-            if (won && !isDraw) p.StartCoroutine(p.SyncTournament());
+            if (won && !isDraw && countForTournament) p.StartCoroutine(p.SyncTournament());
         }
 
         public static void OnAdWatched()
@@ -136,17 +159,32 @@ namespace TienLen.Core
         }
 
         // ---------------- daily / weekly state ----------------
-        static string TodayId() { return DateTime.Now.ToString("yyyy-MM-dd"); }
+        // Asia/Phnom_Penh is UTC+7 all year (no daylight saving), so a
+        // fixed offset is exact wherever the phone is.
+        static DateTime PhnomPenhNow() { return DateTime.UtcNow.AddHours(7); }
+        static string TodayId() { return PhnomPenhNow().ToString("yyyy-MM-dd"); }
 
-        // ISO-8601 week id, e.g. 2026-W51 (local date).
-        public static string WeekId() { return WeekIdOf(DateTime.Now); }
-        static string WeekIdOf(DateTime d)
+        // Tournament cycle id = date (yyyy-MM-dd) of the Saturday whose
+        // 20:00 Phnom Penh ends the cycle. Before Sat 20:00 the cycle
+        // ends today; from Sat 20:00 a new cycle ends next Saturday.
+        public static DateTime NextEventPhnomPenh()
         {
-            d = d.Date;
-            int dow = ((int)d.DayOfWeek + 6) % 7;          // Mon=0 .. Sun=6
-            DateTime thu = d.AddDays(3 - dow);              // Thursday of this week
-            int week = (thu.DayOfYear - 1) / 7 + 1;
-            return thu.Year + "-W" + week.ToString("00");
+            DateTime now = PhnomPenhNow();
+            int add = ((int)DayOfWeek.Saturday - (int)now.DayOfWeek + 7) % 7;
+            DateTime sat = now.Date.AddDays(add).AddHours(20);
+            if (now >= sat) sat = sat.AddDays(7);
+            return sat;
+        }
+        public static string WeekId() { return NextEventPhnomPenh().ToString("yyyy-MM-dd"); }
+        public static string PrevWeekId()
+        {
+            return NextEventPhnomPenh().AddDays(-7).ToString("yyyy-MM-dd");
+        }
+        public static string CountdownText()
+        {
+            TimeSpan left = NextEventPhnomPenh() - PhnomPenhNow();
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            return left.Days + "d " + left.Hours + "h " + left.Minutes + "m";
         }
 
         static void EnsureDay()
@@ -165,14 +203,31 @@ namespace TienLen.Core
         static void EnsureWeek()
         {
             string wk = WeekId();
-            if (PlayerPrefs.GetString("tl_prog_weekId", "") == wk) return;
+            string stored = PlayerPrefs.GetString("tl_prog_weekId", "");
+            if (stored == wk) return;
+            // Cycle rolled (Saturday 20:00 passed). Keep the just-ended
+            // cycle's wins for the prize claim; older cycles expire.
+            if (stored == PrevWeekId())
+            {
+                PlayerPrefs.SetString("tl_prog_prevWeekId", stored);
+                PlayerPrefs.SetInt("tl_prog_prevWeekWins",
+                    PlayerPrefs.GetInt("tl_prog_weekWins", 0));
+            }
+            else if (stored != "")
+            {
+                PlayerPrefs.SetString("tl_prog_prevWeekId", PrevWeekId());
+                PlayerPrefs.SetInt("tl_prog_prevWeekWins", 0);
+            }
             PlayerPrefs.SetString("tl_prog_weekId", wk);
             PlayerPrefs.SetInt("tl_prog_weekWins", 0);
             PlayerPrefs.SetInt("tl_prog_weekDirty", 1); // publish the reset
             PlayerPrefs.Save();
+            if (instance != null) instance.myPrevPos = 0; // re-check board
         }
 
         static int WeekWins { get { return PlayerPrefs.GetInt("tl_prog_weekWins", 0); } }
+        static string PrevIdStored { get { return PlayerPrefs.GetString("tl_prog_prevWeekId", ""); } }
+        static int PrevWins { get { return PlayerPrefs.GetInt("tl_prog_prevWeekWins", 0); } }
 
         // ---------------- claims ----------------
         void ClaimMission(int i)
@@ -180,8 +235,8 @@ namespace TienLen.Core
             EnsureDay();
             string[] countKeys = { "tl_prog_play", "tl_prog_win", "tl_prog_win" };
             string[] claimKeys = { "tl_prog_claim_play", "tl_prog_claim_win", "tl_prog_claim_ad" };
-            int[] targets = { PlayTarget, WinTarget, AdTarget };
-            int[] rewards = { PlayReward, WinReward, AdReward };
+            int[] targets = { PlayTarget, WinTarget, Win3Target };
+            int[] rewards = { PlayReward, WinReward, Win3Reward };
             if (PlayerPrefs.GetInt(claimKeys[i], 0) == 1) return;
             if (PlayerPrefs.GetInt(countKeys[i], 0) < targets[i]) return;
             PlayerPrefs.SetInt(claimKeys[i], 1);
@@ -191,17 +246,29 @@ namespace TienLen.Core
             Refresh();
         }
 
+        // Prize for the cycle that ended last Saturday 20:00. Position
+        // comes from the Firestore leaderboard (FetchLeaderboard sets
+        // myPrevPos); claimable all week, once per cycle.
         void ClaimWeek()
         {
             EnsureWeek();
-            if (myWeekPos < 1 || myWeekPos > 3) return;
-            if (PlayerPrefs.GetString("tl_prog_weekClaimed", "") == WeekId()) return;
-            int prize = WeekPrizes[myWeekPos - 1];
-            PlayerPrefs.SetString("tl_prog_weekClaimed", WeekId());
+            if (myPrevPos < 1 || myPrevPos > 3) return;
+            if (PlayerPrefs.GetString("tl_prog_weekClaimed", "") == PrevWeekId()) return;
+            int prize = WeekPrizes[myPrevPos - 1];
+            PlayerPrefs.SetString("tl_prog_weekClaimed", PrevWeekId());
             PlayerPrefs.Save();
             CoinWallet.Add(prize);
             SetStatus("+" + prize.ToString("N0") + " coins!");
             Refresh();
+        }
+
+        // Sync first (publishes uid + prev-cycle fields, purges any old
+        // email field), then read the leaderboard, so the claim
+        // position match by uid sees this player's own doc.
+        IEnumerator SyncThenFetch()
+        {
+            yield return SyncTournament();
+            yield return FetchLeaderboard();
         }
 
         // ---------------- Firestore tournament/{uid} ----------------
@@ -210,10 +277,12 @@ namespace TienLen.Core
         IEnumerator SyncTournament()
         {
             if (syncing) { syncQueued = true; yield break; }
-            if (!FirebaseServer.CanSync || string.IsNullOrEmpty(FirebaseServer.Uid)
-                || string.IsNullOrEmpty(FirebaseServer.IdToken)) yield break;
             if (Application.internetReachability == NetworkReachability.NotReachable) yield break;
-            syncing = true;
+            syncing = true; // before any yield, so calls cannot race
+            yield return FirebaseServer.EnsureFreshToken();
+            if (!FirebaseServer.CanSync || string.IsNullOrEmpty(FirebaseServer.Uid)
+                || string.IsNullOrEmpty(FirebaseServer.IdToken))
+            { syncing = false; yield break; }
             EnsureWeek();
             string uid = FirebaseServer.Uid, token = FirebaseServer.IdToken;
             using (var req = UnityWebRequest.Get(DocsBase + "tournament/" + uid))
@@ -228,24 +297,40 @@ namespace TienLen.Core
                     {
                         long remote = JsonIntField(j, "weekWins", 0);
                         if (remote > WeekWins)
-                        {
                             PlayerPrefs.SetInt("tl_prog_weekWins", (int)remote);
-                            PlayerPrefs.Save();
-                        }
                     }
+                    // Just-ended cycle, from a doc not yet rolled over
+                    // (weekId == prev) or already rolled (prevWeekId).
+                    long prevRemote = -1;
+                    if (JsonStrField(j, "weekId") == PrevWeekId())
+                        prevRemote = JsonIntField(j, "weekWins", 0);
+                    if (JsonStrField(j, "prevWeekId") == PrevWeekId())
+                        prevRemote = Math.Max(prevRemote, JsonIntField(j, "prevWeekWins", 0));
+                    if (prevRemote >= 0)
+                    {
+                        PlayerPrefs.SetString("tl_prog_prevWeekId", PrevWeekId());
+                        if (prevRemote > PrevWins)
+                            PlayerPrefs.SetInt("tl_prog_prevWeekWins", (int)prevRemote);
+                    }
+                    PlayerPrefs.Save();
                 }
                 // 404 = first time: fall through and create with PATCH.
             }
-            string name = PlayerPrefs.GetString("tienlen_name", "");
-            if (string.IsNullOrEmpty(name)) name = EmailPrefix(FirebaseServer.Email);
-            string mask = "updateMask.fieldPaths=name&updateMask.fieldPaths=email"
+            string name = PlayerPrefs.GetString("tienlen_name", "").Trim();
+            if (string.IsNullOrEmpty(name)) name = "Player";
+            // email is in the mask but not the body: PATCH deletes the
+            // field from docs written by older builds.
+            string mask = "updateMask.fieldPaths=name&updateMask.fieldPaths=uid&updateMask.fieldPaths=email"
                 + "&updateMask.fieldPaths=weekId&updateMask.fieldPaths=weekWins"
+                + "&updateMask.fieldPaths=prevWeekId&updateMask.fieldPaths=prevWeekWins"
                 + "&updateMask.fieldPaths=updatedAt";
             string body = "{\"fields\":{"
                 + "\"name\":{\"stringValue\":\"" + JsonEsc(name) + "\"},"
-                + "\"email\":{\"stringValue\":\"" + JsonEsc(FirebaseServer.Email) + "\"},"
+                + "\"uid\":{\"stringValue\":\"" + JsonEsc(uid) + "\"},"
                 + "\"weekId\":{\"stringValue\":\"" + WeekId() + "\"},"
                 + "\"weekWins\":{\"integerValue\":\"" + WeekWins + "\"},"
+                + "\"prevWeekId\":{\"stringValue\":\"" + JsonEsc(PrevIdStored) + "\"},"
+                + "\"prevWeekWins\":{\"integerValue\":\"" + PrevWins + "\"},"
                 + "\"updatedAt\":{\"timestampValue\":\""
                 + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ") + "\"}}}";
             using (var req = Post(DocsBase + "tournament/" + uid + "?" + mask, body, token, "PATCH"))
@@ -263,76 +348,159 @@ namespace TienLen.Core
             if (syncQueued) { syncQueued = false; yield return SyncTournament(); }
         }
 
-        // Top players this week. Query orders by weekWins only (a
-        // weekId== filter + orderBy would need a composite index);
-        // fetch 50 and filter to the current week on the client.
+        // Leaderboard (current cycle) + my position in the just-ended
+        // cycle (for the prize claim). Queries order by one field only
+        // (a weekId== filter + orderBy would need a composite index);
+        // fetch 50 and filter to the cycle on the client.
+        class BoardRow { public string Uid = "", Name = ""; public long Wins; }
+
         IEnumerator FetchLeaderboard()
         {
             if (fetching || boardText == null) yield break;
             if (!FirebaseServer.CanSync || string.IsNullOrEmpty(FirebaseServer.IdToken))
             {
+                myPrevPos = 0;
                 boardText.text = "Login with a verified account\nto see the leaderboard.";
+                Refresh();
                 yield break;
             }
             if (Application.internetReachability == NetworkReachability.NotReachable)
             {
+                myPrevPos = 0;
                 boardText.text = "No internet.\nYour wins are saved on this phone.";
+                Refresh();
                 yield break;
             }
             fetching = true;
             boardText.text = "Loading...";
+            yield return FirebaseServer.EnsureFreshToken();
+            if (boardText == null) { fetching = false; yield break; }
+            if (string.IsNullOrEmpty(FirebaseServer.IdToken))
+            {
+                fetching = false; myPrevPos = 0;
+                boardText.text = "Login with a verified account\nto see the leaderboard.";
+                Refresh();
+                yield break;
+            }
+            string json = null; long code = 0;
+            yield return RunQuery("weekWins", (j, c) => { json = j; code = c; });
+            if (boardText == null) { fetching = false; yield break; }
+            if (json == null)
+            {
+                fetching = false; myPrevPos = 0;
+                boardText.text = code == 403
+                    ? "Leaderboard not available yet."
+                    : "Could not load leaderboard.\nTap REFRESH to try again.";
+                Refresh();
+                yield break;
+            }
+            boardText.text = FormatBoard(CurrentRows(json));
+            // Ended cycle: players who already rolled over carry it in
+            // prevWeekWins; players who have not opened the game since
+            // Saturday 20:00 still carry it in weekWins/weekId. Merge
+            // both queries, de-duplicated by uid (keep the higher).
+            string prevJson = null; long prevCode = 0;
+            yield return RunQuery("prevWeekWins", (j, c) => { prevJson = j; prevCode = c; });
+            fetching = false;
+            if (boardText == null) yield break;
+            myPrevPos = PrevPosition(json, prevJson);
+            Refresh();
+        }
+
+        IEnumerator RunQuery(string orderField, Action<string, long> done)
+        {
             string body = "{\"structuredQuery\":{\"from\":[{\"collectionId\":\"tournament\"}],"
-                + "\"orderBy\":[{\"field\":{\"fieldPath\":\"weekWins\"},\"direction\":\"DESCENDING\"}],"
+                + "\"orderBy\":[{\"field\":{\"fieldPath\":\"" + orderField + "\"},\"direction\":\"DESCENDING\"}],"
                 + "\"limit\":50}}";
             using (var req = Post(DocsBase + ":runQuery", body, FirebaseServer.IdToken, "POST"))
             {
                 yield return req.SendWebRequest();
-                fetching = false;
-                if (boardText == null) yield break;
-                if (req.result != UnityWebRequest.Result.Success)
-                {
-                    boardText.text = req.responseCode == 403
-                        ? "Leaderboard not available yet."
-                        : "Could not load leaderboard.\nTap REFRESH to try again.";
-                    yield break;
-                }
-                boardText.text = ParseBoard(req.downloadHandler.text);
-                Refresh();
+                if (req.result == UnityWebRequest.Result.Success)
+                    done(req.downloadHandler.text, req.responseCode);
+                else done(null, req.responseCode);
             }
         }
 
-        string ParseBoard(string j)
+        // Split a runQuery response into per-document chunks.
+        static List<string> DocChunks(string j)
         {
-            var rows = new List<string>();
-            myWeekPos = 0;
-            string wk = WeekId();
+            var chunks = new List<string>();
+            if (string.IsNullOrEmpty(j)) return chunks;
             int pos = 0;
-            while (rows.Count < 10)
+            while (true)
             {
                 int i = j.IndexOf("\"document\"", pos);
                 if (i < 0) break;
                 int next = j.IndexOf("\"document\"", i + 10);
-                string chunk = next < 0 ? j.Substring(i) : j.Substring(i, next - i);
+                chunks.Add(next < 0 ? j.Substring(i) : j.Substring(i, next - i));
                 pos = i + 10;
-                if (JsonStrField(chunk, "weekId") != wk) continue; // stale week
-                string name = JsonStrField(chunk, "name");
-                if (string.IsNullOrEmpty(name)) name = EmailPrefix(JsonStrField(chunk, "email"));
-                if (string.IsNullOrEmpty(name)) name = "Player";
-                if (name.Length > 18) name = name.Substring(0, 18);
-                long wins = JsonIntField(chunk, "weekWins", 0);
-                if (JsonStrField(chunk, "email") == FirebaseServer.Email && wins > 0)
-                    myWeekPos = rows.Count + 1;
-                rows.Add((rows.Count + 1) + ".  " + name + "  -  " + wins + " wins");
             }
-            if (rows.Count == 0) return "No wins yet this week.\nWin a game to be first!";
-            return string.Join("\n", rows.ToArray());
+            return chunks;
         }
 
-        static string EmailPrefix(string email)
+        static BoardRow RowOf(string chunk, long wins)
         {
-            if (string.IsNullOrEmpty(email)) return "";
-            int at = email.IndexOf('@');
-            return at > 0 ? email.Substring(0, at) : email;
+            // fields.name (JsonStrField reads inside "fields", so the
+            // document resource name is never shown). No email fallback.
+            string name = JsonStrField(chunk, "name");
+            if (string.IsNullOrEmpty(name)) name = "Player";
+            if (name.Length > 18) name = name.Substring(0, 18);
+            return new BoardRow { Uid = JsonStrField(chunk, "uid"), Name = name, Wins = wins };
+        }
+
+        List<BoardRow> CurrentRows(string j)
+        {
+            var rows = new List<BoardRow>();
+            foreach (string chunk in DocChunks(j))
+            {
+                if (JsonStrField(chunk, "weekId") != WeekId()) continue;
+                rows.Add(RowOf(chunk, JsonIntField(chunk, "weekWins", 0)));
+            }
+            rows.Sort((a, b) => b.Wins.CompareTo(a.Wins));
+            return rows;
+        }
+
+        string FormatBoard(List<BoardRow> rows)
+        {
+            if (rows.Count == 0) return "No wins yet this week.\nWin a Tien Len game to be first!";
+            var lines = new List<string>();
+            for (int i = 0; i < rows.Count && i < 10; i++)
+                lines.Add((i + 1) + ".  " + rows[i].Name + "  -  " + rows[i].Wins + " wins");
+            return string.Join("\n", lines.ToArray());
+        }
+
+        int PrevPosition(string weekJson, string prevJson)
+        {
+            string prev = PrevWeekId();
+            var byUid = new Dictionary<string, BoardRow>();
+            foreach (string chunk in DocChunks(weekJson))
+            {
+                if (JsonStrField(chunk, "weekId") != prev) continue;
+                MergeRow(byUid, RowOf(chunk, JsonIntField(chunk, "weekWins", 0)));
+            }
+            foreach (string chunk in DocChunks(prevJson))
+            {
+                if (JsonStrField(chunk, "prevWeekId") != prev) continue;
+                MergeRow(byUid, RowOf(chunk, JsonIntField(chunk, "prevWeekWins", 0)));
+            }
+            var rows = new List<BoardRow>(byUid.Values);
+            rows.RemoveAll(r => r.Wins <= 0);
+            rows.Sort((a, b) => b.Wins != a.Wins
+                ? b.Wins.CompareTo(a.Wins) : string.Compare(a.Uid, b.Uid));
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].Uid != "" && rows[i].Uid == FirebaseServer.Uid)
+                    return i < 3 ? i + 1 : 0;
+            return 0;
+        }
+
+        static void MergeRow(Dictionary<string, BoardRow> byUid, BoardRow row)
+        {
+            // Legacy docs without uid cannot be matched safely; they are
+            // left out of the claim ranking (see client limits note).
+            if (string.IsNullOrEmpty(row.Uid)) return;
+            BoardRow old;
+            if (!byUid.TryGetValue(row.Uid, out old) || row.Wins > old.Wins)
+                byUid[row.Uid] = row;
         }
 
         // ---------------- UI (landscape 1920x1080, navy + gold) ----------------
@@ -403,7 +571,7 @@ namespace TienLen.Core
             MakeText(P, "DAILY MISSIONS", 32, new Vector2(0.03f, 0.725f), new Vector2(0.48f, 0.79f), gold)
                 .alignment = TextAnchor.MiddleLeft;
             string[] labels = { "Play 3 games", "Win 1 game", "Win 3 games" };
-            int[] rewards = { PlayReward, WinReward, AdReward };
+            int[] rewards = { PlayReward, WinReward, Win3Reward };
             for (int i = 0; i < 3; i++)
             {
                 float top = 0.715f - i * 0.155f;
@@ -433,8 +601,8 @@ namespace TienLen.Core
             refreshBtn.GetComponentInChildren<Text>().fontSize = 24;
             refreshBtn.onClick.AddListener(() =>
             {
-                StartCoroutine(SyncTournament());
-                StartCoroutine(FetchLeaderboard());
+                myPrevPos = 0;
+                StartCoroutine(SyncThenFetch());
             });
             weekText = MakeText(P, "", 28, new Vector2(0.52f, 0.645f), new Vector2(0.97f, 0.72f), light);
             weekText.alignment = TextAnchor.MiddleLeft;
@@ -460,6 +628,21 @@ namespace TienLen.Core
             close2.onClick.AddListener(Close);
         }
 
+        void Update()
+        {
+            if (!IsOpen || Time.time < tickAt) return;
+            tickAt = Time.time + 1f;
+            if (lastCycleSeen != WeekId())
+            {
+                // Saturday 20:00 passed while looking at the panel.
+                lastCycleSeen = WeekId();
+                EnsureWeek();
+                myPrevPos = 0;
+                StartCoroutine(SyncThenFetch());
+            }
+            Refresh(); // countdown + mission states stay live
+        }
+
         void Refresh()
         {
             if (root == null) return;
@@ -472,8 +655,8 @@ namespace TienLen.Core
             string[] labels = { "Play 3 games", "Win 1 game", "Win 3 games" };
             string[] countKeys = { "tl_prog_play", "tl_prog_win", "tl_prog_win" };
             string[] claimKeys = { "tl_prog_claim_play", "tl_prog_claim_win", "tl_prog_claim_ad" };
-            int[] targets = { PlayTarget, WinTarget, AdTarget };
-            int[] rewards = { PlayReward, WinReward, AdReward };
+            int[] targets = { PlayTarget, WinTarget, Win3Target };
+            int[] rewards = { PlayReward, WinReward, Win3Reward };
             for (int i = 0; i < 3; i++)
             {
                 int done = Mathf.Min(PlayerPrefs.GetInt(countKeys[i], 0), targets[i]);
@@ -490,14 +673,15 @@ namespace TienLen.Core
                     ? new Color(0.15f, 0.10f, 0.02f) : Color.white;
             }
 
-            weekText.text = "Week " + WeekId() + "  -  Your wins: " + WeekWins;
-            bool weekClaimed = PlayerPrefs.GetString("tl_prog_weekClaimed", "") == WeekId();
-            bool weekReady = myWeekPos >= 1 && myWeekPos <= 3 && !weekClaimed;
+            weekText.text = "Ends Saturday 20:00 (Phnom Penh) in " + CountdownText()
+                + "\nYour wins this week: " + WeekWins;
+            bool weekClaimed = PlayerPrefs.GetString("tl_prog_weekClaimed", "") == PrevWeekId();
+            bool weekReady = myPrevPos >= 1 && myPrevPos <= 3 && !weekClaimed;
             weekClaimBtn.interactable = weekReady;
             weekClaimText.text = weekClaimed
-                ? "WEEKLY PRIZE CLAIMED"
-                : (weekReady ? "You are #" + myWeekPos + ": CLAIM +" + WeekPrizes[myWeekPos - 1].ToString("N0")
-                    : "Top 3 Mon-Sun: 100K / 50K / 25K");
+                ? "LAST WEEK PRIZE CLAIMED"
+                : (weekReady ? "Last week #" + myPrevPos + ": CLAIM +" + WeekPrizes[myPrevPos - 1].ToString("N0")
+                    : "Top 3: 100K / 50K / 25K - claim after Sat 20:00");
             weekClaimBtn.GetComponent<Image>().color = weekClaimed
                 ? new Color(0.20f, 0.55f, 0.30f)
                 : (weekReady ? new Color(0.95f, 0.76f, 0.22f) : new Color(0.32f, 0.34f, 0.42f));
@@ -581,14 +765,23 @@ namespace TienLen.Core
             }
             return sb.ToString();
         }
+        // Field reads start inside "fields": the document resource
+        // name ("name": "projects/.../documents/tournament/<uid>")
+        // comes first and must not be mistaken for fields.name
+        // (that bug showed the first string field - the email).
+        static int FieldsAt(string j)
+        {
+            int i = j.IndexOf("\"fields\"");
+            return i < 0 ? 0 : i;
+        }
         static string JsonStrField(string j, string field)
         {
-            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return "";
+            int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return "";
             return JsonGet(j.Substring(i), "stringValue");
         }
         static long JsonIntField(string j, string field, long def)
         {
-            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return def;
+            int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return def;
             string v = JsonGet(j.Substring(i), "integerValue");
             long n; return long.TryParse(v, out n) ? n : def;
         }
