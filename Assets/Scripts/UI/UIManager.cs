@@ -86,12 +86,16 @@ namespace TienLen.UI
         private float adsDiagTimer;
         private Image musicStateImg, soundStateImg, energyStateImg, cardTypeValueImg, langValueImg;
         private Image roomLabelImg, turnImg, gameOverImg, menuCoinChip;
-        // Special GOLD TABLE theme (highest room, 1M): refs to the table
-        // background / trim / felt so ApplyTableTheme can re-tint them.
-        private Image tableBgImg, tableTrimImg, tableFeltImg, tableFeltInnerImg;
+        // Per-room TABLE THEMES (Neang 2026-12-20): every coin room has
+        // its own table - 1K green, 10K blue, 100K purple, 1M gold
+        // luxury. Refs to the table background / glow / trim / felt, the
+        // lobby background (room-selection preview) and the table badge
+        // so ApplyTableTheme can re-theme them all on a room change.
+        private Image tableBgImg, tableGlowImg, tableTrimImg, tableFeltImg, tableFeltInnerImg;
         private bool tableFeltIsSprite;
-        private GameObject goldTableBadge;
-        private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
+        private Image lobbyBgImg;
+        private GameObject goldTableBadge; private Image tableBadgeImg; private Text tableBadgeText;
+        private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages; private Image[] roomRimImages;
         // One-row lobby (Neang 2026-12-13): the 4 Tien Len room cards and
         // the 2 mini-game cards share a single row of 6, centred. Slot i starts at
         // LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
@@ -137,8 +141,62 @@ namespace TienLen.UI
         private static readonly int[] CheckinRewards = { 1000, 2500, 5000, 10000, 25000, 50000, 100000 };
         // Rooms (Neang 2026-12-20): 4 coin rooms - 1K / 10K / 100K / 1M.
         // Default room is 1K (index 0). Win = 3x entry, loss = -entry.
-        // Only the 1M LEGEND room is the special GOLD TABLE (ApplyTableTheme).
+        // Each room has its own TABLE THEME (ApplyTableTheme): 1K emerald
+        // green, 10K sapphire blue, 100K royal purple, 1M gold luxury.
+        // Felt + lobby art per theme lives in Resources/Art as
+        // felt_<theme>.jpg / lobby_<theme>.jpg (the old felt art is deep
+        // red, so a colour tint alone could never turn it green/blue -
+        // the themed art keeps the same diamond-lattice pattern).
         private static readonly string[] RoomNames = { "Fun", "Pro", "VIP", "LEGEND" };
+        private static readonly string[] RoomThemes = { "green", "blue", "purple", "gold" };
+        // Diamond trim + soft glow behind the table, per room.
+        private static readonly Color[] ThemeTrim = {
+            new Color(0.90f, 0.70f, 0.24f),  // green room: antique gold
+            new Color(0.62f, 0.82f, 1.00f),  // blue room: ice platinum
+            new Color(0.82f, 0.64f, 1.00f),  // purple room: lilac silver
+            new Color(1.00f, 0.84f, 0.25f),  // gold room: bright gold
+        };
+        private static readonly Color[] ThemeGlow = {
+            new Color(0.10f, 0.75f, 0.38f, 0.50f),
+            new Color(0.15f, 0.45f, 1.00f, 0.50f),
+            new Color(0.58f, 0.25f, 1.00f, 0.50f),
+            new Color(1.00f, 0.72f, 0.15f, 0.55f),
+        };
+        // Wood table background tint per room (multiplies the wood art).
+        private static readonly Color[] ThemeBgTint = {
+            new Color(0.55f, 0.72f, 0.58f),  // dark olive-brown
+            new Color(0.40f, 0.55f, 0.95f),  // dark slate
+            new Color(0.62f, 0.48f, 0.85f),  // dark plum-brown
+            new Color(0.40f, 0.30f, 0.14f),  // near-black bronze (luxury)
+        };
+        // Lobby room-card faces: bright when selected, deep when not.
+        private static readonly Color[] ThemeCardSel = {
+            new Color(0.06f, 0.44f, 0.25f), new Color(0.07f, 0.32f, 0.66f),
+            new Color(0.40f, 0.17f, 0.64f), new Color(0.55f, 0.40f, 0.08f),
+        };
+        private static readonly Color[] ThemeCardUnsel = {
+            new Color(0.03f, 0.23f, 0.13f), new Color(0.04f, 0.15f, 0.34f),
+            new Color(0.21f, 0.09f, 0.36f), new Color(0.33f, 0.24f, 0.05f),
+        };
+        // Table badge (FUN / PRO / VIP / GOLD TABLE), per room.
+        private static readonly Color[] ThemeBadgeBg = {
+            new Color(0.02f, 0.20f, 0.11f, 0.92f), new Color(0.03f, 0.10f, 0.28f, 0.92f),
+            new Color(0.16f, 0.06f, 0.30f, 0.92f), new Color(0.16f, 0.11f, 0.02f, 0.92f),
+        };
+        private static readonly Color[] ThemeBadgeText = {
+            new Color(0.62f, 0.98f, 0.74f), new Color(0.65f, 0.85f, 1.00f),
+            new Color(0.85f, 0.70f, 1.00f), new Color(1.00f, 0.84f, 0.25f),
+        };
+        // Fallback felt colours if the themed felt art is ever missing
+        // (plain ovals, no sprite): outer + inner, per room.
+        private static readonly Color[] ThemeFeltOuter = {
+            new Color(0.03f, 0.34f, 0.17f), new Color(0.04f, 0.18f, 0.45f),
+            new Color(0.24f, 0.10f, 0.44f), new Color(0.42f, 0.30f, 0.07f),
+        };
+        private static readonly Color[] ThemeFeltInner = {
+            new Color(0.06f, 0.48f, 0.25f), new Color(0.07f, 0.30f, 0.68f),
+            new Color(0.38f, 0.18f, 0.66f), new Color(0.64f, 0.48f, 0.12f),
+        };
         private static readonly int[] RoomEntries = { 1000, 10000, 100000, 1000000 };
         private static readonly int[] RoomWins = { 3000, 30000, 300000, 3000000 };
         private static readonly int[] RoomFaceStrengths = { 3, 10, 13, 15 }; // 3, 10, K, 2
@@ -397,15 +455,21 @@ namespace TienLen.UI
             tableBgImg = bg;
 
             // Table: diamond felt (a square panel rotated 45 degrees, Khmer-
-            // pattern felt art). Fallback: the old green ovals.
-            // Gold diamond backing: a slightly larger gold diamond behind
-            // the felt so the table has a premium gold trim.
-            var goldDiamond = MakePanel(canvasGo.transform, new Color(0.85f, 0.65f, 0.15f), Rounded);
+            // pattern felt art, re-themed per coin room - see
+            // ApplyTableTheme). Fallback: plain coloured ovals.
+            // Soft themed glow behind the table, then a slightly larger
+            // diamond backing behind the felt as the premium trim.
+            var tableGlow = MakePanel(canvasGo.transform, ThemeGlow[0], GlowSprite());
+            Place(tableGlow.transform, new Vector2(0.20f, 0.02f), new Vector2(0.80f, 0.98f));
+            tableGlow.raycastTarget = false;
+            tableGlowImg = tableGlow;
+            var goldDiamond = MakePanel(canvasGo.transform, ThemeTrim[0], Rounded);
             Place(goldDiamond.transform, new Vector2(0.322f, 0.185f), new Vector2(0.678f, 0.815f));
             goldDiamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
             goldDiamond.raycastTarget = false;
             tableTrimImg = goldDiamond;
-            var feltSp = ArtSprite("felt");
+            var feltSp = ArtSprite("felt_" + RoomThemes[0]);
+            if (feltSp == null) feltSp = ArtSprite("felt"); // pre-theme art
             if (feltSp != null)
             {
                 var diamond = MakePanel(canvasGo.transform, Color.white, feltSp);
@@ -415,8 +479,8 @@ namespace TienLen.UI
             }
             else
             {
-                var felt = MakePanel(canvasGo.transform, new Color(0.03f, 0.36f, 0.15f), Circle); Place(felt.transform, new Vector2(0.17f, 0.15f), new Vector2(0.83f, 0.87f));
-                var feltInner = MakePanel(canvasGo.transform, new Color(0.05f, 0.46f, 0.2f), Circle); Place(feltInner.transform, new Vector2(0.20f, 0.19f), new Vector2(0.80f, 0.83f));
+                var felt = MakePanel(canvasGo.transform, ThemeFeltOuter[0], Circle); Place(felt.transform, new Vector2(0.17f, 0.15f), new Vector2(0.83f, 0.87f));
+                var feltInner = MakePanel(canvasGo.transform, ThemeFeltInner[0], Circle); Place(feltInner.transform, new Vector2(0.20f, 0.19f), new Vector2(0.80f, 0.83f));
                 tableFeltImg = felt; tableFeltInnerImg = feltInner; tableFeltIsSprite = false;
             }
 
@@ -439,14 +503,15 @@ namespace TienLen.UI
             Place(tableExitButton.transform, new Vector2(0.943f - safeRightPad, 0.905f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.98f - safeTopPad));
             tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
 
-            // GOLD TABLE badge: only on the special 1M room's table
-            // (ApplyTableTheme shows/hides it). English label, gold on dark.
-            var gtb = MakePanel(canvasGo.transform, new Color(0.16f, 0.11f, 0.02f, 0.92f), Rounded); gtb.raycastTarget = false;
+            // Table badge: FUN / PRO / VIP / GOLD TABLE in the room's
+            // theme colours (ApplyTableTheme sets text + colours).
+            // English label, accent on dark.
+            var gtb = MakePanel(canvasGo.transform, ThemeBadgeBg[0], Rounded); gtb.raycastTarget = false;
             Place(gtb.transform, new Vector2(0.845f - safeRightPad, 0.84f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.895f - safeTopPad));
-            var gtbText = MakeText(gtb.transform, "GOLD TABLE", 20, TextAnchor.MiddleCenter);
-            gtbText.fontStyle = FontStyle.Bold; gtbText.color = new Color(1f, 0.84f, 0.25f); gtbText.raycastTarget = false;
+            var gtbText = MakeText(gtb.transform, "FUN TABLE", 20, TextAnchor.MiddleCenter);
+            gtbText.fontStyle = FontStyle.Bold; gtbText.color = ThemeBadgeText[0]; gtbText.raycastTarget = false;
             Place(gtbText.transform, Vector2.zero, Vector2.one);
-            goldTableBadge = gtb.gameObject; goldTableBadge.SetActive(false);
+            goldTableBadge = gtb.gameObject; tableBadgeImg = gtb; tableBadgeText = gtbText;
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
             // Live match-set tally (O5): same format as Snooker / Ouk,
@@ -537,11 +602,15 @@ namespace TienLen.UI
             // (The bottom bar is intentionally NOT shifted: the band above
             // it is reserved for ads, and the nav bar is on the right in
             // landscape, so the bottom inset is 0 on the reported phone.)
-            // Luxury lobby: rich dark emerald felt background (generated
-            // art). Falls back to the old wood texture if it is missing.
+            // Luxury lobby: rich dark felt background (generated art),
+            // re-themed per selected coin room so picking a room previews
+            // its table colour right in the lobby (ApplyTableTheme swaps
+            // lobby_<theme>). Falls back to the old art / wood if missing.
             var wood = ArtSprite("wood");
-            var feltBg = ArtSprite("lobby_bg");
+            var feltBg = ArtSprite("lobby_" + RoomThemes[0]);
+            if (feltBg == null) feltBg = ArtSprite("lobby_bg");
             var menuBg = menuPanel.AddComponent<Image>(); menuBg.sprite = feltBg != null ? feltBg : (wood != null ? wood : BlueGradient); menuBg.color = Color.white; Place(menuPanel.transform, Vector2.zero, Vector2.one);
+            lobbyBgImg = menuBg;
             // Card fan as a faded shadow in the background (Neang
             // 2026-12-13): the solid A/K/Q/J fan that sat under the title
             // is gone; the same fan now sits large and faint behind the
@@ -718,17 +787,19 @@ namespace TienLen.UI
         void BuildRoomCards(Transform parent)
         {
             int n = RoomNames.Length;
-            roomButtons = new Button[n]; roomPlayButtons = new Button[n]; roomCardImages = new Image[n];
+            roomButtons = new Button[n]; roomPlayButtons = new Button[n]; roomCardImages = new Image[n]; roomRimImages = new Image[n];
             var chipSp = ArtSprite("chip");
             for (int i = 0; i < n; i++)
             {
                 float x0 = LobbyRowX0 + i * LobbySlotStep;
-                // Gold rim + ornate corners (Luxury mockup): a gold panel
-                // just larger than the card sits behind it.
-                bool goldRoom = i == n - 1; // 1M LEGEND = special GOLD TABLE
-                var rim = MakePanel(parent, goldRoom ? new Color(1f, 0.84f, 0.25f) : new Color(0.85f, 0.68f, 0.25f), Rounded); rim.raycastTarget = false;
+                // Themed rim + ornate corners: a panel in the room's
+                // table-trim colour, just larger than the card, sits
+                // behind it (green/blue/purple/gold per room; the
+                // selected room's rim burns full-bright, RefreshRoomUI).
+                var rim = MakePanel(parent, ThemeTrim[i], Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
-                var cardImg = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
+                roomRimImages[i] = rim;
+                var cardImg = MakePanel(parent, ThemeCardUnsel[i], Rounded);
                 Place(cardImg.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
                 roomCardImages[i] = cardImg;
                 var btn = cardImg.gameObject.AddComponent<Button>(); btn.targetGraphic = cardImg;
@@ -1693,10 +1764,14 @@ namespace TienLen.UI
             int n = RoomNames.Length;
             for (int i = 0; i < n; i++)
             {
+                // Each room card wears its table theme (1K green / 10K
+                // blue / 100K purple / 1M gold): bright face + full trim
+                // rim when selected, deep face + dimmed rim otherwise.
                 if (roomCardImages != null && i < roomCardImages.Length && roomCardImages[i] != null)
-                    roomCardImages[i].color = i == n - 1
-                        ? (i == selectedRoom ? new Color(0.45f, 0.32f, 0.05f) : new Color(0.28f, 0.20f, 0.04f)) // GOLD TABLE room: dark gold
-                        : (i == selectedRoom ? new Color(0.58f, 0.13f, 0.11f) : new Color(0.30f, 0.06f, 0.07f)); // red/gold theme: bright red when selected, dark red otherwise (was teal)
+                    roomCardImages[i].color = i == selectedRoom ? ThemeCardSel[i] : ThemeCardUnsel[i];
+                if (roomRimImages != null && i < roomRimImages.Length && roomRimImages[i] != null)
+                    roomRimImages[i].color = i == selectedRoom ? ThemeTrim[i]
+                        : new Color(ThemeTrim[i].r * 0.55f, ThemeTrim[i].g * 0.55f, ThemeTrim[i].b * 0.55f);
                 if (roomPlayButtons != null && roomPlayButtons[i] != null)
                     roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
             }
@@ -1707,23 +1782,46 @@ namespace TienLen.UI
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
         }
 
-        // Special GOLD TABLE theme for the highest room (1M LEGEND):
-        // dark gold-tinted table background, brighter gold trim, gold/dark
-        // felt and the GOLD TABLE badge. Other rooms keep the normal
-        // wood + green felt look. Called on every room change and again
-        // when a game starts, so the table always matches the room.
+        // Per-room TABLE THEME (Neang 2026-12-20): 1K emerald green,
+        // 10K sapphire blue, 100K royal purple, 1M gold luxury. Themes
+        // the in-game table (felt art + trim + glow + wood tint + badge)
+        // AND the lobby background, so selecting a room previews its
+        // table colour in the lobby before PLAY. Called on every room
+        // change (RefreshRoomUI) and again when a game starts
+        // (TryStartGame), so the table always matches the room.
         void ApplyTableTheme()
         {
-            bool gold = selectedRoom == RoomEntries.Length - 1;
-            if (tableBgImg != null) tableBgImg.color = gold ? new Color(0.38f, 0.27f, 0.10f) : Color.white;
-            if (tableTrimImg != null) tableTrimImg.color = gold ? new Color(1f, 0.84f, 0.25f) : new Color(0.85f, 0.65f, 0.15f);
+            int i = selectedRoom;
+            if (i < 0 || i >= RoomThemes.Length) i = 0;
+            string theme = RoomThemes[i];
+            // Lobby preview: whole lobby backdrop takes the room colour.
+            if (lobbyBgImg != null)
+            {
+                var lobbySp = ArtSprite("lobby_" + theme);
+                if (lobbySp != null) { lobbyBgImg.sprite = lobbySp; lobbyBgImg.color = Color.white; }
+            }
+            // In-game table.
+            if (tableBgImg != null) tableBgImg.color = ThemeBgTint[i];
+            if (tableGlowImg != null) tableGlowImg.color = ThemeGlow[i];
+            if (tableTrimImg != null) tableTrimImg.color = ThemeTrim[i];
             if (tableFeltImg != null)
-                tableFeltImg.color = tableFeltIsSprite
-                    ? (gold ? new Color(0.92f, 0.70f, 0.22f) : Color.white) // tint the green felt art gold/dark
-                    : (gold ? new Color(0.45f, 0.34f, 0.08f) : new Color(0.03f, 0.36f, 0.15f));
-            if (tableFeltInnerImg != null)
-                tableFeltInnerImg.color = gold ? new Color(0.62f, 0.47f, 0.12f) : new Color(0.05f, 0.46f, 0.2f);
-            if (goldTableBadge != null) goldTableBadge.SetActive(gold);
+            {
+                if (tableFeltIsSprite)
+                {
+                    var feltSp = ArtSprite("felt_" + theme);
+                    if (feltSp != null) tableFeltImg.sprite = feltSp;
+                    tableFeltImg.color = Color.white; // colour is in the art
+                }
+                else tableFeltImg.color = ThemeFeltOuter[i];
+            }
+            if (tableFeltInnerImg != null) tableFeltInnerImg.color = ThemeFeltInner[i];
+            if (goldTableBadge != null) goldTableBadge.SetActive(true);
+            if (tableBadgeImg != null) tableBadgeImg.color = ThemeBadgeBg[i];
+            if (tableBadgeText != null)
+            {
+                tableBadgeText.text = i == RoomThemes.Length - 1 ? "GOLD TABLE" : RoomNames[i].ToUpperInvariant() + " TABLE";
+                tableBadgeText.color = ThemeBadgeText[i];
+            }
         }
 
         // ---------- lobby button actions (shared by clicks + fallback taps) ----------
@@ -2239,7 +2337,7 @@ namespace TienLen.UI
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
-            ApplyTableTheme(); // GOLD TABLE theme when the 1M room is chosen
+            ApplyTableTheme(); // table wears the chosen room's theme
             menuPanel.SetActive(false);
             StartMatchSet("tienlen", MatchLenPref("tienlen"));
             Game.StartNewGame();
