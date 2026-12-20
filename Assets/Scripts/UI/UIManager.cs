@@ -117,6 +117,7 @@ namespace TienLen.UI
         private Button profileButton, profileCloseButton, checkinCloseButton, claimButton, checkinAdButton;
         private Image lobbyAvatarImg, lobbyFrameImg, humanAvatarImg, humanFrameImg, profileAvatarImg, profileFrameImg;
         private Text profileCoinText, profileWinsText, profileLevelText;
+        private Text profileEmailText, profileVerifiedText; private Button profileLogoutButton;
         private readonly Button[] avatarPickButtons = new Button[9];
         private readonly Button[] framePickButtons = new Button[9];
         private readonly Image[] avatarSelRings = new Image[9];
@@ -1811,6 +1812,16 @@ namespace TienLen.UI
             if (profileWinsText != null) profileWinsText.text = PlayerPrefs.GetInt("tienlen_wins", 0).ToString();
             if (profileLevelText != null) profileLevelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
             if (profileRecordText != null) profileRecordText.text = LifetimeRecordText();
+            // Account info in Profile: email, name (above), verified, coins, wins.
+            if (profileEmailText != null)
+                profileEmailText.text = FirebaseServer.LoggedIn && FirebaseServer.Email != "" ? FirebaseServer.Email : "-";
+            if (profileVerifiedText != null)
+            {
+                if (!FirebaseServer.LoggedIn) { profileVerifiedText.text = "Not logged in"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
+                else if (FirebaseServer.EmailVerified) { profileVerifiedText.text = "✓ Verified / បានផ្ទៀងផ្ទាត់"; profileVerifiedText.color = new Color(0.08f, 0.55f, 0.35f); }
+                else { profileVerifiedText.text = "! Not verified"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
+            }
+            if (profileLogoutButton != null) profileLogoutButton.interactable = FirebaseServer.LoggedIn;
         }
         // Lifetime W-L per game. One compact line on the Avatar-title row
         // (x 0.50-0.93, y 0.85-0.905 was free: the "Avatar" title only
@@ -1870,28 +1881,42 @@ namespace TienLen.UI
             var xT = profileCloseButton.GetComponentInChildren<Text>(); if (xT != null) xT.color = Color.white;
             // left: big avatar + frame + name + level + coins + wins
             var bigAv = MakePanel(profilePanel.transform, Color.white, AvatarSprite("you")); bigAv.preserveAspect = true; bigAv.raycastTarget = false;
-            Place(bigAv.transform, new Vector2(0.05f, 0.47f), new Vector2(0.225f, 0.815f)); profileAvatarImg = bigAv;
+            Place(bigAv.transform, new Vector2(0.05f, 0.53f), new Vector2(0.225f, 0.815f)); profileAvatarImg = bigAv;
             var bigFr = MakePanel(profilePanel.transform, Color.white, FrameSprite("frame1")); bigFr.preserveAspect = true; bigFr.raycastTarget = false;
-            Place(bigFr.transform, new Vector2(0.043f, 0.455f), new Vector2(0.232f, 0.83f)); profileFrameImg = bigFr;
-            profileNameText = MakeText(profilePanel.transform, DisplayName(), 20, TextAnchor.MiddleCenter); profileNameText.fontStyle = FontStyle.Bold; profileNameText.color = brown; profileNameText.raycastTarget = false; Place(profileNameText.transform, new Vector2(0.04f, 0.385f), new Vector2(0.235f, 0.455f));
-            var lvPill = MakePanel(profilePanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.085f, 0.305f), new Vector2(0.19f, 0.365f));
+            Place(bigFr.transform, new Vector2(0.043f, 0.515f), new Vector2(0.232f, 0.83f)); profileFrameImg = bigFr;
+            profileNameText = MakeText(profilePanel.transform, DisplayName(), 20, TextAnchor.MiddleCenter); profileNameText.fontStyle = FontStyle.Bold; profileNameText.color = brown; profileNameText.raycastTarget = false; Place(profileNameText.transform, new Vector2(0.04f, 0.455f), new Vector2(0.235f, 0.515f));
+            var lvPill = MakePanel(profilePanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.085f, 0.40f), new Vector2(0.19f, 0.45f));
             var lvT = MakeText(lvPill.transform, "Lv 1", 15, TextAnchor.MiddleCenter); lvT.fontStyle = FontStyle.Bold; lvT.color = new Color(0.25f, 0.15f, 0f); Place(lvT.transform, Vector2.zero, Vector2.one); profileLevelText = lvT;
             var chipSp = ArtSprite("chip");
-            if (chipSp != null) { var ch = MakePanel(profilePanel.transform, Color.white, chipSp); ch.preserveAspect = true; ch.raycastTarget = false; Place(ch.transform, new Vector2(0.055f, 0.205f), new Vector2(0.105f, 0.275f)); }
-            profileCoinText = MakeText(profilePanel.transform, "", 20, TextAnchor.MiddleLeft); profileCoinText.fontStyle = FontStyle.Bold; profileCoinText.color = brown; Place(profileCoinText.transform, new Vector2(0.115f, 0.205f), new Vector2(0.25f, 0.275f));
-            var winsL = MakeLabel(profilePanel.transform, "wins", "Wins:", 18, TextAnchor.MiddleLeft); SetLabelColor(winsL, brown); Place(winsL.transform, new Vector2(0.055f, 0.115f), new Vector2(0.155f, 0.185f));
-            profileWinsText = MakeText(profilePanel.transform, "0", 20, TextAnchor.MiddleLeft); profileWinsText.fontStyle = FontStyle.Bold; profileWinsText.color = brown; Place(profileWinsText.transform, new Vector2(0.16f, 0.115f), new Vector2(0.25f, 0.185f));
+            if (chipSp != null) { var ch = MakePanel(profilePanel.transform, Color.white, chipSp); ch.preserveAspect = true; ch.raycastTarget = false; Place(ch.transform, new Vector2(0.055f, 0.33f), new Vector2(0.105f, 0.39f)); }
+            profileCoinText = MakeText(profilePanel.transform, "", 20, TextAnchor.MiddleLeft); profileCoinText.fontStyle = FontStyle.Bold; profileCoinText.color = brown; Place(profileCoinText.transform, new Vector2(0.115f, 0.33f), new Vector2(0.25f, 0.39f));
+            var winsL = MakeLabel(profilePanel.transform, "wins", "Wins:", 18, TextAnchor.MiddleLeft); SetLabelColor(winsL, brown); Place(winsL.transform, new Vector2(0.055f, 0.27f), new Vector2(0.155f, 0.32f));
+            profileWinsText = MakeText(profilePanel.transform, "0", 20, TextAnchor.MiddleLeft); profileWinsText.fontStyle = FontStyle.Bold; profileWinsText.color = brown; Place(profileWinsText.transform, new Vector2(0.16f, 0.27f), new Vector2(0.25f, 0.32f));
             // Editable player name (Neang's request): type your own name and
             // it is saved, then shown in the lobby, at the table and here.
             var nameGo = new GameObject("NameInput"); nameGo.transform.SetParent(profilePanel.transform, false);
             var nameImg = nameGo.AddComponent<Image>(); nameImg.sprite = Rounded; nameImg.type = Image.Type.Sliced; nameImg.color = Color.white;
-            Place(nameGo.transform, new Vector2(0.04f, 0.025f), new Vector2(0.25f, 0.095f));
+            Place(nameGo.transform, new Vector2(0.04f, 0.095f), new Vector2(0.25f, 0.155f));
             var nameText = MakeText(nameGo.transform, "", 17, TextAnchor.MiddleCenter); nameText.color = brown; nameText.raycastTarget = false; Place(nameText.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             var namePh = MakeText(nameGo.transform, Lang.Tr("Your name...", "ឈ្មោះរបស់អ្នក..."), 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
             profileNameInput = nameGo.AddComponent<InputField>();
             profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
             profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
             profileNameInput.onEndEdit.AddListener(SavePlayerName);
+            // Account info: email + verified status + logout (gate returns).
+            profileEmailText = MakeText(profilePanel.transform, "-", 14, TextAnchor.MiddleCenter);
+            profileEmailText.color = brown; profileEmailText.raycastTarget = false;
+            profileEmailText.resizeTextForBestFit = true; profileEmailText.resizeTextMinSize = 10; profileEmailText.resizeTextMaxSize = 14;
+            Place(profileEmailText.transform, new Vector2(0.035f, 0.215f), new Vector2(0.26f, 0.265f));
+            profileVerifiedText = MakeText(profilePanel.transform, "", 16, TextAnchor.MiddleCenter);
+            profileVerifiedText.fontStyle = FontStyle.Bold; profileVerifiedText.raycastTarget = false;
+            Place(profileVerifiedText.transform, new Vector2(0.035f, 0.165f), new Vector2(0.26f, 0.21f));
+            profileLogoutButton = MakeButton(profilePanel.transform, "LOGOUT", 200, 54, 18, new Color(0.85f, 0.25f, 0.2f));
+            Place(profileLogoutButton.transform, new Vector2(0.04f, 0.02f), new Vector2(0.25f, 0.085f));
+            profileLogoutButton.onClick.AddListener(() => {
+                if (FirebaseServer.Instance != null) FirebaseServer.Instance.Logout();
+                profilePanel.SetActive(false); // account gate shows again
+            });
             var vdiv = MakePanel(profilePanel.transform, new Color(0.75f, 0.67f, 0.55f), Rounded); Place(vdiv.transform, new Vector2(0.268f, 0.06f), new Vector2(0.272f, 0.82f));
             // right: avatar picker grid (9 pictures)
             var avTitle = MakeLabel(profilePanel.transform, "avatar", "Avatar", 24, TextAnchor.MiddleLeft); SetLabelColor(avTitle, brown); Place(avTitle.transform, new Vector2(0.295f, 0.85f), new Vector2(0.50f, 0.905f));
