@@ -14,7 +14,9 @@ namespace TienLen.Core
     // On login the SERVER coin value wins (anti-cheat / multi-device).
     // Email verification: REGISTER sends a VERIFY_EMAIL link; coin sync /
     // account features stay locked until lookup says emailVerified=true.
-    // Guest + unverified users can still play offline with local coins.
+    // Account gate (user rule): create account / login first, verified
+    // email required to enter the game. No guest entry. A cached verified
+    // session may enter offline; logout returns to the gate.
     public class FirebaseServer : MonoBehaviour
     {
         const string ApiKey = "AIzaSyC1IlTbaYhiOm7d8UN8B8KPd6fiOQWB6FY";
@@ -27,17 +29,24 @@ namespace TienLen.Core
         public static bool EmailVerified { get { return Instance != null && Instance.emailVerified; } }
         // Coin sync / account features unlock only for a verified account.
         public static bool CanSync { get { return LoggedIn && EmailVerified; } }
+        // Gate: only a logged-in verified account enters the game. The
+        // verified flag is cached, so a returning verified user enters
+        // offline; lookup on refresh corrects it when back online.
+        public static bool CanEnter { get { return CanSync; } }
         public static string Email { get { return Instance != null ? Instance.email : ""; } }
 
         const string VerifyMsgKh = "សូមផ្ទៀងផ្ទាត់ Gmail — បើក Gmail ចុច Link";
         const string VerifyMsgEn = "Please verify your Gmail — open Gmail and tap the link. Coin sync is locked until verified.";
+        const string GateMsgKh = "ត្រូវបង្កើតគណនី ឬ Login មុនចូលហ្គេម";
+        const string GateMsgEn = "Create an account or login first to enter the game.";
 
         string uid = "", email = "", idToken = "", refreshToken = "";
         float tokenExpiry = 0f, syncAt = -1f, resendReadyAt = 0f;
         bool busy = false, applyingServer = false, emailVerified = false;
 
-        GameObject panel; Text statusText, accountBtnText; InputField emailInput, passInput;
-        Button loginBtn, registerBtn, logoutBtn, resendBtn, checkBtn;
+        GameObject panel, gateBlocker; Text statusText, accountBtnText; InputField emailInput, passInput;
+        Button loginBtn, registerBtn, logoutBtn, resendBtn, checkBtn, closeBtn;
+        bool wasGate = true;
 
         void Awake()
         {
@@ -71,7 +80,8 @@ namespace TienLen.Core
             uid = ""; idToken = ""; refreshToken = ""; emailVerified = false; syncAt = -1f;
             PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
             PlayerPrefs.DeleteKey("tl_fb_verified"); PlayerPrefs.Save();
-            SetStatus("Logged out. Local coins kept."); UpdateUI();
+            if (passInput != null) passInput.text = "";
+            SetStatus(GateMsgKh + "\n" + GateMsgEn); UpdateUI(); // back to gate
         }
         public void ResendVerification() { if (!busy && LoggedIn && !emailVerified) StartCoroutine(SendVerificationEmail()); }
         public void CheckVerification() { if (!busy && LoggedIn) StartCoroutine(CheckVerificationCo()); }
@@ -81,7 +91,7 @@ namespace TienLen.Core
             string em = emailInput.text.Trim(), pw = passInput.text;
             if (em.Length < 3 || pw.Length < 6) { SetStatus("Email + password (6+) required"); yield break; }
             if (Application.internetReachability == NetworkReachability.NotReachable)
-            { SetStatus("No internet / គ្មាន Internet"); yield break; }
+            { SetStatus("គ្មាន Internet — ត្រូវ Login មុនចូលហ្គេម\nNo internet. Login needs internet first."); yield break; }
             busy = true; SetStatus("Connecting...");
             string body = "{\"email\":\"" + JsonEsc(em) + "\",\"password\":\"" + JsonEsc(pw) + "\",\"returnSecureToken\":true}";
             using (var req = Post(AuthBase + mode + "?key=" + ApiKey, body, null))
@@ -115,7 +125,7 @@ namespace TienLen.Core
         {
             if (!LoggedIn) yield break;
             yield return EnsureToken();
-            if (string.IsNullOrEmpty(idToken)) { SetStatus("No internet / គ្មាន Internet"); yield break; }
+            if (string.IsNullOrEmpty(idToken)) { SetStatus("គ្មាន Internet — ផ្ទៀងផ្ទាត់មិនបាន\nNo internet. Cannot verify yet."); yield break; }
             busy = true; SetStatus("Sending verification email...");
             string body = "{\"requestType\":\"VERIFY_EMAIL\",\"idToken\":\"" + JsonEsc(idToken) + "\"}";
             using (var req = Post(AuthBase + "sendOobCode?key=" + ApiKey, body, null))
@@ -156,6 +166,8 @@ namespace TienLen.Core
 
         IEnumerator CheckVerificationCo()
         {
+            if (Application.internetReachability == NetworkReachability.NotReachable)
+            { SetStatus("គ្មាន Internet — ផ្ទៀងផ្ទាត់មិនបាន\nNo internet. Cannot check yet."); yield break; }
             yield return EnsureToken();
             yield return LookupVerified();
             UpdateUI();
@@ -335,6 +347,16 @@ namespace TienLen.Core
             accountBtnText = btn.GetComponentInChildren<Text>();
             btn.onClick.AddListener(() => { panel.SetActive(!panel.activeSelf); UpdateUI(); });
 
+            // Full-screen gate: blocks lobby/game until verified login.
+            // Created after ACCOUNT button, before panel (panel stays on top).
+            gateBlocker = new GameObject("AccountGate");
+            gateBlocker.transform.SetParent(canvasGo.transform, false);
+            var gateBg = gateBlocker.AddComponent<Image>();
+            gateBg.color = new Color(0.04f, 0.06f, 0.12f, 1f); gateBg.raycastTarget = true;
+            Place(gateBlocker.transform, Vector2.zero, Vector2.one);
+            MakeText(gateBlocker.transform, GateMsgKh + "\nCreate account / Login to enter game", 36,
+                new Vector2(0.05f, 0.85f), new Vector2(0.95f, 0.98f), new Color(1f, 0.85f, 0.4f));
+
             panel = new GameObject("AccountPanel");
             panel.transform.SetParent(canvasGo.transform, false);
             var bg = panel.AddComponent<Image>(); bg.color = new Color(0.08f, 0.10f, 0.18f, 0.97f);
@@ -350,14 +372,14 @@ namespace TienLen.Core
             registerBtn.onClick.AddListener(Register);
             logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.08f, 0.25f), new Vector2(0.48f, 0.36f), new Color(0.85f, 0.25f, 0.2f));
             logoutBtn.onClick.AddListener(Logout);
-            var close = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.25f), new Vector2(0.92f, 0.36f), new Color(0.35f, 0.35f, 0.4f));
-            close.onClick.AddListener(() => panel.SetActive(false));
+            closeBtn = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.25f), new Vector2(0.92f, 0.36f), new Color(0.35f, 0.35f, 0.4f));
+            closeBtn.onClick.AddListener(() => { if (CanEnter) panel.SetActive(false); });
             // Shown only while logged in + unverified (see UpdateUI).
             resendBtn = MakeButton(panel.transform, "RESEND EMAIL", new Vector2(0.08f, 0.12f), new Vector2(0.48f, 0.23f), new Color(0.55f, 0.30f, 0.85f));
             resendBtn.onClick.AddListener(ResendVerification);
             checkBtn = MakeButton(panel.transform, "CHECK AGAIN", new Vector2(0.52f, 0.12f), new Vector2(0.92f, 0.23f), new Color(0.10f, 0.55f, 0.85f));
             checkBtn.onClick.AddListener(CheckVerification);
-            MakeText(panel.transform, "Verified: coins sync to server. Guest / offline play OK.", 20,
+            MakeText(panel.transform, "Verified account required. Cached verified login works offline.", 20,
                 new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.10f), new Color(0.8f, 0.85f, 0.95f));
             panel.SetActive(false);
         }
@@ -365,6 +387,15 @@ namespace TienLen.Core
         void UpdateUI()
         {
             bool unverified = LoggedIn && !emailVerified;
+            bool gate = !CanEnter;
+            if (gateBlocker != null) gateBlocker.SetActive(gate);
+            if (panel != null)
+            {
+                if (gate) panel.SetActive(true);            // gate: panel forced open
+                else if (wasGate) panel.SetActive(false);   // just entered: close it
+            }
+            wasGate = gate;
+            if (closeBtn != null) closeBtn.gameObject.SetActive(!gate);
             if (accountBtnText != null)
                 accountBtnText.text = !LoggedIn ? "ACCOUNT" : (emailVerified ? "ACCOUNT ✓" : "ACCOUNT !");
             if (logoutBtn != null) logoutBtn.interactable = LoggedIn;
@@ -374,6 +405,8 @@ namespace TienLen.Core
                 SetStatus(email + "  ✓ Verified / បានផ្ទៀងផ្ទាត់  Coins: " + CoinWallet.Balance.ToString("N0"));
             else if (unverified && (statusText == null || string.IsNullOrEmpty(statusText.text)))
                 SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
+            else if (!LoggedIn && (statusText == null || string.IsNullOrEmpty(statusText.text)))
+                SetStatus(GateMsgKh + "\n" + GateMsgEn);
         }
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
