@@ -81,8 +81,10 @@ namespace TienLen.EditorTools
 
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.samneang.tienlen");
             PlayerSettings.productName = "Tien Len";
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
-            PlayerSettings.allowedAutorotateToPortrait = false;
+            // Start PORTRAIT (login gate, full-width keyboard); runtime
+            // switches to landscape after verified login. Both allowed.
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            PlayerSettings.allowedAutorotateToPortrait = true;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;

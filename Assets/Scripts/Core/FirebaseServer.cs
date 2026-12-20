@@ -35,16 +35,17 @@ namespace TienLen.Core
         public static bool CanEnter { get { return CanSync; } }
         public static string Email { get { return Instance != null ? Instance.email : ""; } }
 
-        const string VerifyMsgKh = "សូមផ្ទៀងផ្ទាត់ Gmail — បើក Gmail ចុច Link";
-        const string VerifyMsgEn = "Please verify your Gmail — open Gmail and tap the link. Coin sync is locked until verified.";
-        const string GateMsgKh = "ត្រូវបង្កើតគណនី ឬ Login មុនចូលហ្គេម";
+        // Khmer is shown ONLY as pre-shaped label images (login_kh_*):
+        // legacy Unity Text breaks Khmer subscripts (user screenshot).
+        const string VerifyMsgEn = "Please verify your Gmail - open Gmail and tap the link.";
         const string GateMsgEn = "Create an account or login first to enter the game.";
 
         string uid = "", email = "", idToken = "", refreshToken = "";
         float tokenExpiry = 0f, syncAt = -1f, resendReadyAt = 0f;
         bool busy = false, applyingServer = false, emailVerified = false;
 
-        GameObject panel, gateBlocker; Text statusText, accountBtnText; InputField emailInput, passInput;
+        GameObject panel, gateBlocker, verifyKhImg, accountBtnGo; Text statusText, accountBtnText; InputField emailInput, passInput;
+        CanvasScaler scaler;
         Button loginBtn, registerBtn, logoutBtn, resendBtn, checkBtn, closeBtn;
         bool wasGate = true;
 
@@ -73,15 +74,20 @@ namespace TienLen.Core
         void QueueSync() { if (!applyingServer && CanSync) syncAt = Time.time + 3f; }
 
         // ---------------- Auth ----------------
-        public void Login() { StartCoroutine(Auth("signInWithPassword")); }
-        public void Register() { StartCoroutine(Auth("signUp")); }
+        void HideKeyboard()
+        {
+            if (emailInput != null) emailInput.DeactivateInputField();
+            if (passInput != null) passInput.DeactivateInputField();
+        }
+        public void Login() { HideKeyboard(); StartCoroutine(Auth("signInWithPassword")); }
+        public void Register() { HideKeyboard(); StartCoroutine(Auth("signUp")); }
         public void Logout()
         {
             uid = ""; idToken = ""; refreshToken = ""; emailVerified = false; syncAt = -1f;
             PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
             PlayerPrefs.DeleteKey("tl_fb_verified"); PlayerPrefs.Save();
             if (passInput != null) passInput.text = "";
-            SetStatus(GateMsgKh + "\n" + GateMsgEn); UpdateUI(); // back to gate
+            SetStatus(GateMsgEn); UpdateUI(); // back to gate
         }
         public void ResendVerification() { if (!busy && LoggedIn && !emailVerified) StartCoroutine(SendVerificationEmail()); }
         public void CheckVerification() { if (!busy && LoggedIn) StartCoroutine(CheckVerificationCo()); }
@@ -91,7 +97,7 @@ namespace TienLen.Core
             string em = emailInput.text.Trim(), pw = passInput.text;
             if (em.Length < 3 || pw.Length < 6) { SetStatus("Email + password (6+) required"); yield break; }
             if (Application.internetReachability == NetworkReachability.NotReachable)
-            { SetStatus("គ្មាន Internet — ត្រូវ Login មុនចូលហ្គេម\nNo internet. Login needs internet first."); yield break; }
+            { SetStatus("No internet. Login needs internet first."); yield break; }
             busy = true; SetStatus("Connecting...");
             string body = "{\"email\":\"" + JsonEsc(em) + "\",\"password\":\"" + JsonEsc(pw) + "\",\"returnSecureToken\":true}";
             using (var req = Post(AuthBase + mode + "?key=" + ApiKey, body, null))
@@ -115,8 +121,8 @@ namespace TienLen.Core
                 // Existing user: check verification, prompt if unverified.
                 yield return LookupVerified();
                 UpdateUI();
-                if (emailVerified) { SetStatus("Welcome " + email + " ✓ Verified"); yield return PullCoins(true); }
-                else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
+                if (emailVerified) { SetStatus("Welcome " + email + " - Verified"); yield return PullCoins(true); }
+                else SetStatus(VerifyMsgEn);
             }
         }
 
@@ -125,7 +131,7 @@ namespace TienLen.Core
         {
             if (!LoggedIn) yield break;
             yield return EnsureToken();
-            if (string.IsNullOrEmpty(idToken)) { SetStatus("គ្មាន Internet — ផ្ទៀងផ្ទាត់មិនបាន\nNo internet. Cannot verify yet."); yield break; }
+            if (string.IsNullOrEmpty(idToken)) { SetStatus("No internet. Cannot verify yet."); yield break; }
             busy = true; SetStatus("Sending verification email...");
             string body = "{\"requestType\":\"VERIFY_EMAIL\",\"idToken\":\"" + JsonEsc(idToken) + "\"}";
             using (var req = Post(AuthBase + "sendOobCode?key=" + ApiKey, body, null))
@@ -135,11 +141,10 @@ namespace TienLen.Core
                 if (req.result == UnityWebRequest.Result.Success)
                 {
                     resendReadyAt = Time.time + 60f; // avoid spam / quota
-                    SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn + "\nEmail sent to " + email);
+                    SetStatus(VerifyMsgEn + "\nEmail sent to " + email);
                 }
                 else
-                    SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text) +
-                        "\n" + VerifyMsgKh);
+SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
                 UpdateUI();
             }
         }
@@ -167,16 +172,16 @@ namespace TienLen.Core
         IEnumerator CheckVerificationCo()
         {
             if (Application.internetReachability == NetworkReachability.NotReachable)
-            { SetStatus("គ្មាន Internet — ផ្ទៀងផ្ទាត់មិនបាន\nNo internet. Cannot check yet."); yield break; }
+            { SetStatus("No internet. Cannot check yet."); yield break; }
             yield return EnsureToken();
             yield return LookupVerified();
             UpdateUI();
             if (emailVerified)
             {
-                SetStatus(email + " ✓ Verified / បានផ្ទៀងផ្ទាត់ហើយ");
+                SetStatus(email + " - Verified");
                 yield return PullCoins(true); // unlock: sync as before
             }
-            else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn + "\nNot verified yet.");
+            else SetStatus(VerifyMsgEn + "\nNot verified yet.");
         }
 
         IEnumerator RefreshAndSync()
@@ -193,7 +198,7 @@ namespace TienLen.Core
                 yield return LookupVerified();
                 UpdateUI();
                 if (emailVerified) yield return PullCoins(true);
-                else SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
+                else SetStatus(VerifyMsgEn);
             }
         }
 
@@ -324,16 +329,48 @@ namespace TienLen.Core
             return m == "" ? "network error" : m;
         }
 
-        // ---------------- UI (own canvas, lobby untouched) ----------------
+        // ---------------- UI: portrait login gate, landscape game ----------------
+        // User order: login screen PORTRAIT first (keyboard full width at
+        // the bottom, form visible above it); after verified login the
+        // game switches to LANDSCAPE as before.
+        public static void ApplyOrientation(bool gate)
+        {
+            if (gate)
+            {
+                Screen.autorotateToPortrait = true;
+                Screen.autorotateToPortraitUpsideDown = false;
+                Screen.autorotateToLandscapeLeft = false;
+                Screen.autorotateToLandscapeRight = false;
+                Screen.orientation = ScreenOrientation.Portrait;
+            }
+            else
+            {
+                Screen.autorotateToPortrait = false;
+                Screen.autorotateToPortraitUpsideDown = false;
+                Screen.autorotateToLandscapeLeft = true;
+                Screen.autorotateToLandscapeRight = true;
+                Screen.orientation = ScreenOrientation.LandscapeLeft;
+            }
+        }
+        static Sprite Art(string name)
+        {
+            var tex = Resources.Load<Texture2D>("Art/" + name);
+            return tex == null ? null : Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        }
+        static Sprite CardArt(string name)
+        {
+            var tex = Resources.Load<Texture2D>("Cards/" + name);
+            return tex == null ? null : Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        }
         void BuildUI()
         {
             var canvasGo = new GameObject("AccountCanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 60;
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.referenceResolution = new Vector2(1080, 1920); // portrait gate
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
             if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
@@ -342,45 +379,85 @@ namespace TienLen.Core
                 es.AddComponent<UnityEngine.EventSystems.EventSystem>();
                 es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
             }
-            var btn = MakeButton(canvasGo.transform, "ACCOUNT", new Vector2(0.298f, 0.905f), new Vector2(0.42f, 0.98f),
-                new Color(0.10f, 0.35f, 0.55f));
-            accountBtnText = btn.GetComponentInChildren<Text>();
-            btn.onClick.AddListener(() => { panel.SetActive(!panel.activeSelf); UpdateUI(); });
+            var rounded = Art("login_rounded");
 
-            // Full-screen gate: blocks lobby/game until verified login.
-            // Created after ACCOUNT button, before panel (panel stays on top).
+            // Full-screen gate (portrait): dark navy + gold, logo, card fan.
             gateBlocker = new GameObject("AccountGate");
             gateBlocker.transform.SetParent(canvasGo.transform, false);
             var gateBg = gateBlocker.AddComponent<Image>();
-            gateBg.color = new Color(0.04f, 0.06f, 0.12f, 1f); gateBg.raycastTarget = true;
+            gateBg.color = new Color(0.03f, 0.05f, 0.11f, 1f); gateBg.raycastTarget = true;
             Place(gateBlocker.transform, Vector2.zero, Vector2.one);
-            MakeText(gateBlocker.transform, GateMsgKh + "\nCreate account / Login to enter game", 36,
-                new Vector2(0.05f, 0.85f), new Vector2(0.95f, 0.98f), new Color(1f, 0.85f, 0.4f));
+            // soft gold glow band behind the logo
+            var glow = MakeImage(gateBlocker.transform, rounded, new Color(0.85f, 0.65f, 0.15f, 0.16f),
+                new Vector2(0.08f, 0.80f), new Vector2(0.92f, 0.985f));
+            glow.raycastTarget = false;
+            var logo = MakeImage(gateBlocker.transform, Art("login_logo"), Color.white,
+                new Vector2(0.36f, 0.845f), new Vector2(0.64f, 0.985f));
+            logo.preserveAspect = true; logo.raycastTarget = false;
+            // fanned aces under the form (decoration, above keyboard area)
+            string[] aces = { "cardSpadesA", "cardHeartsA", "cardClubsA", "cardDiamondsA" };
+            for (int i = 0; i < aces.Length; i++)
+            {
+                float cx = 0.30f + i * 0.135f;
+                var card = MakeImage(gateBlocker.transform, CardArt(aces[i]), Color.white,
+                    new Vector2(cx - 0.085f, 0.035f), new Vector2(cx + 0.085f, 0.155f));
+                card.preserveAspect = true; card.raycastTarget = false;
+                card.transform.localRotation = Quaternion.Euler(0, 0, -18f + i * 12f);
+            }
 
+            // Form panel in the UPPER half: keyboard (full width, bottom)
+            // never covers the fields or buttons.
             panel = new GameObject("AccountPanel");
             panel.transform.SetParent(canvasGo.transform, false);
-            var bg = panel.AddComponent<Image>(); bg.color = new Color(0.08f, 0.10f, 0.18f, 0.97f);
-            Place(panel.transform, new Vector2(0.30f, 0.22f), new Vector2(0.70f, 0.82f));
-            MakeText(panel.transform, "ACCOUNT / គណនី Server", 34, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f), Color.white);
-            statusText = MakeText(panel.transform, "", 23, new Vector2(0.05f, 0.75f), new Vector2(0.95f, 0.88f), new Color(1f, 0.85f, 0.4f));
-            emailInput = MakeInput(panel.transform, "Email", false, new Vector2(0.08f, 0.63f), new Vector2(0.92f, 0.74f));
-            passInput = MakeInput(panel.transform, "Password", true, new Vector2(0.08f, 0.51f), new Vector2(0.92f, 0.62f));
+            var bg = panel.AddComponent<Image>();
+            bg.sprite = rounded; bg.color = new Color(0.07f, 0.10f, 0.20f, 0.98f);
+            Place(panel.transform, new Vector2(0.05f, 0.30f), new Vector2(0.95f, 0.835f));
+            var trim = MakeImage(panel.transform, rounded, new Color(0.95f, 0.76f, 0.22f, 0.9f),
+                new Vector2(0.06f, 0.965f), new Vector2(0.94f, 0.985f));
+            trim.raycastTarget = false;
+            var khTitle = MakeImage(panel.transform, Art("login_kh_title"), Color.white,
+                new Vector2(0.04f, 0.885f), new Vector2(0.96f, 0.955f));
+            khTitle.preserveAspect = true; khTitle.raycastTarget = false;
+            MakeText(panel.transform, "Create account / Login to enter game", 30,
+                new Vector2(0.04f, 0.835f), new Vector2(0.96f, 0.885f), new Color(0.85f, 0.88f, 0.95f));
+            verifyKhImg = MakeImage(panel.transform, Art("login_kh_verify"), Color.white,
+                new Vector2(0.04f, 0.765f), new Vector2(0.96f, 0.835f)).gameObject;
+            verifyKhImg.GetComponent<Image>().preserveAspect = true;
+            verifyKhImg.GetComponent<Image>().raycastTarget = false;
+            verifyKhImg.SetActive(false);
+            statusText = MakeText(panel.transform, "", 28, new Vector2(0.05f, 0.685f), new Vector2(0.95f, 0.77f),
+                new Color(1f, 0.85f, 0.4f));
+            emailInput = MakeInput(panel.transform, "Email", false, new Vector2(0.07f, 0.575f), new Vector2(0.93f, 0.675f), rounded);
+            passInput = MakeInput(panel.transform, "Password (6+)", true, new Vector2(0.07f, 0.465f), new Vector2(0.93f, 0.565f), rounded);
             if (!string.IsNullOrEmpty(email)) emailInput.text = email;
-            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.08f, 0.38f), new Vector2(0.48f, 0.49f), new Color(0.04f, 0.65f, 0.55f));
+            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.07f, 0.345f), new Vector2(0.485f, 0.45f),
+                new Color(0.04f, 0.65f, 0.55f), rounded, Color.white);
             loginBtn.onClick.AddListener(Login);
-            registerBtn = MakeButton(panel.transform, "REGISTER", new Vector2(0.52f, 0.38f), new Vector2(0.92f, 0.49f), new Color(0.95f, 0.76f, 0.22f));
+            registerBtn = MakeButton(panel.transform, "REGISTER", new Vector2(0.515f, 0.345f), new Vector2(0.93f, 0.45f),
+                new Color(0.95f, 0.76f, 0.22f), rounded, new Color(0.15f, 0.10f, 0.02f));
             registerBtn.onClick.AddListener(Register);
-            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.08f, 0.25f), new Vector2(0.48f, 0.36f), new Color(0.85f, 0.25f, 0.2f));
-            logoutBtn.onClick.AddListener(Logout);
-            closeBtn = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.25f), new Vector2(0.92f, 0.36f), new Color(0.35f, 0.35f, 0.4f));
-            closeBtn.onClick.AddListener(() => { if (CanEnter) panel.SetActive(false); });
             // Shown only while logged in + unverified (see UpdateUI).
-            resendBtn = MakeButton(panel.transform, "RESEND EMAIL", new Vector2(0.08f, 0.12f), new Vector2(0.48f, 0.23f), new Color(0.55f, 0.30f, 0.85f));
+            resendBtn = MakeButton(panel.transform, "RESEND EMAIL", new Vector2(0.07f, 0.225f), new Vector2(0.485f, 0.33f),
+                new Color(0.55f, 0.30f, 0.85f), rounded, Color.white);
             resendBtn.onClick.AddListener(ResendVerification);
-            checkBtn = MakeButton(panel.transform, "CHECK AGAIN", new Vector2(0.52f, 0.12f), new Vector2(0.92f, 0.23f), new Color(0.10f, 0.55f, 0.85f));
+            checkBtn = MakeButton(panel.transform, "CHECK AGAIN", new Vector2(0.515f, 0.225f), new Vector2(0.93f, 0.33f),
+                new Color(0.10f, 0.55f, 0.85f), rounded, Color.white);
             checkBtn.onClick.AddListener(CheckVerification);
-            MakeText(panel.transform, "Verified account required. Cached verified login works offline.", 20,
-                new Vector2(0.05f, 0.02f), new Vector2(0.95f, 0.10f), new Color(0.8f, 0.85f, 0.95f));
+            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.07f, 0.105f), new Vector2(0.485f, 0.21f),
+                new Color(0.75f, 0.22f, 0.18f), rounded, Color.white);
+            logoutBtn.onClick.AddListener(Logout);
+            closeBtn = MakeButton(panel.transform, "CLOSE", new Vector2(0.515f, 0.105f), new Vector2(0.93f, 0.21f),
+                new Color(0.32f, 0.34f, 0.42f), rounded, Color.white);
+            closeBtn.onClick.AddListener(() => { if (CanEnter) panel.SetActive(false); });
+            MakeText(panel.transform, "Verified account required. Login once, then offline play works.", 24,
+                new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.095f), new Color(0.75f, 0.80f, 0.92f));
+
+            // ACCOUNT button for the landscape lobby (hidden at the gate).
+            var btn = MakeButton(canvasGo.transform, "ACCOUNT", new Vector2(0.298f, 0.905f), new Vector2(0.42f, 0.98f),
+                new Color(0.10f, 0.35f, 0.55f), rounded, Color.white);
+            accountBtnGo = btn.gameObject;
+            accountBtnText = btn.GetComponentInChildren<Text>();
+            btn.onClick.AddListener(() => { panel.SetActive(!panel.activeSelf); UpdateUI(); });
             panel.SetActive(false);
         }
         void SetStatus(string s) { if (statusText != null) statusText.text = s; Debug.Log("[Firebase] " + s); }
@@ -388,7 +465,18 @@ namespace TienLen.Core
         {
             bool unverified = LoggedIn && !emailVerified;
             bool gate = !CanEnter;
+            if (gate != wasGate || scaler.referenceResolution.x != (gate ? 1080f : 1920f))
+            {
+                ApplyOrientation(gate);
+                scaler.referenceResolution = gate ? new Vector2(1080, 1920) : new Vector2(1920, 1080);
+                // Panel: portrait form at gate; centred card in landscape.
+                if (panel != null)
+                    Place(panel.transform,
+                        gate ? new Vector2(0.05f, 0.30f) : new Vector2(0.27f, 0.08f),
+                        gate ? new Vector2(0.95f, 0.835f) : new Vector2(0.73f, 0.92f));
+            }
             if (gateBlocker != null) gateBlocker.SetActive(gate);
+            if (accountBtnGo != null) accountBtnGo.SetActive(!gate);
             if (panel != null)
             {
                 if (gate) panel.SetActive(true);            // gate: panel forced open
@@ -396,17 +484,18 @@ namespace TienLen.Core
             }
             wasGate = gate;
             if (closeBtn != null) closeBtn.gameObject.SetActive(!gate);
+            if (verifyKhImg != null) verifyKhImg.SetActive(unverified);
             if (accountBtnText != null)
-                accountBtnText.text = !LoggedIn ? "ACCOUNT" : (emailVerified ? "ACCOUNT ✓" : "ACCOUNT !");
+                accountBtnText.text = !LoggedIn ? "ACCOUNT" : (emailVerified ? "ACCOUNT OK" : "ACCOUNT !");
             if (logoutBtn != null) logoutBtn.interactable = LoggedIn;
             if (resendBtn != null) resendBtn.gameObject.SetActive(unverified);
             if (checkBtn != null) { checkBtn.gameObject.SetActive(unverified); checkBtn.interactable = !busy; }
             if (LoggedIn && emailVerified)
-                SetStatus(email + "  ✓ Verified / បានផ្ទៀងផ្ទាត់  Coins: " + CoinWallet.Balance.ToString("N0"));
+                SetStatus(email + " - Verified. Coins: " + CoinWallet.Balance.ToString("N0"));
             else if (unverified && (statusText == null || string.IsNullOrEmpty(statusText.text)))
-                SetStatus(VerifyMsgKh + "\n" + VerifyMsgEn);
+                SetStatus(VerifyMsgEn);
             else if (!LoggedIn && (statusText == null || string.IsNullOrEmpty(statusText.text)))
-                SetStatus(GateMsgKh + "\n" + GateMsgEn);
+                SetStatus(GateMsgEn);
         }
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
@@ -414,36 +503,47 @@ namespace TienLen.Core
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
         }
+        static Image MakeImage(Transform parent, Sprite sprite, Color c, Vector2 min, Vector2 max)
+        {
+            var go = new GameObject("Img"); go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>(); img.sprite = sprite; img.color = c;
+            Place(go.transform, min, max);
+            return img;
+        }
         static Text MakeText(Transform parent, string s, int size, Vector2 min, Vector2 max, Color c)
         {
             var go = new GameObject("Text"); go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>();
             t.text = s; t.fontSize = size; t.color = c; t.alignment = TextAnchor.MiddleCenter;
             t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            t.fontStyle = FontStyle.Bold;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
             t.raycastTarget = false; Place(go.transform, min, max);
             return t;
         }
-        static Button MakeButton(Transform parent, string label, Vector2 min, Vector2 max, Color c)
+        static Button MakeButton(Transform parent, string label, Vector2 min, Vector2 max, Color c, Sprite rounded, Color textColor)
         {
             var go = new GameObject("Btn_" + label); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.color = c;
+            var img = go.AddComponent<Image>(); img.sprite = rounded; img.color = c;
             var b = go.AddComponent<Button>(); b.targetGraphic = img;
             Place(go.transform, min, max);
-            MakeText(go.transform, label, 26, Vector2.zero, Vector2.one, Color.white);
+            MakeText(go.transform, label, 34, Vector2.zero, Vector2.one, textColor);
             return b;
         }
-        static InputField MakeInput(Transform parent, string placeholder, bool password, Vector2 min, Vector2 max)
+        static InputField MakeInput(Transform parent, string placeholder, bool password, Vector2 min, Vector2 max, Sprite rounded)
         {
             var go = new GameObject("Input_" + placeholder); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.color = Color.white;
+            var img = go.AddComponent<Image>(); img.sprite = rounded; img.color = Color.white;
             Place(go.transform, min, max);
-            var text = MakeText(go.transform, "", 26, new Vector2(0.03f, 0f), new Vector2(0.97f, 1f), Color.black);
-            text.alignment = TextAnchor.MiddleLeft;
-            var ph = MakeText(go.transform, placeholder, 26, new Vector2(0.03f, 0f), new Vector2(0.97f, 1f), new Color(0.5f, 0.5f, 0.5f));
-            ph.alignment = TextAnchor.MiddleLeft;
+            var text = MakeText(go.transform, "", 32, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), Color.black);
+            text.alignment = TextAnchor.MiddleLeft; text.fontStyle = FontStyle.Normal;
+            var ph = MakeText(go.transform, placeholder, 32, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), new Color(0.5f, 0.5f, 0.5f));
+            ph.alignment = TextAnchor.MiddleLeft; ph.fontStyle = FontStyle.Normal;
             var input = go.AddComponent<InputField>();
             input.textComponent = text; input.placeholder = ph;
             input.contentType = password ? InputField.ContentType.Password : InputField.ContentType.EmailAddress;
+            input.keyboardType = password ? TouchScreenKeyboardType.Default : TouchScreenKeyboardType.EmailAddress;
             return input;
         }
     }

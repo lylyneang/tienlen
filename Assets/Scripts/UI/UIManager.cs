@@ -361,11 +361,9 @@ namespace TienLen.UI
         {
             // LANDSCAPE, as Neang asked (like the reference game).
             // Lock landscape at runtime too, not only in PlayerSettings.
-            Screen.autorotateToPortrait = false;
-            Screen.autorotateToPortraitUpsideDown = false;
-            Screen.autorotateToLandscapeLeft = true;
-            Screen.autorotateToLandscapeRight = true;
-            Screen.orientation = ScreenOrientation.LandscapeLeft;
+            // Portrait login gate first; landscape only after verified
+            // login enters the game (FirebaseServer flips it back).
+            TienLen.Core.FirebaseServer.ApplyOrientation(!TienLen.Core.FirebaseServer.CanEnter);
             Screen.sleepTimeout = SleepTimeout.NeverSleep; // keep the screen on while playing (bot turns need no touch)
             ApplyEnergy();
             if (SoundManager.Instance == null) { var smGo = new GameObject("SoundManager"); smGo.AddComponent<SoundManager>(); }
