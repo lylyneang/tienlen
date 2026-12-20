@@ -10,6 +10,7 @@ namespace TienLen.Game
     // Coins are VIRTUAL only: no cash-out, no real-money gambling.
     public static class CoinWallet
     {
+        public static event System.Action OnCoinsChanged;
         public const int StartCoins = 100000;
 
         // Opaque logical ids (hashed into storage key names by SecureStore).
@@ -34,11 +35,13 @@ namespace TienLen.Game
             if (next < 0) next = 0;
             if (next > int.MaxValue) next = int.MaxValue;
             SecureStore.SetInt(IdCoins, (int)next);
+            if (OnCoinsChanged != null) OnCoinsChanged();
         }
 
         public static void Set(int amount)
         {
             SecureStore.SetInt(IdCoins, Mathf.Max(0, amount));
+            if (OnCoinsChanged != null) OnCoinsChanged();
         }
 
         public static bool RemoveAds
