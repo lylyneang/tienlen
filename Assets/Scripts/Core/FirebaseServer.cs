@@ -388,7 +388,7 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
             gateBg.color = new Color(0.03f, 0.05f, 0.11f, 1f); gateBg.raycastTarget = true;
             Place(gateBlocker.transform, Vector2.zero, Vector2.one);
             // soft gold glow band behind the logo
-            var glow = MakeImage(gateBlocker.transform, rounded, new Color(0.85f, 0.65f, 0.15f, 0.16f),
+            var glow = MakeImage(gateBlocker.transform, rounded, new Color(0.85f, 0.65f, 0.15f, 0.07f),
                 new Vector2(0.08f, 0.80f), new Vector2(0.92f, 0.985f));
             glow.raycastTarget = false;
             var logo = MakeImage(gateBlocker.transform, Art("login_logo"), Color.white,
@@ -487,7 +487,7 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
             if (verifyKhImg != null) verifyKhImg.SetActive(unverified);
             if (accountBtnText != null)
                 accountBtnText.text = !LoggedIn ? "ACCOUNT" : (emailVerified ? "ACCOUNT OK" : "ACCOUNT !");
-            if (logoutBtn != null) logoutBtn.interactable = LoggedIn;
+            if (logoutBtn != null) { logoutBtn.gameObject.SetActive(LoggedIn); logoutBtn.interactable = LoggedIn; }
             if (resendBtn != null) resendBtn.gameObject.SetActive(unverified);
             if (checkBtn != null) { checkBtn.gameObject.SetActive(unverified); checkBtn.interactable = !busy; }
             if (LoggedIn && emailVerified)
