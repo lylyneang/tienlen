@@ -5,11 +5,12 @@ namespace TienLen.UI
 {
     // Builds ALL UI in code with uGUI, so the scene needs no manual setup.
     // V16 look (Neang's design, from his 3 reference screens, drawn our way):
-    // LOBBY - wood background, big teal diamond, top bar (player avatar +
-    // level, Store / Check-in / No Ads, coins + "+"), a row of room CARDS
-    // (FUN 1K / PRO 10K / VIP 100K / LEGEND 1M, card faces + chip, PLAY on the
-    // selected card), Friend / Inbox bottom-left, Free Coins + Settings
-    // bottom-right.
+    // LOBBY - top bar in fixed non-overlapping slots (profile, Store,
+    // ACCOUNT [owned by FirebaseServer, slot reserved here], title, coins,
+    // Check-in, Settings, Exit), one row of 6 equal CARDS (FUN 1K / PRO 10K
+    // / VIP 100K / LEGEND 1M + Khmer Chess + Snooker, each with entry,
+    // win/lose and its own PLAY button), Online / Missions / Tournament /
+    // Free Coins in a bottom row kept ABOVE the reserved banner-ad band.
     // JOIN TABLE panel - cream card: Variant arrows, "4 players", one
     // TIEN LEN mode card, big QUICK PLAY button, red X.
     // TABLE - wood background, diamond felt table (Khmer-pattern felt art),
@@ -34,7 +35,7 @@ namespace TienLen.UI
         private Button getCoinsCloseButton, panelWatchAdButton, panelInviteButton;
         private Button shopBackButton;
         private Text getCoinsBalanceText, getCoinsStatusText, shopStatusText;
-        private Button[] miniButtons;
+        private Button[] miniButtons; private Button[] miniPlayButtons;
         private GameObject comingSoonPanel; private Button comingSoonCloseButton;
         private Image comingSoonNameImg; private Text comingSoonNameText;
         // V21: mini-game INFO panel (opens before the game itself).
@@ -96,20 +97,26 @@ namespace TienLen.UI
         private Image lobbyBgImg;
         private GameObject goldTableBadge; private Image tableBadgeImg; private Text tableBadgeText;
         private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages; private Image[] roomRimImages;
-        // One-row lobby (Neang 2026-12-13): the 4 Tien Len room cards and
-        // the 2 mini-game cards share a single row of 6, centred. Slot i starts at
-        // LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
-        // and spans LobbyRowY0..LobbyRowY1 (canvas fractions).
-        private const float LobbyCardW = 0.105f;
-        private const float LobbySlotStep = 0.115f; // card width + gap
-        private const float LobbyRowX0 = 0.16f; // centres 4 rooms + 2 mini-games: (1 - (5*step + cardW)) / 2
-        private const float LobbyRowY0 = 0.315f;
-        private const float LobbyRowY1 = 0.775f;
-        // The band under the row (y ~0.185-0.26, where the old Mini Games
-        // row sat) plus the bottom strip (y 0-0.095, under the raised
-        // bottom bar) are the ADS area (Neang 2026-12-13): the Unity Ads
-        // banner anchors BOTTOM_CENTER, so it sits in the bottom strip
-        // and the bottom bar was raised above it. v16 banner gate:
+        // One-row lobby: the 4 Tien Len room cards and the 2 mini-game
+        // cards share a single row of 6 equal cards, centred. Slot i starts
+        // at LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
+        // and spans LobbyRowY0..LobbyRowY1 (canvas fractions), so all 6
+        // cards are exactly the same height and their PLAY buttons align.
+        private const float LobbyCardW = 0.135f;
+        private const float LobbySlotStep = 0.145f; // card width + gap
+        private const float LobbyRowX0 = 0.07f; // centres 6 cards: (1 - (5*step + cardW)) / 2
+        private const float LobbyRowY0 = 0.305f;
+        private const float LobbyRowY1 = 0.765f;
+        // Banner-ad safe area: the native Unity Ads banner (BOTTOM_CENTER)
+        // is taller on real phones than the old 0.095 strip - it covered
+        // the bottom buttons. Reserve the bottom 0.16 of the screen for
+        // the banner ONLY; every lobby button/text sits above 0.17.
+        private const float BannerReserveH = 0.16f;
+        private const float BottomBarY0 = 0.17f;
+        private const float BottomBarY1 = 0.25f;
+        // The bottom strip (y 0-BannerReserveH) is the ADS area: the Unity
+        // Ads banner anchors BOTTOM_CENTER there, and the bottom button
+        // row (BottomBarY0..BottomBarY1) sits fully above it. v16 gate:
         // allowed in lobby, check-in, free coins, Tien Len table and
         // Snooker (smaller/raised table); blocked in Ouk, the pre-game
         // info panels and Settings (see RefreshBannerGate).
@@ -126,7 +133,7 @@ namespace TienLen.UI
         private Button profileButton, profileCloseButton, checkinCloseButton, claimButton, checkinAdButton;
         private Image lobbyAvatarImg, lobbyFrameImg, humanAvatarImg, humanFrameImg, profileAvatarImg, profileFrameImg;
         private Text profileCoinText, profileWinsText, profileLevelText;
-        private Text profileEmailText, profileVerifiedText; private Button profileLogoutButton;
+        private Text profileEmailText, profileAccountText; private Button profileLogoutButton;
         private readonly Button[] avatarPickButtons = new Button[9];
         private readonly Button[] framePickButtons = new Button[9];
         private readonly Image[] avatarSelRings = new Image[9];
@@ -431,8 +438,8 @@ namespace TienLen.UI
         {
             // LANDSCAPE, as Neang asked (like the reference game).
             // Lock landscape at runtime too, not only in PlayerSettings.
-            // Portrait login gate first; landscape only after verified
-            // login enters the game (FirebaseServer flips it back).
+            // Portrait login gate first; landscape only after login
+            // enters the game (FirebaseServer flips it back).
             TienLen.Core.FirebaseServer.ApplyOrientation(!TienLen.Core.FirebaseServer.CanEnter);
             Screen.sleepTimeout = SleepTimeout.NeverSleep; // keep the screen on while playing (bot turns need no touch)
             ApplyEnergy();
@@ -640,47 +647,62 @@ namespace TienLen.UI
             var topGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); topGold.raycastTarget = false;
             Place(topGold.transform, new Vector2(0f, 0.880f - topPad), new Vector2(1f, 0.885f - topPad));
 
-            // Dark name plate behind the avatar + name + level (mockup style).
-            var namePlate = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); namePlate.raycastTarget = false;
-            Place(namePlate.transform, new Vector2(0.005f, 0.785f - topPad), new Vector2(0.118f, 0.868f - topPad));
+            // Top bar in fixed, non-overlapping slots (canvas fractions,
+            // y 0.902-0.982 less the safe-area top pad):
+            //   profile 0.008-0.168 | Store 0.176-0.288 |
+            //   ACCOUNT 0.298-0.420 (button owned by FirebaseServer.cs -
+            //   slot reserved here, nothing of ours may enter it) |
+            //   title 0.428-coins | coins / Check-in / Settings / Exit
+            //   anchored from the right edge (less the nav-bar pad), so a
+            //   right inset squeezes only the title, never overlaps.
+            float topY0 = 0.902f - topPad, topY1 = 0.982f - topPad;
+            float exitX1 = 0.99f - rightPad, exitX0 = exitX1 - 0.085f;
+            float setX1 = exitX0 - 0.008f, setX0 = setX1 - 0.105f;
+            float chkX1 = setX0 - 0.008f, chkX0 = chkX1 - 0.115f;
+            float coinX1 = chkX0 - 0.008f, coinX0 = coinX1 - 0.12f;
+            float titleX0 = 0.428f, titleX1 = coinX0 - 0.008f;
 
-            // Top-left: player avatar + name + level badge
-            var avFrame = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Circle); Place(avFrame.transform, new Vector2(0.018f, 0.865f - topPad), new Vector2(0.082f, 0.995f - topPad));
+            // Dark name plate behind the avatar + name + level, fully
+            // inside the top bar (it used to hang below it over the cards).
+            var namePlate = MakePanel(menuPanel.transform, new Color(0, 0, 0, 0.45f), Rounded); namePlate.raycastTarget = false;
+            Place(namePlate.transform, new Vector2(0.005f, 0.892f - topPad), new Vector2(0.171f, 0.992f - topPad));
+
+            // Top-left: player avatar (inside the bar) + name + level badge
+            var avFrame = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Circle); Place(avFrame.transform, new Vector2(0.012f, 0.902f - topPad), new Vector2(0.062f, 0.985f - topPad));
             var avImg = MakePanel(avFrame.transform, new Color(0.15f, 0.6f, 0.3f), Circle); Place(avImg.transform, new Vector2(0.07f, 0.07f), new Vector2(0.93f, 0.93f));
             var youSp = AvatarSprite("you");
             if (youSp != null) { var im = avImg.GetComponent<Image>(); im.sprite = youSp; im.color = Color.white; im.preserveAspect = true; }
             lobbyAvatarImg = avImg.GetComponent<Image>();
             var lobbyFrame = MakePanel(menuPanel.transform, Color.white, FrameSprite("frame1")); lobbyFrame.preserveAspect = true; lobbyFrame.raycastTarget = false;
-            Place(lobbyFrame.transform, new Vector2(0.012f, 0.858f - topPad), new Vector2(0.088f, 1.002f - topPad)); lobbyFrameImg = lobbyFrame;
+            Place(lobbyFrame.transform, new Vector2(0.009f, 0.898f - topPad), new Vector2(0.065f, 0.989f - topPad)); lobbyFrameImg = lobbyFrame;
             var profGo = new GameObject("ProfileBtn"); profGo.transform.SetParent(menuPanel.transform, false);
             var profImg = profGo.AddComponent<Image>(); profImg.color = new Color(0, 0, 0, 0);
             profileButton = profGo.AddComponent<Button>(); profileButton.targetGraphic = profImg;
-            Place(profGo.transform, new Vector2(0.002f, 0.79f - topPad), new Vector2(0.115f, 1.0f - topPad));
+            Place(profGo.transform, new Vector2(0.005f, 0.892f - topPad), new Vector2(0.171f, 0.992f - topPad));
             profileButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenProfile(); });
-            lobbyNameText = MakeText(menuPanel.transform, DisplayName(), 17, TextAnchor.MiddleCenter); lobbyNameText.fontStyle = FontStyle.Bold; lobbyNameText.color = Color.white; lobbyNameText.raycastTarget = false; Place(lobbyNameText.transform, new Vector2(0.005f, 0.795f - topPad), new Vector2(0.10f, 0.86f - topPad));
-            var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); Place(lvPill.transform, new Vector2(0.058f, 0.845f - topPad), new Vector2(0.112f, 0.895f - topPad));
+            lobbyNameText = MakeText(menuPanel.transform, DisplayName(), 16, TextAnchor.MiddleLeft); lobbyNameText.fontStyle = FontStyle.Bold; lobbyNameText.color = Color.white; lobbyNameText.raycastTarget = false; Place(lobbyNameText.transform, new Vector2(0.068f, 0.938f - topPad), new Vector2(0.168f, 0.982f - topPad));
+            var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); lvPill.raycastTarget = false; Place(lvPill.transform, new Vector2(0.068f, 0.902f - topPad), new Vector2(0.128f, 0.934f - topPad));
             levelText = MakeText(lvPill.transform, "Lv 1", 14, TextAnchor.MiddleCenter); levelText.fontStyle = FontStyle.Bold; levelText.color = new Color(0.25f, 0.15f, 0f); Place(levelText.transform, Vector2.zero, Vector2.one);
 
-            // Top-centre buttons: Store / No Ads (Check-in moved next to the
-            // coins counter, gold with a calendar icon — final lobby look).
-            // Luxury: Store is a gold pill with dark text, No Ads purple.
-            storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.95f, 0.76f, 0.22f)); Place(storeButton.transform, new Vector2(0.20f, 0.905f - topPad), new Vector2(0.295f, 0.98f - topPad));
+            // Store (gold pill, dark label). Next slot right is ACCOUNT
+            // (FirebaseServer's button, x 0.298-0.420) - left empty here.
+            storeButton = MakeButton(menuPanel.transform, "store", "Store", 150, 52, 19, new Color(0.95f, 0.76f, 0.22f)); Place(storeButton.transform, new Vector2(0.176f, topY0), new Vector2(0.288f, topY1));
             TintButtonLabel(storeButton, new Color(0.35f, 0.22f, 0.0f));
             storeButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoStore(); });
             // v18 earn-only launch: No Ads purchase stub removed
             // (no IAP at launch - Play Store compliance).
 
-            // Gold PLAY TIEN LEN title centred in the top bar (Luxury
-            // mockup): stacked PLAY over TIEN LEN.
-            var titlePlay = MakeLabel(menuPanel.transform, "play", "PLAY", 30, TextAnchor.MiddleCenter); SetLabelColor(titlePlay, new Color(1f, 0.85f, 0.4f)); Place(titlePlay.transform, new Vector2(0.425f, 0.935f - topPad), new Vector2(0.54f, 0.985f - topPad));
+            // Gold PLAY TIEN LEN title in its own slot between ACCOUNT and
+            // the coins pill: stacked PLAY over TIEN LEN, never under either.
+            var titlePlay = MakeLabel(menuPanel.transform, "play", "PLAY", 26, TextAnchor.MiddleCenter); SetLabelColor(titlePlay, new Color(1f, 0.85f, 0.4f)); Place(titlePlay.transform, new Vector2(titleX0, 0.94f - topPad), new Vector2(titleX1, 0.982f - topPad));
             AddTextShadow(titlePlay);
-            var titleName = MakeText(menuPanel.transform, "TIEN LEN", 15, TextAnchor.MiddleCenter); titleName.fontStyle = FontStyle.Bold; titleName.color = new Color(1f, 0.85f, 0.4f); titleName.raycastTarget = false; Place(titleName.transform, new Vector2(0.425f, 0.905f - topPad), new Vector2(0.54f, 0.935f - topPad));
+            var titleName = MakeText(menuPanel.transform, "TIEN LEN", 14, TextAnchor.MiddleCenter); titleName.fontStyle = FontStyle.Bold; titleName.color = new Color(1f, 0.85f, 0.4f); titleName.raycastTarget = false; Place(titleName.transform, new Vector2(titleX0, topY0), new Vector2(titleX1, 0.94f - topPad));
             AddTextShadow(titleName.gameObject);
 
-            // Gold coins pill (mockup style): gold pill, dark number.
-            // Tappable: opens the Get Coins panel (watch ad / invite / buy).
-            var coinPill = MakePanel(menuPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(coinPill.transform, new Vector2(0.545f, 0.905f - topPad), new Vector2(0.68f, 0.98f - topPad));
-            menuCoinText = MakeText(coinPill.transform, "", 22, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; menuCoinText.color = new Color(0.25f, 0.15f, 0f); Place(menuCoinText.transform, Vector2.zero, Vector2.one);
+            // Gold coins pill: gold pill, dark number. Tappable: opens the
+            // Get Coins panel (watch ad / invite / buy).
+            var coinPill = MakePanel(menuPanel.transform, new Color(0.95f, 0.76f, 0.22f), Rounded); Place(coinPill.transform, new Vector2(coinX0, topY0), new Vector2(coinX1, topY1));
+            menuCoinText = MakeText(coinPill.transform, "", 21, TextAnchor.MiddleCenter); menuCoinText.fontStyle = FontStyle.Bold; menuCoinText.color = new Color(0.25f, 0.15f, 0f); Place(menuCoinText.transform, Vector2.zero, Vector2.one);
             // Set the balance right here too: if anything later in BuildUI
             // ever aborts before RefreshAll(), the pill must still show coins.
             menuCoinText.text = Lang.Tr("Coins: ", "") + FmtCoins(CoinWallet.Balance);
@@ -691,11 +713,10 @@ namespace TienLen.UI
             }
             coinBarButton = coinPill.gameObject.AddComponent<Button>(); coinBarButton.targetGraphic = coinPill;
             coinBarButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
-            // Gold CHECK-IN button right of the coins counter (final lobby
-            // look): calendar icon + dark label, opens the daily check-in.
-            // (The old "+" button is gone — the coins pill itself opens Get Coins.)
-            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.55f, 0.12f, 0.10f)); Place(checkinButton.transform, new Vector2(0.685f, 0.905f - topPad), new Vector2(0.80f, 0.98f - topPad));
-            ShrinkButtonLabel(checkinButton, new Vector2(0.22f, 0.16f), new Vector2(0.97f, 0.84f));
+            // CHECK-IN right of the coins counter: calendar icon + label in
+            // its own slot (label shrunk right of the icon, no overlap).
+            checkinButton = MakeButton(menuPanel.transform, "checkin", "Check-in", 170, 52, 19, new Color(0.55f, 0.12f, 0.10f)); Place(checkinButton.transform, new Vector2(chkX0, topY0), new Vector2(chkX1, topY1));
+            ShrinkButtonLabel(checkinButton, new Vector2(0.24f, 0.16f), new Vector2(0.97f, 0.84f));
             TintButtonLabel(checkinButton, new Color(1f, 0.85f, 0.4f));
             var calSp = ArtSprite("calendar");
             if (calSp != null)
@@ -707,83 +728,116 @@ namespace TienLen.UI
             }
             checkinButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoCheckin(); });
 
-            // Top-right: SETTINGS gear + red EXIT (the approved lobby look).
-            // Settings moved here from the bottom-right corner.
-            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.38f, 0.09f, 0.09f)); Place(menuSettingsButton.transform, new Vector2(0.805f - rightPad, 0.905f - topPad), new Vector2(0.885f - rightPad, 0.98f - topPad));
+            // Top-right: SETTINGS + red EXIT, anchored from the right edge.
+            menuSettingsButton = MakeButton(menuPanel.transform, "settings", "Settings", 170, 52, 17, new Color(0.38f, 0.09f, 0.09f)); Place(menuSettingsButton.transform, new Vector2(setX0, topY0), new Vector2(setX1, topY1));
             menuSettingsButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenSettings(); });
             TintButtonLabel(menuSettingsButton, new Color(1f, 0.85f, 0.4f));
-            lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(0.89f - rightPad, 0.905f - topPad), new Vector2(0.985f - rightPad, 0.98f - topPad));
+            lobbyExitButton = MakeButton(menuPanel.transform, "exit", "Exit", 170, 52, 17, new Color(0.85f, 0.25f, 0.2f)); Place(lobbyExitButton.transform, new Vector2(exitX0, topY0), new Vector2(exitX1, topY1));
             lobbyExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Application.Quit(); });
 
             // Subtitle centred under the top bar. The solid card fan that
             // used to fill this space is now the faded background shadow
             // (Neang 2026-12-13); PLAY lives on the selected room card.
-            var plaqueSub = MakeText(menuPanel.transform, Lang.Tr("Classic Vietnamese Card Game  -  2-4 Players", "ហ្គេមបៀរ ទៀនឡែន"), 15, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.838f - topPad), new Vector2(0.72f, 0.872f - topPad));
+            var plaqueSub = MakeText(menuPanel.transform, Lang.Tr("Classic Vietnamese Card Game  -  2-4 Players", "ហ្គេមបៀរ ទៀនឡែន"), 15, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.832f - topPad), new Vector2(0.72f, 0.864f - topPad));
             AddTextShadow(plaqueSub.gameObject);
-            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.24f, 0.792f - topPad), new Vector2(0.76f, 0.832f - topPad));
+            menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.24f, 0.772f - topPad), new Vector2(0.76f, 0.808f - topPad));
 
             BuildRoomCards(menuPanel.transform);
             BuildMiniGames(menuPanel.transform);
-            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.272f), new Vector2(0.72f, 0.306f));
-            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.268f), new Vector2(0.76f, 0.31f)); roomLabel.gameObject.SetActive(false); }
+            // Selected-room line between the cards (bottom 0.305) and the
+            // bottom bar (top 0.25): clear of both and of the banner band.
+            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.256f), new Vector2(0.72f, 0.298f));
+            if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.254f), new Vector2(0.76f, 0.3f)); roomLabel.gameObject.SetActive(false); }
 
-            // Dark bottom band with a thin gold line on top (Luxury look):
-            // Friend / Inbox / hint / Free Coins sit on this band. The
-            // whole bar is raised 0.095 so the Unity Ads banner
-            // (BOTTOM_CENTER) sits in the clear strip under it without
-            // covering any button (Neang 2026-12-13: ads must show).
+            // Dark bottom band with a thin gold line on top (Luxury look).
+            // The whole row sits ABOVE the reserved banner band
+            // (y 0-BannerReserveH): the native banner can never cover
+            // Online / Missions / Tournament / Free Coins or their text.
             var botBar = MakePanel(menuPanel.transform, new Color(0.02f, 0.05f, 0.04f, 0.85f), null); botBar.raycastTarget = false;
-            Place(botBar.transform, new Vector2(0f, 0.095f), new Vector2(1f, 0.18f));
+            Place(botBar.transform, new Vector2(0f, BottomBarY0), new Vector2(1f, BottomBarY1));
             var botGold = MakePanel(menuPanel.transform, new Color(0.85f, 0.68f, 0.25f), null); botGold.raycastTarget = false;
-            Place(botGold.transform, new Vector2(0f, 0.18f), new Vector2(1f, 0.185f));
-            // Banner strip (y 0-0.095, under the raised bottom bar): dark
-            // band + centred placeholder text while no real banner is
-            // showing, so the reserved strip is visible and its state is
-            // readable in a screenshot (v13 diagnostics). The real Unity
-            // Ads banner overlays BOTTOM_CENTER on top of this; the text
-            // hides itself once the banner actually shows.
+            Place(botGold.transform, new Vector2(0f, BottomBarY1), new Vector2(1f, BottomBarY1 + 0.005f));
+            // Banner strip (y 0-BannerReserveH): dark band + centred
+            // placeholder text while no real banner is showing, so the
+            // reserved strip is visible and its state is readable in a
+            // screenshot (v13 diagnostics). The real Unity Ads banner
+            // overlays BOTTOM_CENTER on top of this; the text hides itself
+            // once the banner actually shows.
             var strip = MakePanel(menuPanel.transform, new Color(0f, 0f, 0f, 0.55f), null); strip.raycastTarget = false;
-            Place(strip.transform, new Vector2(0f, 0f), new Vector2(1f, 0.095f));
+            Place(strip.transform, new Vector2(0f, 0f), new Vector2(1f, BannerReserveH));
             bannerStripText = MakeText(menuPanel.transform, "Ads loading...", 20, TextAnchor.MiddleCenter);
             bannerStripText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); // ASCII diagnostics
             bannerStripText.color = new Color(1f, 0.9f, 0.6f); bannerStripText.raycastTarget = false;
-            Place(bannerStripText.transform, new Vector2(0.05f, 0.008f), new Vector2(0.95f, 0.088f));
+            Place(bannerStripText.transform, new Vector2(0.05f, 0.01f), new Vector2(0.95f, BannerReserveH - 0.01f));
 
-            // Bottom-left: ONLINE (room code) / MISSIONS / TOURNAMENT
-            // (weekly, Saturday 20:00 Phnom Penh). MISSIONS and
-            // TOURNAMENT both open the Progression panel (rank + daily
-            // missions + tournament leaderboard/prizes).
-            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 15, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.10f, 0.17f));
+            // Bottom row, all inside the band above the banner:
+            // ONLINE / MISSIONS / TOURNAMENT left, disclaimer+hint centre,
+            // Free Coins right. Equal button height, gaps between slots.
+            float botY0 = BottomBarY0 + 0.012f, botY1 = BottomBarY1 - 0.012f;
+            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 15, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.015f, botY0), new Vector2(0.145f, botY1));
             friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OnlineRoom.Open(); });
-            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 13, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.105f, 0.105f), new Vector2(0.185f, 0.17f));
+            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 13, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.155f, botY0), new Vector2(0.285f, botY1));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
-            tournamentButton = MakeButton(menuPanel.transform, "tournament", "TOURNAMENT", 160, 52, 13, new Color(0.75f, 0.45f, 0.05f)); Place(tournamentButton.transform, new Vector2(0.19f, 0.105f), new Vector2(0.275f, 0.17f));
+            tournamentButton = MakeButton(menuPanel.transform, "tournament", "TOURNAMENT", 160, 52, 13, new Color(0.75f, 0.45f, 0.05f)); Place(tournamentButton.transform, new Vector2(0.295f, botY0), new Vector2(0.435f, botY1));
             tournamentButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
 
             // Bottom-right: Free Coins. Opens the same GET FREE COINS
             // panel as the top coins bar (Watch Ad +5,000 / Invite /
             // Buy) — it used to fire WatchAdForCoins() directly, which
             // is a silent no-op where no ad is ready (WebGL), so the
-            // bar looked dead and no panel ever opened.
-            freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.68f, 0.105f), new Vector2(0.98f, 0.17f));
-            var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.74f, 0.05f), new Vector2(0.98f, 0.95f));
+            // bar looked dead and no panel ever opened. Label shrunk to
+            // the left so the +5,000 amount never overlaps it.
+            freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.705f, botY0), new Vector2(0.985f, botY1));
+            ShrinkButtonLabel(freeCoinsLobbyButton, new Vector2(0.04f, 0.16f), new Vector2(0.68f, 0.84f));
+            var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.70f, 0.05f), new Vector2(0.98f, 0.95f));
             freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
 
-            // v18 virtual-coins disclaimer (compliance), above the hint.
-            var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 14, TextAnchor.MiddleCenter);
+            // Centre of the bottom band: v18 virtual-coins disclaimer over
+            // the hint, both fully above the banner band.
+            var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 12, TextAnchor.MiddleCenter);
             disclaimer.color = new Color(1f, 0.9f, 0.6f); disclaimer.raycastTarget = false;
-            Place(disclaimer.transform, new Vector2(0.285f, 0.145f), new Vector2(0.65f, 0.178f));
-            var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 14, TextAnchor.MiddleCenter);
+            Place(disclaimer.transform, new Vector2(0.445f, BottomBarY0 + 0.042f), new Vector2(0.695f, BottomBarY1 - 0.004f));
+            var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 13, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
-            Place(hint.transform, new Vector2(0.285f, 0.10f), new Vector2(0.65f, 0.145f));
+            Place(hint.transform, new Vector2(0.445f, BottomBarY0 + 0.006f), new Vector2(0.695f, BottomBarY0 + 0.042f));
 
             selectedRoom = 0; GameManager.SetRoom(RoomNames[0], RoomEntries[0], RoomWins[0]); RefreshRoomUI();
         }
 
-        // Room CARDS: slots 0-3 of the one-row lobby (Neang 2026-12-13;
-        // mini-games share the row in slots 4-5). Name, entry, win/lose,
-        // two card faces and a chip; the selected card lights up and
-        // shows PLAY. 4 rooms (1K / 10K / 100K / 1M), win = 3x entry.
+        // One lobby card's shared skeleton, identical on all 6 cards so
+        // the row reads as one set (same slots, same PLAY position):
+        //   name 0.905-0.975 | entry pill 0.825-0.895 |
+        //   win/lose pill 0.735-0.815 (+win green / -lose pink) |
+        //   art 0.36-0.70 | PLAY 0.055-0.215.
+        // Returns the PLAY button; the caller wires its click. Khmer
+        // labels stay label pictures (entry / play) with preserveAspect,
+        // so they are never stretched.
+        Button BuildLobbyCardShell(Image card, GameObject nameLabel, string entryText, string winText, string loseText)
+        {
+            Place(nameLabel.transform, new Vector2(0.04f, 0.905f), new Vector2(0.96f, 0.975f));
+            var entryPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); entryPill.raycastTarget = false;
+            Place(entryPill.transform, new Vector2(0.06f, 0.825f), new Vector2(0.94f, 0.895f));
+            if (Kh)
+            {
+                var el = MakeLabel(entryPill.transform, "entry", "Entry", 18, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.04f, 0.08f), new Vector2(0.44f, 0.92f));
+                var num = MakeText(entryPill.transform, entryText, 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; num.color = new Color(1f, 0.85f, 0.4f); Place(num.transform, new Vector2(0.46f, 0f), new Vector2(0.97f, 1f));
+            }
+            else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 18, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
+            var wlPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); wlPill.raycastTarget = false;
+            Place(wlPill.transform, new Vector2(0.06f, 0.735f), new Vector2(0.94f, 0.815f));
+            var win = MakeText(wlPill.transform, winText, 17, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
+            var lose = MakeText(wlPill.transform, loseText, 17, TextAnchor.MiddleCenter); lose.fontStyle = FontStyle.Bold; lose.color = new Color(1f, 0.62f, 0.58f); Place(lose.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 0.5f));
+            var play = MakeButton(card.transform, "play", "PLAY", 190, 64, 24, new Color(0.95f, 0.65f, 0.05f));
+            Place(play.transform, new Vector2(0.09f, 0.055f), new Vector2(0.91f, 0.215f));
+            return play;
+        }
+
+        // Room CARDS: slots 0-3 of the one-row lobby; mini-games share
+        // the row in slots 4-5, all 6 the same size. Each card shows
+        // name, entry, win/lose, two card faces, a chip and its OWN
+        // PLAY button (tapping PLAY selects that room and opens the
+        // join panel; tapping the card body only selects). 4 rooms
+        // (1K / 10K / 100K / 1M), win = 3x entry, loss = -entry.
         void BuildRoomCards(Transform parent)
         {
             int n = RoomNames.Length;
@@ -792,9 +846,8 @@ namespace TienLen.UI
             for (int i = 0; i < n; i++)
             {
                 float x0 = LobbyRowX0 + i * LobbySlotStep;
-                // Themed rim + ornate corners: a panel in the room's
-                // table-trim colour, just larger than the card, sits
-                // behind it (green/blue/purple/gold per room; the
+                // Themed rim in the room's table-trim colour, just larger
+                // than the card (green/blue/purple/gold per room; the
                 // selected room's rim burns full-bright, RefreshRoomUI).
                 var rim = MakePanel(parent, ThemeTrim[i], Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
@@ -807,33 +860,27 @@ namespace TienLen.UI
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); });
                 roomButtons[i] = btn;
 
-                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 24, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.04f, 0.895f), new Vector2(0.96f, 0.98f));
-                if (Kh)
-                {
-                    var el = MakeLabel(cardImg.transform, "entry", "Entry", 19, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.05f, 0.825f), new Vector2(0.45f, 0.895f));
-                    var num = MakeText(cardImg.transform, FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; Place(num.transform, new Vector2(0.47f, 0.825f), new Vector2(0.96f, 0.895f));
-                }
-                else { var en = MakeText(cardImg.transform, Lang.Tr("Entry ") + FmtCoins(RoomEntries[i]), 19, TextAnchor.MiddleCenter); Place(en.transform, new Vector2(0.04f, 0.825f), new Vector2(0.96f, 0.895f)); }
-                var wl = MakeText(cardImg.transform, "+" + FmtCoins(RoomWins[i]) + " / -" + FmtCoins(RoomEntries[i]), 14, TextAnchor.MiddleCenter); Place(wl.transform, new Vector2(0.03f, 0.765f), new Vector2(0.97f, 0.825f));
+                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 26, TextAnchor.MiddleCenter);
+                nm.fontStyle = FontStyle.Bold; nm.color = ThemeBadgeText[i]; AddTextShadow(nm.gameObject);
+                var play = BuildLobbyCardShell(cardImg, nm.gameObject, FmtCoins(RoomEntries[i]),
+                    "+" + FmtCoins(RoomWins[i]), "-" + FmtCoins(RoomEntries[i]));
+                play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); OpenJoinTable(); });
+                roomPlayButtons[i] = play;
                 Card[] faces = { new Card(RoomFaceSuitA[i], RoomFaceStrengths[i]), new Card(RoomFaceSuitB[i], RoomFaceStrengths[i]) };
                 for (int f = 0; f < 2; f++)
                 {
                     var fsp = CardView.FaceSprite(faces[f]);
                     if (fsp != null)
                     {
-                        var fim = MakePanel(cardImg.transform, Color.white, fsp); fim.preserveAspect = true;
-                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.40f) : new Vector2(0.51f, 0.40f), f == 0 ? new Vector2(0.49f, 0.75f) : new Vector2(0.95f, 0.75f));
+                        var fim = MakePanel(cardImg.transform, Color.white, fsp); fim.preserveAspect = true; fim.raycastTarget = false;
+                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.36f) : new Vector2(0.51f, 0.36f), f == 0 ? new Vector2(0.49f, 0.70f) : new Vector2(0.95f, 0.70f));
                     }
                 }
                 if (chipSp != null)
                 {
-                    var cim = MakePanel(cardImg.transform, Color.white, chipSp); cim.preserveAspect = true;
-                    Place(cim.transform, new Vector2(0.32f, 0.24f), new Vector2(0.68f, 0.39f));
+                    var cim = MakePanel(cardImg.transform, Color.white, chipSp); cim.preserveAspect = true; cim.raycastTarget = false;
+                    Place(cim.transform, new Vector2(0.36f, 0.27f), new Vector2(0.64f, 0.39f));
                 }
-                var play = MakeButton(cardImg.transform, "play", "PLAY", 190, 60, 24, new Color(0.95f, 0.65f, 0.05f));
-                Place(play.transform, new Vector2(0.11f, 0.035f), new Vector2(0.89f, 0.20f));
-                play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenJoinTable(); });
-                roomPlayButtons[i] = play;
                 AddGoldCorners(cardImg.transform, 38f);
             }
         }
@@ -859,32 +906,34 @@ namespace TienLen.UI
             }
         }
 
-        // ---------- MINI-GAMES in the lobby row (Neang 2026-12-13) ----------
-        // Khmer Chess + Snooker sit in slots 3-4 of the SAME row as the
-        // Tien Len room cards (no separate Mini Games row anymore; the
-        // freed band below is reserved for ads). Same red card + gold
-        // rim, large game icon, name underneath. Dominoes was removed
-        // 2026-12-10 (Neang: delete it).
+        // ---------- MINI-GAMES in the lobby row ----------
+        // Khmer Chess + Snooker sit in slots 4-5 of the SAME row as the
+        // Tien Len room cards, same size and same skeleton (name, entry
+        // 0, +5,000 / -5,000, icon, PLAY). PLAY opens that module's own
+        // info panel first (how-to + PLAY); PLAY there starts the game.
         void BuildMiniGames(Transform parent)
         {
-            miniButtons = new Button[2];
+            miniButtons = new Button[2]; miniPlayButtons = new Button[2];
             string[] en = { "Khmer Chess", "Snooker" };
             string[] keys = { "ouk", "snooker" };
+            Color[] faces = { new Color(0.38f, 0.10f, 0.12f), new Color(0.04f, 0.34f, 0.18f) }; // Ouk maroon / Snooker felt green
             for (int i = 0; i < 2; i++)
             {
                 float x0 = LobbyRowX0 + (RoomNames.Length + i) * LobbySlotStep;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
-                var card = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
+                var card = MakePanel(parent, faces[i], Rounded);
                 Place(card.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
-                string icon = i == 0 ? "icon_ouk" : "icon_snooker";
-                var sp = LoadSprite("MiniGames", icon);
-                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.04f, 0.30f), new Vector2(0.96f, 0.97f)); }
                 var nm = MakeLabel(card.transform, keys[i], en[i], 22, TextAnchor.MiddleCenter);
                 SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
-                Place(nm.transform, new Vector2(0.04f, 0.05f), new Vector2(0.96f, 0.27f));
-                var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
+                var play = BuildLobbyCardShell(card, nm, "0", "+5,000", "-5,000");
                 int idx = i;
+                play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
+                miniPlayButtons[i] = play;
+                string icon = i == 0 ? "icon_ouk" : "icon_snooker";
+                var sp = LoadSprite("MiniGames", icon);
+                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.70f)); }
+                var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
                 miniButtons[i] = btn;
                 AddGoldCorners(card.transform, 38f);
@@ -1772,8 +1821,15 @@ namespace TienLen.UI
                 if (roomRimImages != null && i < roomRimImages.Length && roomRimImages[i] != null)
                     roomRimImages[i].color = i == selectedRoom ? ThemeTrim[i]
                         : new Color(ThemeTrim[i].r * 0.55f, ThemeTrim[i].g * 0.55f, ThemeTrim[i].b * 0.55f);
+                // PLAY stays visible on EVERY room card; the selected
+                // room's PLAY is full-bright, the others slightly dimmed.
                 if (roomPlayButtons != null && roomPlayButtons[i] != null)
-                    roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
+                {
+                    roomPlayButtons[i].gameObject.SetActive(true);
+                    var pbColors = roomPlayButtons[i].colors;
+                    pbColors.normalColor = i == selectedRoom ? Color.white : new Color(0.72f, 0.72f, 0.72f);
+                    roomPlayButtons[i].colors = pbColors;
+                }
             }
             menuPlayButton = roomPlayButtons != null && selectedRoom < roomPlayButtons.Length ? roomPlayButtons[selectedRoom] : null;
             if (roomLabel != null) roomLabel.text = Lang.Tr("Room: ") + GameManager.RoomName + Lang.Tr("   -   Win +") + FmtCoins(GameManager.WinReward) + Lang.Tr(" / Lose -") + FmtCoins(GameManager.EntryFee);
@@ -1965,14 +2021,13 @@ namespace TienLen.UI
             if (profileWinsText != null) profileWinsText.text = PlayerPrefs.GetInt("tienlen_wins", 0).ToString();
             if (profileLevelText != null) profileLevelText.text = Progression.RankProgressText();
             if (profileRecordText != null) profileRecordText.text = LifetimeRecordText();
-            // Account info in Profile: email, name (above), verified, coins, wins.
+            // Account info in Profile: email, name (above), coins, wins.
             if (profileEmailText != null)
                 profileEmailText.text = FirebaseServer.LoggedIn && FirebaseServer.Email != "" ? FirebaseServer.Email : "-";
-            if (profileVerifiedText != null)
+            if (profileAccountText != null)
             {
-                if (!FirebaseServer.LoggedIn) { profileVerifiedText.text = "Not logged in"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
-                else if (FirebaseServer.EmailVerified) { profileVerifiedText.text = "Verified"; profileVerifiedText.color = new Color(0.08f, 0.55f, 0.35f); }
-                else { profileVerifiedText.text = "! Not verified"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
+                if (!FirebaseServer.LoggedIn) { profileAccountText.text = "Not logged in"; profileAccountText.color = new Color(0.85f, 0.25f, 0.2f); }
+                else { profileAccountText.text = "Logged in"; profileAccountText.color = new Color(0.08f, 0.55f, 0.35f); }
             }
             if (profileLogoutButton != null) profileLogoutButton.interactable = FirebaseServer.LoggedIn;
         }
@@ -2060,14 +2115,14 @@ namespace TienLen.UI
             // Profile panel while typing the name, restore after.
             // (lift handled in Update via isFocused; legacy InputField
             // has no onSelect event)
-            // Account info: email + verified status + logout (gate returns).
+            // Account info: email + login status + logout (gate returns).
             profileEmailText = MakeText(profilePanel.transform, "-", 14, TextAnchor.MiddleCenter);
             profileEmailText.color = brown; profileEmailText.raycastTarget = false;
             profileEmailText.resizeTextForBestFit = true; profileEmailText.resizeTextMinSize = 10; profileEmailText.resizeTextMaxSize = 14;
             Place(profileEmailText.transform, new Vector2(0.035f, 0.215f), new Vector2(0.26f, 0.265f));
-            profileVerifiedText = MakeText(profilePanel.transform, "", 16, TextAnchor.MiddleCenter);
-            profileVerifiedText.fontStyle = FontStyle.Bold; profileVerifiedText.raycastTarget = false;
-            Place(profileVerifiedText.transform, new Vector2(0.035f, 0.165f), new Vector2(0.26f, 0.21f));
+            profileAccountText = MakeText(profilePanel.transform, "", 16, TextAnchor.MiddleCenter);
+            profileAccountText.fontStyle = FontStyle.Bold; profileAccountText.raycastTarget = false;
+            Place(profileAccountText.transform, new Vector2(0.035f, 0.165f), new Vector2(0.26f, 0.21f));
             profileLogoutButton = MakeButton(profilePanel.transform, "LOGOUT", 200, 54, 18, new Color(0.85f, 0.25f, 0.2f));
             Place(profileLogoutButton.transform, new Vector2(0.04f, 0.02f), new Vector2(0.25f, 0.085f));
             profileLogoutButton.onClick.AddListener(() => {
@@ -2849,8 +2904,19 @@ namespace TienLen.UI
 
             if (menuPanel != null && menuPanel.activeSelf)
             {
-                if (menuPlayButton != null && menuPlayButton.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(menuPlayButton.GetComponent<RectTransform>(), pos, null))
-                { lastManualTap = Time.time; OpenJoinTable(); }
+                // Every card's PLAY first (they sit on top of the cards):
+                // room PLAY selects that room then opens the join panel,
+                // mini-game PLAY opens its info panel.
+                bool playHit = false;
+                if (roomPlayButtons != null)
+                    for (int i = 0; i < roomPlayButtons.Length && !playHit; i++)
+                        if (roomPlayButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(roomPlayButtons[i].GetComponent<RectTransform>(), pos, null))
+                        { lastManualTap = Time.time; SelectRoom(i); OpenJoinTable(); playHit = true; }
+                if (!playHit && miniPlayButtons != null)
+                    for (int i = 0; i < miniPlayButtons.Length && !playHit; i++)
+                        if (miniPlayButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(miniPlayButtons[i].GetComponent<RectTransform>(), pos, null))
+                        { lastManualTap = Time.time; OpenMiniGame(i); playHit = true; }
+                if (playHit) { }
                 else if (lobbyPlayButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyPlayButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenJoinTable(); }
                 else if (lobbyExitButton != null && RectTransformUtility.RectangleContainsScreenPoint(lobbyExitButton.GetComponent<RectTransform>(), pos, null))
@@ -2873,17 +2939,17 @@ namespace TienLen.UI
                 { lastManualTap = Time.time; Progression.Open(); }
                 else if (freeCoinsLobbyButton != null && RectTransformUtility.RectangleContainsScreenPoint(freeCoinsLobbyButton.GetComponent<RectTransform>(), pos, null))
                 { lastManualTap = Time.time; OpenGetCoins(); }
-                else if (miniButtons != null)
+                else
                 {
-                    for (int i = 0; i < miniButtons.Length; i++)
-                        if (miniButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(miniButtons[i].GetComponent<RectTransform>(), pos, null))
-                        { lastManualTap = Time.time; OpenMiniGame(i); break; }
-                }
-                else if (roomButtons != null)
-                {
-                    for (int i = 0; i < RoomNames.Length; i++)
-                        if (roomButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(roomButtons[i].GetComponent<RectTransform>(), pos, null))
-                        { lastManualTap = Time.time; SelectRoom(i); break; }
+                    bool cardHit = false;
+                    if (miniButtons != null)
+                        for (int i = 0; i < miniButtons.Length && !cardHit; i++)
+                            if (miniButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(miniButtons[i].GetComponent<RectTransform>(), pos, null))
+                            { lastManualTap = Time.time; OpenMiniGame(i); cardHit = true; }
+                    if (!cardHit && roomButtons != null)
+                        for (int i = 0; i < RoomNames.Length && !cardHit; i++)
+                            if (roomButtons[i] != null && RectTransformUtility.RectangleContainsScreenPoint(roomButtons[i].GetComponent<RectTransform>(), pos, null))
+                            { lastManualTap = Time.time; SelectRoom(i); cardHit = true; }
                 }
                 return;
             }

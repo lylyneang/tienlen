@@ -214,7 +214,7 @@ namespace TienLen.Core
             if (room == null)
                 SetMessage(FirebaseServer.CanEnter
                     ? "Create a room and share the code, or join with a code."
-                    : "Login with a verified account first, then play online.");
+                    : "Login first, then play online.");
             RefreshUI();
         }
         void Start() { StartCoroutine(PollLoop()); }
@@ -248,7 +248,7 @@ namespace TienLen.Core
         bool ReadyToPlayOnline()
         {
             if (!FirebaseServer.CanEnter)
-            { SetMessage("Login with a verified account first, then play online."); return false; }
+            { SetMessage("Login first, then play online."); return false; }
             if (Application.internetReachability == NetworkReachability.NotReachable)
             { SetMessage("No internet. Online play needs internet."); return false; }
             // IdToken may be empty/stale after an offline start; every

@@ -1,5 +1,6 @@
 rules_version = '2';
-// Tien Len (project tien-len-5d6eb). Tightened 2026-12-20.
+// Tien Len (project tien-len-5d6eb). No email verification:
+// any signed-in account may play (users/rooms/tournament).
 // Honest limit: the game is client-authoritative (no Cloud Functions),
 // so a modified client can still lie about its own coins/wins/moves
 // within the bounds below. These rules stop other players' data being
@@ -7,9 +8,6 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function verified() {
-      return signedIn() && request.auth.token.email_verified == true;
-    }
     function owner() {
       return signedIn()
         && request.auth.token.email == 'samneang030508@gmail.com';
@@ -17,10 +15,10 @@ service cloud.firestore {
 
     // Account + coins. Own doc only (owner/admin panel: full access).
     match /users/{uid} {
-      allow read: if owner() || (verified() && request.auth.uid == uid);
+      allow read: if owner() || (signedIn() && request.auth.uid == uid);
       // 'banned' is set by the owner/admin only; a player write must
       // leave it exactly as it was (or absent).
-      allow create, update: if owner() || (verified()
+      allow create, update: if owner() || (signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(
              ['coins', 'checkinStreak', 'checkinLast', 'wins',
@@ -66,9 +64,9 @@ service cloud.firestore {
           && data.version is int && data.version >= 1
           && data.state is string && data.state.size() <= 2000;
       }
-      allow get: if verified() || owner();
+      allow get: if signedIn() || owner();
       allow list: if owner();
-      allow create: if verified()
+      allow create: if signedIn()
         && roomFieldsOk(request.resource.data)
         && request.resource.data.host == request.auth.uid
         && request.resource.data.status == 'waiting'
@@ -77,21 +75,21 @@ service cloud.firestore {
       // Update: a member of the room before or after the write (join
       // adds the writer, leaving-waiting removes them). Host cannot
       // change; version must step by exactly 1 per write.
-      allow update: if verified()
+      allow update: if signedIn()
         && roomFieldsOk(request.resource.data)
         && request.resource.data.host == resource.data.host
         && request.resource.data.version == resource.data.version + 1
         && (member(resource.data) || member(request.resource.data));
       allow delete: if owner()
-        || (verified() && resource.data.host == request.auth.uid);
+        || (signedIn() && resource.data.host == request.auth.uid);
     }
 
     // Weekly tournament (cycle ends Saturday 20:00 Asia/Phnom_Penh).
-    // Leaderboard is readable by verified players; each player writes
+    // Leaderboard is readable by signed-in players; each player writes
     // only their own doc. No email field (uid identifies the player).
     match /tournament/{uid} {
-      allow get, list: if verified() || owner();
-      allow create, update: if verified()
+      allow get, list: if signedIn() || owner();
+      allow create, update: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(
              ['name', 'uid', 'weekId', 'weekWins',

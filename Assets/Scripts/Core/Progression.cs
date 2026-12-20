@@ -360,7 +360,7 @@ namespace TienLen.Core
             if (!FirebaseServer.CanSync || string.IsNullOrEmpty(FirebaseServer.IdToken))
             {
                 myPrevPos = 0;
-                boardText.text = "Login with a verified account\nto see the leaderboard.";
+                boardText.text = "Login to see the leaderboard.";
                 Refresh();
                 yield break;
             }
@@ -378,7 +378,7 @@ namespace TienLen.Core
             if (string.IsNullOrEmpty(FirebaseServer.IdToken))
             {
                 fetching = false; myPrevPos = 0;
-                boardText.text = "Login with a verified account\nto see the leaderboard.";
+                boardText.text = "Login to see the leaderboard.";
                 Refresh();
                 yield break;
             }
