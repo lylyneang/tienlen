@@ -1903,8 +1903,8 @@ namespace TienLen.UI
             profileNameInput.onEndEdit.AddListener(SavePlayerName);
             // Landscape keyboard covers the bottom half: lift the whole
             // Profile panel while typing the name, restore after.
-            profileNameInput.onSelect.AddListener(_ => Place(profilePanel.transform, new Vector2(0.035f, 0.38f), new Vector2(0.965f, 1.29f)));
-            profileNameInput.onDeselect.AddListener(_ => Place(profilePanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f)));
+            // (lift handled in Update via isFocused; legacy InputField
+            // has no onSelect event)
             // Account info: email + verified status + logout (gate returns).
             profileEmailText = MakeText(profilePanel.transform, "-", 14, TextAnchor.MiddleCenter);
             profileEmailText.color = brown; profileEmailText.raycastTarget = false;
@@ -2494,6 +2494,15 @@ namespace TienLen.UI
         void Update()
         {
             RefreshBannerGate(); // v16: enforce the banner gate every frame
+            // Profile name typing: lift panel above landscape keyboard.
+            if (profilePanel != null && profilePanel.activeSelf && profileNameInput != null)
+            {
+                bool typing = profileNameInput.isFocused;
+                var rt = (RectTransform)profilePanel.transform;
+                float wantY = typing ? 0.38f : 0.045f;
+                if (Mathf.Abs(rt.anchorMin.y - wantY) > 0.001f)
+                    Place(profilePanel.transform, new Vector2(0.035f, wantY), new Vector2(0.965f, wantY + 0.91f));
+            }
             // v13: keep the ads diagnostics live (Settings status line +
             // lobby banner-strip placeholder), twice a second.
             adsDiagTimer -= Time.deltaTime;
