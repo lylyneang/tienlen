@@ -34,6 +34,15 @@ namespace TienLen.Core
         // offline; lookup on refresh corrects it when back online.
         public static bool CanEnter { get { return CanSync; } }
         public static string Email { get { return Instance != null ? Instance.email : ""; } }
+        // For OnlineRoom (Firestore rooms/{code} REST calls).
+        public static string Uid { get { return Instance != null ? Instance.uid : ""; } }
+        public static string IdToken { get { return Instance != null ? Instance.idToken : ""; } }
+        public static string ApiKeyPublic { get { return ApiKey; } }
+        public static string ProjectIdPublic { get { return ProjectId; } }
+        public static IEnumerator EnsureFreshToken()
+        {
+            if (Instance != null) yield return Instance.EnsureToken();
+        }
 
         // Khmer is shown ONLY as pre-shaped label images (login_kh_*):
         // legacy Unity Text breaks Khmer subscripts (user screenshot).

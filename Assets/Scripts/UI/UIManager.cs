@@ -7,7 +7,7 @@ namespace TienLen.UI
     // V16 look (Neang's design, from his 3 reference screens, drawn our way):
     // LOBBY - wood background, big teal diamond, top bar (player avatar +
     // level, Store / Check-in / No Ads, coins + "+"), a row of room CARDS
-    // (FUN / PRO / VIP with entry, card faces and a chip, PLAY on the
+    // (FUN / VIP / LEGEND with entry, card faces and a chip, PLAY on the
     // selected card), Friend / Inbox bottom-left, Free Coins + Settings
     // bottom-right.
     // JOIN TABLE panel - cream card: Variant arrows, "4 players", one
@@ -86,14 +86,19 @@ namespace TienLen.UI
         private float adsDiagTimer;
         private Image musicStateImg, soundStateImg, energyStateImg, cardTypeValueImg, langValueImg;
         private Image roomLabelImg, turnImg, gameOverImg, menuCoinChip;
+        // Special GOLD TABLE theme (highest room, 1M): refs to the table
+        // background / trim / felt so ApplyTableTheme can re-tint them.
+        private Image tableBgImg, tableTrimImg, tableFeltImg, tableFeltInnerImg;
+        private bool tableFeltIsSprite;
+        private GameObject goldTableBadge;
         private Button[] roomButtons; private Button[] roomPlayButtons; private Image[] roomCardImages;
-        // One-row lobby (Neang 2026-12-13): the 5 Tien Len room cards and
-        // the 2 mini-game cards share a single row of 7. Slot i starts at
+        // One-row lobby (Neang 2026-12-13): the 3 Tien Len room cards and
+        // the 2 mini-game cards share a single row of 5, centred. Slot i starts at
         // LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
         // and spans LobbyRowY0..LobbyRowY1 (canvas fractions).
         private const float LobbyCardW = 0.1269f;
         private const float LobbySlotStep = 0.1389f; // card width + gap
-        private const float LobbyRowX0 = 0.02f;
+        private const float LobbyRowX0 = 0.1588f; // centres the 5-card row: (1 - (4*step + cardW)) / 2
         private const float LobbyRowY0 = 0.315f;
         private const float LobbyRowY1 = 0.775f;
         // The band under the row (y ~0.185-0.26, where the old Mini Games
@@ -130,13 +135,19 @@ namespace TienLen.UI
         private GameObject todayTag;
         private static readonly string[] AvatarNames = { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
         private static readonly int[] CheckinRewards = { 1000, 2500, 5000, 10000, 25000, 50000, 100000 };
-        // V21 new economy: 5 room tiers, entry fee, win = 3x entry.
-        private static readonly string[] RoomNames = { "Fun", "Pro", "VIP", "ELITE", "LEGEND" };
-        private static readonly int[] RoomEntries = { 1000, 10000, 50000, 200000, 1000000 };
-        private static readonly int[] RoomWins = { 3000, 30000, 150000, 600000, 3000000 };
-        private static readonly int[] RoomFaceStrengths = { 3, 7, 13, 14, 15 }; // 3, 7, K, A, 2
-        private static readonly Suit[] RoomFaceSuitA = { Suit.Spades, Suit.Diamonds, Suit.Spades, Suit.Spades, Suit.Spades };
-        private static readonly Suit[] RoomFaceSuitB = { Suit.Clubs, Suit.Hearts, Suit.Hearts, Suit.Hearts, Suit.Hearts };
+        // Rooms (Neang 2026-12-20): only 3 coin rooms - 1K / 50K / 1M
+        // (the old 10K and 200K rooms are removed). Win = 3x entry.
+        // The 1M LEGEND room is the special GOLD TABLE (see ApplyTableTheme).
+        private static readonly string[] RoomNames = { "Fun", "VIP", "LEGEND" };
+        private static readonly int[] RoomEntries = { 1000, 50000, 1000000 };
+        private static readonly int[] RoomWins = { 3000, 150000, 3000000 };
+        private static readonly int[] RoomFaceStrengths = { 3, 13, 15 }; // 3, K, 2
+        private static readonly Suit[] RoomFaceSuitA = { Suit.Spades, Suit.Spades, Suit.Spades };
+        private static readonly Suit[] RoomFaceSuitB = { Suit.Clubs, Suit.Hearts, Suit.Hearts };
+        // Khmer room-line label images keep their original file numbers
+        // (kh_roomline0 = Fun 1K, kh_roomline2 = VIP 50K,
+        // kh_roomline4 = LEGEND 1M), so map room index -> image number.
+        private static readonly int[] RoomLabelLines = { 0, 2, 4 };
         private static Sprite FrameSprite(string name) { return LoadSprite("Frames", name); }
         private float lastManualTap = -10f;
         private GameObject menuPanel, gameOverPanel, joinPanel;
@@ -382,6 +393,7 @@ namespace TienLen.UI
             // Background: wood art (fallback: blue gradient)
             var wood = ArtSprite("wood");
             var bg = MakePanel(canvasGo.transform, Color.white, wood != null ? wood : BlueGradient); Place(bg.transform, Vector2.zero, Vector2.one);
+            tableBgImg = bg;
 
             // Table: diamond felt (a square panel rotated 45 degrees, Khmer-
             // pattern felt art). Fallback: the old green ovals.
@@ -391,17 +403,20 @@ namespace TienLen.UI
             Place(goldDiamond.transform, new Vector2(0.322f, 0.185f), new Vector2(0.678f, 0.815f));
             goldDiamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
             goldDiamond.raycastTarget = false;
+            tableTrimImg = goldDiamond;
             var feltSp = ArtSprite("felt");
             if (feltSp != null)
             {
                 var diamond = MakePanel(canvasGo.transform, Color.white, feltSp);
                 Place(diamond.transform, new Vector2(0.33125f, 0.20f), new Vector2(0.66875f, 0.80f)); // centred square, fully on screen
                 diamond.transform.localRotation = Quaternion.Euler(0, 0, 45);
+                tableFeltImg = diamond; tableFeltIsSprite = true;
             }
             else
             {
                 var felt = MakePanel(canvasGo.transform, new Color(0.03f, 0.36f, 0.15f), Circle); Place(felt.transform, new Vector2(0.17f, 0.15f), new Vector2(0.83f, 0.87f));
                 var feltInner = MakePanel(canvasGo.transform, new Color(0.05f, 0.46f, 0.2f), Circle); Place(feltInner.transform, new Vector2(0.20f, 0.19f), new Vector2(0.80f, 0.83f));
+                tableFeltImg = felt; tableFeltInnerImg = feltInner; tableFeltIsSprite = false;
             }
 
             opponentsText = MakeText(canvasGo.transform, "", 16, TextAnchor.UpperRight); Place(opponentsText.transform, new Vector2(0.68f, 0.915f), new Vector2(0.99f, 0.985f));
@@ -422,6 +437,15 @@ namespace TienLen.UI
             tableExitButton = MakeButton(canvasGo.transform, "exit", "Exit", 90, 48, 15, new Color(0.55f, 0.22f, 0.16f));
             Place(tableExitButton.transform, new Vector2(0.943f - safeRightPad, 0.905f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.98f - safeTopPad));
             tableExitButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; EndMatchSet(); if (Game != null) Game.StopGame(); menuPanel.SetActive(true); RefreshAll(); });
+
+            // GOLD TABLE badge: only on the special 1M room's table
+            // (ApplyTableTheme shows/hides it). English label, gold on dark.
+            var gtb = MakePanel(canvasGo.transform, new Color(0.16f, 0.11f, 0.02f, 0.92f), Rounded); gtb.raycastTarget = false;
+            Place(gtb.transform, new Vector2(0.845f - safeRightPad, 0.84f - safeTopPad), new Vector2(0.995f - safeRightPad, 0.895f - safeTopPad));
+            var gtbText = MakeText(gtb.transform, "GOLD TABLE", 20, TextAnchor.MiddleCenter);
+            gtbText.fontStyle = FontStyle.Bold; gtbText.color = new Color(1f, 0.84f, 0.25f); gtbText.raycastTarget = false;
+            Place(gtbText.transform, Vector2.zero, Vector2.one);
+            goldTableBadge = gtb.gameObject; goldTableBadge.SetActive(false);
 
             messageText = MakeText(canvasGo.transform, "", 22, TextAnchor.MiddleCenter); Place(messageText.transform, new Vector2(0.30f, 0.74f), new Vector2(0.70f, 0.84f));
             // Live match-set tally (O5): same format as Snooker / Ouk,
@@ -656,10 +680,10 @@ namespace TienLen.UI
             Place(bannerStripText.transform, new Vector2(0.05f, 0.008f), new Vector2(0.95f, 0.088f));
 
             // Bottom-left: Friend / Inbox (placeholders with an honest message)
-            friendButton = MakeButton(menuPanel.transform, "friend", "Friend", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.115f, 0.17f));
-            friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoFriend(); });
-            inboxButton = MakeButton(menuPanel.transform, "inbox", "Inbox", 150, 52, 17, new Color(0.30f, 0.36f, 0.48f)); Place(inboxButton.transform, new Vector2(0.125f, 0.105f), new Vector2(0.22f, 0.17f));
-            inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; DoInbox(); });
+            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 17, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.02f, 0.105f), new Vector2(0.115f, 0.17f));
+            friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OnlineRoom.Open(); });
+            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 15, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.125f, 0.105f), new Vector2(0.22f, 0.17f));
+            inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
 
             // Bottom-right: Free Coins. Opens the same GET FREE COINS
             // panel as the top coins bar (Watch Ad +5,000 / Invite /
@@ -681,22 +705,22 @@ namespace TienLen.UI
             selectedRoom = 0; GameManager.SetRoom(RoomNames[0], RoomEntries[0], RoomWins[0]); RefreshRoomUI();
         }
 
-        // Room CARDS: slots 0-4 of the one-row lobby (Neang 2026-12-13,
-        // mini-games share the row in slots 5-6). Name, entry, win/lose,
+        // Room CARDS: slots 0-2 of the one-row lobby (Neang 2026-12-13;
+        // mini-games share the row in slots 3-4). Name, entry, win/lose,
         // two card faces and a chip; the selected card lights up and
-        // shows PLAY. V21 new economy: 5 tiers, win = 3x entry.
+        // shows PLAY. 3 rooms (1K / 50K / 1M), win = 3x entry.
         void BuildRoomCards(Transform parent)
         {
             int n = RoomNames.Length;
             roomButtons = new Button[n]; roomPlayButtons = new Button[n]; roomCardImages = new Image[n];
-            string[] names = { "FUN", "PRO", "VIP", "ELITE", "LEGEND" };
             var chipSp = ArtSprite("chip");
             for (int i = 0; i < n; i++)
             {
                 float x0 = LobbyRowX0 + i * LobbySlotStep;
                 // Gold rim + ornate corners (Luxury mockup): a gold panel
                 // just larger than the card sits behind it.
-                var rim = MakePanel(parent, new Color(0.85f, 0.68f, 0.25f), Rounded); rim.raycastTarget = false;
+                bool goldRoom = i == n - 1; // 1M LEGEND = special GOLD TABLE
+                var rim = MakePanel(parent, goldRoom ? new Color(1f, 0.84f, 0.25f) : new Color(0.85f, 0.68f, 0.25f), Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
                 var cardImg = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
                 Place(cardImg.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
@@ -706,7 +730,7 @@ namespace TienLen.UI
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); });
                 roomButtons[i] = btn;
 
-                var nm = MakeText(cardImg.transform, names[i], 28, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.04f, 0.895f), new Vector2(0.96f, 0.98f));
+                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 28, TextAnchor.MiddleCenter); nm.fontStyle = FontStyle.Bold; Place(nm.transform, new Vector2(0.04f, 0.895f), new Vector2(0.96f, 0.98f));
                 if (Kh)
                 {
                     var el = MakeLabel(cardImg.transform, "entry", "Entry", 19, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.05f, 0.825f), new Vector2(0.45f, 0.895f));
@@ -759,7 +783,7 @@ namespace TienLen.UI
         }
 
         // ---------- MINI-GAMES in the lobby row (Neang 2026-12-13) ----------
-        // Khmer Chess + Snooker sit in slots 5-6 of the SAME row as the
+        // Khmer Chess + Snooker sit in slots 3-4 of the SAME row as the
         // Tien Len room cards (no separate Mini Games row anymore; the
         // freed band below is reserved for ads). Same red card + gold
         // rim, large game icon, name underneath. Dominoes was removed
@@ -771,7 +795,7 @@ namespace TienLen.UI
             string[] keys = { "ouk", "snooker" };
             for (int i = 0; i < 2; i++)
             {
-                float x0 = LobbyRowX0 + (5 + i) * LobbySlotStep;
+                float x0 = LobbyRowX0 + (RoomNames.Length + i) * LobbySlotStep;
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
                 var card = MakePanel(parent, new Color(0.30f, 0.06f, 0.07f), Rounded);
@@ -1315,6 +1339,7 @@ namespace TienLen.UI
         }
         public void RecordMatchGame(bool won, bool isDraw)
         {
+            Progression.OnGameFinished(won, isDraw); // missions + weekly tournament
             if (isDraw)
             {
                 // A draw counts as a played game with no win/loss, and
@@ -1646,6 +1671,7 @@ namespace TienLen.UI
 
         void SelectRoom(int i)
         {
+            if (i < 0 || i >= RoomNames.Length) i = 0; // never a broken room index
             selectedRoom = i;
             GameManager.SetRoom(RoomNames[i], RoomEntries[i], RoomWins[i]);
             if (menuMessageText != null) menuMessageText.text = "";
@@ -1653,18 +1679,41 @@ namespace TienLen.UI
         }
         void RefreshRoomUI()
         {
+            if (selectedRoom < 0 || selectedRoom >= RoomNames.Length) selectedRoom = 0;
             int n = RoomNames.Length;
             for (int i = 0; i < n; i++)
             {
-                if (roomCardImages != null && roomCardImages[i] != null)
-                    roomCardImages[i].color = i == selectedRoom ? new Color(0.58f, 0.13f, 0.11f) : new Color(0.30f, 0.06f, 0.07f); // red/gold theme: bright red when selected, dark red otherwise (was teal)
+                if (roomCardImages != null && i < roomCardImages.Length && roomCardImages[i] != null)
+                    roomCardImages[i].color = i == n - 1
+                        ? (i == selectedRoom ? new Color(0.45f, 0.32f, 0.05f) : new Color(0.28f, 0.20f, 0.04f)) // GOLD TABLE room: dark gold
+                        : (i == selectedRoom ? new Color(0.58f, 0.13f, 0.11f) : new Color(0.30f, 0.06f, 0.07f)); // red/gold theme: bright red when selected, dark red otherwise (was teal)
                 if (roomPlayButtons != null && roomPlayButtons[i] != null)
                     roomPlayButtons[i].gameObject.SetActive(i == selectedRoom);
             }
-            menuPlayButton = roomPlayButtons != null ? roomPlayButtons[selectedRoom] : null;
+            menuPlayButton = roomPlayButtons != null && selectedRoom < roomPlayButtons.Length ? roomPlayButtons[selectedRoom] : null;
             if (roomLabel != null) roomLabel.text = Lang.Tr("Room: ") + GameManager.RoomName + Lang.Tr("   -   Win +") + FmtCoins(GameManager.WinReward) + Lang.Tr(" / Lose -") + FmtCoins(GameManager.EntryFee);
-            if (roomLabelImg != null) roomLabelImg.sprite = LabelSprite("roomline" + selectedRoom);
+            if (roomLabelImg != null) roomLabelImg.sprite = LabelSprite("roomline" + RoomLabelLines[selectedRoom]);
+            ApplyTableTheme();
             if (joinVariantText != null) joinVariantText.text = GameManager.RoomName;
+        }
+
+        // Special GOLD TABLE theme for the highest room (1M LEGEND):
+        // dark gold-tinted table background, brighter gold trim, gold/dark
+        // felt and the GOLD TABLE badge. Other rooms keep the normal
+        // wood + green felt look. Called on every room change and again
+        // when a game starts, so the table always matches the room.
+        void ApplyTableTheme()
+        {
+            bool gold = selectedRoom == RoomEntries.Length - 1;
+            if (tableBgImg != null) tableBgImg.color = gold ? new Color(0.38f, 0.27f, 0.10f) : Color.white;
+            if (tableTrimImg != null) tableTrimImg.color = gold ? new Color(1f, 0.84f, 0.25f) : new Color(0.85f, 0.65f, 0.15f);
+            if (tableFeltImg != null)
+                tableFeltImg.color = tableFeltIsSprite
+                    ? (gold ? new Color(0.92f, 0.70f, 0.22f) : Color.white) // tint the green felt art gold/dark
+                    : (gold ? new Color(0.45f, 0.34f, 0.08f) : new Color(0.03f, 0.36f, 0.15f));
+            if (tableFeltInnerImg != null)
+                tableFeltInnerImg.color = gold ? new Color(0.62f, 0.47f, 0.12f) : new Color(0.05f, 0.46f, 0.2f);
+            if (goldTableBadge != null) goldTableBadge.SetActive(gold);
         }
 
         // ---------- lobby button actions (shared by clicks + fallback taps) ----------
@@ -1706,7 +1755,7 @@ namespace TienLen.UI
                     if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("No ad ready, try again", "គ្មានពាណិជ្ជកម្មទេ - សាកម្តងទៀត");
                     return;
                 }
-                CoinWallet.Add(5000); RefreshAll();
+                CoinWallet.Add(5000); Progression.OnAdWatched(); RefreshAll();
                 if (checkinPanel != null && checkinPanel.activeSelf) RefreshCheckinPanel();
                 if (menuMessageText != null) menuMessageText.text = Lang.Tr("+5,000 coins!", "+5,000 កាក់!");
                 if (getCoinsStatusText != null) getCoinsStatusText.text = Lang.Tr("+5,000 coins!", "+5,000 កាក់!");
@@ -1808,7 +1857,7 @@ namespace TienLen.UI
             ApplyProfileVisuals();
             if (profileCoinText != null) profileCoinText.text = FmtCoins(CoinWallet.Balance);
             if (profileWinsText != null) profileWinsText.text = PlayerPrefs.GetInt("tienlen_wins", 0).ToString();
-            if (profileLevelText != null) profileLevelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
+            if (profileLevelText != null) profileLevelText.text = Progression.RankProgressText();
             if (profileRecordText != null) profileRecordText.text = LifetimeRecordText();
             // Account info in Profile: email, name (above), verified, coins, wins.
             if (profileEmailText != null)
@@ -2182,6 +2231,7 @@ namespace TienLen.UI
                 return;
             }
             if (menuMessageText != null) menuMessageText.text = "";
+            ApplyTableTheme(); // GOLD TABLE theme when the 1M room is chosen
             menuPanel.SetActive(false);
             StartMatchSet("tienlen", MatchLenPref("tienlen"));
             Game.StartNewGame();
@@ -2782,7 +2832,7 @@ namespace TienLen.UI
             RefreshTienlenTally();
             if (menuCoinText != null) menuCoinText.text = Lang.Tr("Coins: ", "") + FmtCoins(CoinWallet.Balance);
             if (getCoinsBalanceText != null) getCoinsBalanceText.text = Lang.Tr("Coins: ", "សមតុល្យកាក់៖ ") + FmtCoins(CoinWallet.Balance);
-            if (levelText != null) levelText.text = "Lv " + (1 + PlayerPrefs.GetInt("tienlen_wins", 0) / 10);
+            if (levelText != null) levelText.text = Progression.RankName();
             for (int i = 0; i < 3; i++) if (seatCoinTexts[i] != null) seatCoinTexts[i].text = FmtCoins(botCoins[i]);
             if (Game != null && Game.Players.Count == 4)
             {

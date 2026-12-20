@@ -1,0 +1,955 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+using UnityEngine.UI;
+using TienLen.Game;
+
+namespace TienLen.Core
+{
+    // Online play (turn-based) over Firestore REST, no SDK.
+    // One document per room: rooms/{code}
+    //   host    string  uid of the host
+    //   status  string  waiting / playing / finished
+    //   players string  "uid:name;uid:name;..."  (bots: uid "bot_1".."bot_3")
+    //   turn    int     seat index whose turn it is
+    //   version int     bumped on every write; clients re-check it before
+    //                   writing so a stale client does not overwrite a move
+    //   state   string  hands/table/passes/finished, see EncodeState
+    //   updatedAt timestamp
+    // Clients poll the room every 2 seconds. The host client also plays
+    // the bot seats. Winner (first empty hand) gets +3000 coins locally
+    // via CoinWallet (which then syncs through FirebaseServer as usual).
+    // Integration: call OnlineRoom.Open() from a lobby button. That is all.
+    public class OnlineRoom : MonoBehaviour
+    {
+        static OnlineRoom instance;
+
+        public static void Open()
+        {
+            if (instance == null)
+            {
+                var go = new GameObject("OnlineRoom");
+                instance = go.AddComponent<OnlineRoom>();
+                DontDestroyOnLoad(go);
+            }
+            instance.Show();
+        }
+
+        // ---------------- room model ----------------
+        class Room
+        {
+            public string Code = "", Host = "", Status = "waiting", PlayersRaw = "";
+            public int Turn = 0, Version = 0;
+            public string UpdatedAt = "";
+            public List<string> Uids = new List<string>();
+            public List<string> Names = new List<string>();
+            // game state
+            public List<List<Card>> Hands = new List<List<Card>>();
+            public List<Card> Table = new List<Card>();
+            public int LastPlayer = -1;
+            public List<int> Passed = new List<int>();   // seats passed this round
+            public List<int> Finished = new List<int>(); // seats in finish order
+            public bool FirstTurn = true;                // must include 3 of Spades
+
+            public void ParsePlayers()
+            {
+                Uids.Clear(); Names.Clear();
+                if (string.IsNullOrEmpty(PlayersRaw)) return;
+                foreach (var part in PlayersRaw.Split(';'))
+                {
+                    if (part.Length == 0) continue;
+                    int i = part.IndexOf(':');
+                    Uids.Add(i < 0 ? part : part.Substring(0, i));
+                    Names.Add(i < 0 ? "Player" : part.Substring(i + 1));
+                }
+            }
+            public void BuildPlayersRaw()
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < Uids.Count; i++)
+                {
+                    if (i > 0) sb.Append(';');
+                    sb.Append(Uids[i]).Append(':').Append(Names[i]);
+                }
+                PlayersRaw = sb.ToString();
+            }
+            public bool IsBot(int seat)
+            {
+                return seat >= 0 && seat < Uids.Count && Uids[seat].StartsWith("bot_");
+            }
+            // state = hand0|hand1|hand2|hand3 # table # last # passed # finished # first
+            // a card id is Card.Strength (0..51); lists are comma separated.
+            public string EncodeState()
+            {
+                var sb = new StringBuilder();
+                for (int s = 0; s < 4; s++)
+                {
+                    if (s > 0) sb.Append('|');
+                    if (s < Hands.Count) sb.Append(Ids(Hands[s]));
+                }
+                sb.Append('#').Append(Ids(Table));
+                sb.Append('#').Append(LastPlayer);
+                sb.Append('#').Append(string.Join(",", Passed.Select(x => x.ToString()).ToArray()));
+                sb.Append('#').Append(string.Join(",", Finished.Select(x => x.ToString()).ToArray()));
+                sb.Append('#').Append(FirstTurn ? "1" : "0");
+                return sb.ToString();
+            }
+            public void ParseState(string state)
+            {
+                Hands.Clear(); Table = new List<Card>(); LastPlayer = -1;
+                Passed.Clear(); Finished.Clear(); FirstTurn = true;
+                if (string.IsNullOrEmpty(state)) return;
+                var parts = state.Split('#');
+                var handParts = parts[0].Split('|');
+                for (int s = 0; s < handParts.Length && s < 4; s++)
+                    Hands.Add(ParseIds(handParts[s]));
+                if (parts.Length > 1) Table = ParseIds(parts[1]);
+                if (parts.Length > 2) int.TryParse(parts[2], out LastPlayer);
+                if (parts.Length > 3) Passed = ParseInts(parts[3]);
+                if (parts.Length > 4) Finished = ParseInts(parts[4]);
+                if (parts.Length > 5) FirstTurn = parts[5] == "1";
+            }
+            static string Ids(List<Card> cards)
+            {
+                if (cards == null || cards.Count == 0) return "";
+                return string.Join(",", cards.Select(c => c.Strength.ToString()).ToArray());
+            }
+            static List<Card> ParseIds(string s)
+            {
+                var list = new List<Card>();
+                if (string.IsNullOrEmpty(s)) return list;
+                foreach (var t in s.Split(','))
+                {
+                    int id;
+                    if (int.TryParse(t, out id) && id >= 0 && id < 52)
+                        list.Add(new Card((Suit)(id % 4), id / 4 + 3));
+                }
+                list.Sort();
+                return list;
+            }
+            static List<int> ParseInts(string s)
+            {
+                var list = new List<int>();
+                if (string.IsNullOrEmpty(s)) return list;
+                foreach (var t in s.Split(','))
+                {
+                    int n;
+                    if (int.TryParse(t, out n)) list.Add(n);
+                }
+                return list;
+            }
+        }
+
+        Room room;                 // last known room snapshot (null = not in a room)
+        readonly HashSet<int> selected = new HashSet<int>(); // card ids in my hand
+        bool busy = false;         // a request is in flight
+        bool botScheduled = false;
+        string handSig = "";
+        string message = "";
+
+        GameObject panel, handRow;
+        Text titleText, statusText, playersText, tableText;
+        InputField codeInput;
+        Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn;
+
+        string MyUid { get { return FirebaseServer.Uid; } }
+        int MySeat
+        {
+            get { return room == null ? -1 : room.Uids.IndexOf(MyUid); }
+        }
+        bool IsHost { get { return room != null && room.Host == MyUid && MyUid != ""; } }
+        string FsUrl(string code)
+        {
+            return "https://firestore.googleapis.com/v1/projects/" + FirebaseServer.ProjectIdPublic +
+                   "/databases/(default)/documents/rooms/" + code;
+        }
+        string MyName()
+        {
+            string n = PlayerPrefs.GetString("tienlen_name", "").Trim();
+            if (n == "")
+            {
+                string em = FirebaseServer.Email;
+                int at = em.IndexOf('@');
+                n = at > 0 ? em.Substring(0, at) : "Player";
+            }
+            return Sanitize(n);
+        }
+        static string Sanitize(string s)
+        {
+            // Names live inside "uid:name;..." so strip the separators.
+            var sb = new StringBuilder();
+            foreach (char c in (s ?? ""))
+                if (c != ';' && c != ':' && c != '|' && c != '#' && c != '"' && c != '\\') sb.Append(c);
+            string r = sb.ToString().Trim();
+            if (r.Length > 16) r = r.Substring(0, 16);
+            return r == "" ? "Player" : r;
+        }
+
+        // ---------------- lifecycle / polling ----------------
+        void Awake() { BuildUI(); }
+        void Show()
+        {
+            FirebaseServer.ApplyOrientation(false); // landscape, like the game
+            panel.SetActive(true);
+            if (room == null)
+                SetMessage(FirebaseServer.CanEnter
+                    ? "Create a room and share the code, or join with a code."
+                    : "Login with a verified account first, then play online.");
+            RefreshUI();
+        }
+        void Start() { StartCoroutine(PollLoop()); }
+        IEnumerator PollLoop()
+        {
+            while (true)
+            {
+                yield return new WaitForSeconds(2f);
+                if (room != null && !busy)
+                    yield return FetchAndApply(room.Code, false);
+            }
+        }
+
+        // ---------------- actions (buttons) ----------------
+        public void OnCreate() { if (!busy) StartCoroutine(CreateCo()); }
+        public void OnJoin() { if (!busy) StartCoroutine(JoinCo()); }
+        public void OnStart() { if (!busy) StartCoroutine(StartCo()); }
+        public void OnLeave() { if (!busy) StartCoroutine(LeaveCo()); }
+        public void OnPlay() { if (!busy) StartCoroutine(PlayCo(MySeat, SelectedCards(), true)); }
+        public void OnPass() { if (!busy) StartCoroutine(PassCo(MySeat, true)); }
+        public void OnClose() { panel.SetActive(false); }
+
+        bool ReadyToPlayOnline()
+        {
+            if (!FirebaseServer.CanEnter)
+            { SetMessage("Login with a verified account first, then play online."); return false; }
+            if (Application.internetReachability == NetworkReachability.NotReachable)
+            { SetMessage("No internet. Online play needs internet."); return false; }
+            if (string.IsNullOrEmpty(FirebaseServer.IdToken))
+            { SetMessage("Connecting... wait a moment and try again."); return false; }
+            return true;
+        }
+
+        IEnumerator CreateCo()
+        {
+            if (!ReadyToPlayOnline()) yield break;
+            busy = true; SetMessage("Creating room...");
+            yield return FirebaseServer.EnsureFreshToken();
+            const string chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
+            var rng = new System.Random();
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < 6; i++) sb.Append(chars[rng.Next(chars.Length)]);
+                string code = sb.ToString();
+                Room existing = null; bool ok = false;
+                yield return Fetch(code, (r, success) => { existing = r; ok = success; });
+                if (!ok) { SetMessage("Could not create room. Check internet and try again."); busy = false; RefreshUI(); yield break; }
+                if (existing != null) continue; // code taken, try another
+                var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
+                r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.BuildPlayersRaw();
+                bool saved = false;
+                yield return Patch(r2, s => saved = s);
+                if (saved)
+                {
+                    room = r2; selected.Clear();
+                    SetMessage("Room " + code + " created. Share the code, then tap START.");
+                }
+                else SetMessage("Could not create room. Check internet and try again.");
+                busy = false; RefreshUI(); yield break;
+            }
+            SetMessage("Could not create room. Try again.");
+            busy = false; RefreshUI();
+        }
+
+        IEnumerator JoinCo()
+        {
+            if (!ReadyToPlayOnline()) yield break;
+            string code = (codeInput.text ?? "").Trim().ToUpperInvariant();
+            if (code.Length != 6) { SetMessage("Enter the 6-letter room code."); yield break; }
+            busy = true; SetMessage("Joining room " + code + "...");
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(code, (x, success) => { r = x; ok = success; });
+            if (!ok) { SetMessage("Could not join. Check internet and try again."); busy = false; RefreshUI(); yield break; }
+            if (r == null) { SetMessage("Room " + code + " not found."); busy = false; RefreshUI(); yield break; }
+            if (r.Uids.Contains(MyUid))
+            {
+                room = r; selected.Clear();
+                SetMessage("Back in room " + code + ".");
+                busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
+            }
+            if (r.Status != "waiting") { SetMessage("That game already started."); busy = false; RefreshUI(); yield break; }
+            if (r.Uids.Count >= 4) { SetMessage("Room is full (4 players)."); busy = false; RefreshUI(); yield break; }
+            r.Uids.Add(MyUid); r.Names.Add(MyName()); r.BuildPlayersRaw(); r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s);
+            if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Wait for the host to START."); }
+            else SetMessage("Could not join. Try again.");
+            busy = false; RefreshUI();
+        }
+
+        IEnumerator StartCo()
+        {
+            if (room == null || !IsHost) { SetMessage("Only the host can START."); yield break; }
+            if (room.Status != "waiting") { SetMessage("Game already started."); yield break; }
+            busy = true; SetMessage("Starting...");
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            if (!ok || r == null || r.Status != "waiting")
+            { SetMessage("Could not start. Try again."); busy = false; RefreshUI(); yield break; }
+            // Bots fill the empty seats up to 4.
+            int botNo = 1;
+            while (r.Uids.Count < 4)
+            {
+                r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); botNo++;
+            }
+            r.BuildPlayersRaw();
+            r.Hands = Deck.Deal(new System.Random());
+            r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
+            r.FirstTurn = true; r.Status = "playing";
+            r.Turn = r.Hands.FindIndex(h => h.Any(c => c.IsThreeOfSpades));
+            if (r.Turn < 0) r.Turn = 0;
+            r.LastPlayer = r.Turn;
+            r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s);
+            if (saved) { ApplyRoom(r); SetMessage("Game started. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
+            else SetMessage("Could not start. Try again.");
+            busy = false; RefreshUI(); MaybeScheduleBot();
+        }
+
+        IEnumerator LeaveCo()
+        {
+            if (room == null) { panel.SetActive(false); yield break; }
+            busy = true;
+            string code = room.Code;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(code, (x, success) => { r = x; ok = success; });
+            if (ok && r != null)
+            {
+                int seat = r.Uids.IndexOf(MyUid);
+                if (r.Host == MyUid)
+                {
+                    // Host leaving ends the room for everyone.
+                    r.Status = "finished"; r.Version++;
+                    bool s1 = false; yield return Patch(r, s => s1 = s);
+                }
+                else if (seat >= 0 && r.Status == "waiting")
+                {
+                    r.Uids.RemoveAt(seat); r.Names.RemoveAt(seat);
+                    r.BuildPlayersRaw(); r.Version++;
+                    bool s2 = false; yield return Patch(r, s => s2 = s);
+                }
+                else if (seat >= 0 && r.Status == "playing")
+                {
+                    // A bot takes over my seat so the game can continue.
+                    r.Uids[seat] = "bot_" + (seat + 1);
+                    r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
+                    r.BuildPlayersRaw(); r.Version++;
+                    bool s3 = false; yield return Patch(r, s => s3 = s);
+                }
+            }
+            room = null; selected.Clear();
+            SetMessage("You left the room.");
+            busy = false; RefreshUI();
+        }
+
+        // ---------------- moves ----------------
+        List<Card> SelectedCards()
+        {
+            var list = new List<Card>();
+            int seat = MySeat;
+            if (room == null || seat < 0 || seat >= room.Hands.Count) return list;
+            foreach (var c in room.Hands[seat])
+                if (selected.Contains(c.Strength)) list.Add(c);
+            return list;
+        }
+
+        // seat plays cards. human=true shows messages; bots call with false.
+        IEnumerator PlayCo(int seat, List<Card> cards, bool human)
+        {
+            if (room == null || seat < 0) yield break;
+            if (human)
+            {
+                if (room.Status != "playing") { SetMessage("Game is not playing."); yield break; }
+                if (room.Turn != seat) { SetMessage("Not your turn yet."); yield break; }
+                if (cards.Count == 0) { SetMessage("Tap cards to select them, then PLAY."); yield break; }
+                var combo = HandEvaluator.Evaluate(cards);
+                if (!combo.IsValid) { SetMessage("Those cards are not a valid combo."); yield break; }
+                if (room.FirstTurn && !cards.Any(c => c.IsThreeOfSpades))
+                { SetMessage("First turn: you must play the 3 of Spades."); yield break; }
+                if (room.Table.Count > 0 && !HandEvaluator.CanBeat(combo, HandEvaluator.Evaluate(room.Table)))
+                { SetMessage("Must beat the table cards (same type, higher)."); yield break; }
+            }
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            // Re-read first: only write if nobody moved since our snapshot.
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            if (!ok || r == null) { if (human) SetMessage("No connection. Try again."); busy = false; RefreshUI(); yield break; }
+            if (r.Version != room.Version || r.Status != "playing" || r.Turn != seat)
+            {
+                ApplyRoom(r);
+                if (human) SetMessage("Room updated. Check the table and try again.");
+                busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
+            }
+            // Re-validate against the fresh state (also covers bot moves).
+            var freshCombo = HandEvaluator.Evaluate(cards);
+            bool cardsInHand = seat < r.Hands.Count &&
+                cards.All(c => r.Hands[seat].Any(h => h.Strength == c.Strength));
+            if (!freshCombo.IsValid || !cardsInHand ||
+                (r.FirstTurn && !cards.Any(c => c.IsThreeOfSpades)) ||
+                (r.Table.Count > 0 && !HandEvaluator.CanBeat(freshCombo, HandEvaluator.Evaluate(r.Table))))
+            {
+                ApplyRoom(r);
+                if (human) SetMessage("That play is not allowed now.");
+                busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
+            }
+            foreach (var c in cards)
+                r.Hands[seat].RemoveAll(h => h.Strength == c.Strength);
+            r.Table = new List<Card>(freshCombo.Cards);
+            r.LastPlayer = seat;
+            r.FirstTurn = false;
+            if (r.Hands[seat].Count == 0)
+            {
+                r.Finished.Add(seat);
+                r.Status = "finished";
+            }
+            else
+            {
+                int nxt = NextSeat(r, seat);
+                if (nxt < 0 || nxt == seat)
+                { r.Table = new List<Card>(); r.Passed.Clear(); r.Turn = seat; }
+                else r.Turn = nxt;
+            }
+            r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s);
+            if (saved)
+            {
+                selected.Clear();
+                ApplyRoom(r);
+                if (r.Status == "finished" && seat != MySeat)
+                    SetMessage(r.Names[seat] + " wins the game!");
+                // if I won, ApplyRoom already showed the +3,000 coins line
+                else if (human) SetMessage("Played. Waiting for " + r.Names[r.Turn] + "...");
+            }
+            else if (human) SetMessage("Could not send your play. Try again.");
+            busy = false; RefreshUI(); MaybeScheduleBot();
+        }
+
+        IEnumerator PassCo(int seat, bool human)
+        {
+            if (room == null || seat < 0) yield break;
+            if (human)
+            {
+                if (room.Status != "playing") { SetMessage("Game is not playing."); yield break; }
+                if (room.Turn != seat) { SetMessage("Not your turn yet."); yield break; }
+                if (room.Table.Count == 0) { SetMessage("You lead this round - you must PLAY."); yield break; }
+            }
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            if (!ok || r == null) { if (human) SetMessage("No connection. Try again."); busy = false; RefreshUI(); yield break; }
+            if (r.Version != room.Version || r.Status != "playing" || r.Turn != seat || r.Table.Count == 0)
+            {
+                ApplyRoom(r);
+                if (human) SetMessage("Room updated. Check the table and try again.");
+                busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
+            }
+            if (!r.Passed.Contains(seat)) r.Passed.Add(seat);
+            int next = NextSeat(r, seat);
+            if (next == r.LastPlayer || next < 0)
+            {
+                // Everyone else passed: last player leads a new round.
+                r.Table = new List<Card>();
+                r.Passed.Clear();
+                r.Turn = r.LastPlayer;
+            }
+            else r.Turn = next;
+            r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s);
+            if (saved)
+            {
+                selected.Clear();
+                ApplyRoom(r);
+                if (human) SetMessage("Passed. Waiting for " + r.Names[r.Turn] + "...");
+            }
+            else if (human) SetMessage("Could not send your pass. Try again.");
+            busy = false; RefreshUI(); MaybeScheduleBot();
+        }
+
+        // Next seat that has not passed this round and not finished.
+        static int NextSeat(Room r, int from)
+        {
+            for (int i = 1; i <= 4; i++)
+            {
+                int s = (from + i) % 4;
+                if (!r.Passed.Contains(s) && !r.Finished.Contains(s)) return s;
+            }
+            return -1;
+        }
+
+        // ---------------- bots (host client only) ----------------
+        void MaybeScheduleBot()
+        {
+            if (botScheduled || room == null) return;
+            if (!IsHost || room.Status != "playing") return;
+            if (!room.IsBot(room.Turn)) return;
+            botScheduled = true;
+            StartCoroutine(BotCo(room.Version));
+        }
+        IEnumerator BotCo(int versionAtSchedule)
+        {
+            yield return new WaitForSeconds(1.0f);
+            botScheduled = false;
+            if (room == null || busy || !IsHost || room.Status != "playing") yield break;
+            if (room.Version != versionAtSchedule || !room.IsBot(room.Turn))
+            { MaybeScheduleBot(); yield break; }
+            int seat = room.Turn;
+            if (seat >= room.Hands.Count) yield break;
+            Combo target = room.Table.Count > 0 ? HandEvaluator.Evaluate(room.Table) : null;
+            Combo play = HandEvaluator.FindLowestBeating(
+                room.Hands[seat], target, room.FirstTurn, true);
+            if (play != null && play.IsValid)
+                yield return PlayCo(seat, new List<Card>(play.Cards), false);
+            else if (room.Table.Count > 0)
+                yield return PassCo(seat, false);
+            else
+            {
+                // Leading but no combo found should not happen; play lowest card.
+                var lowest = room.Hands[seat].OrderBy(c => c.Strength).FirstOrDefault();
+                if (lowest != null) yield return PlayCo(seat, new List<Card> { lowest }, false);
+            }
+        }
+
+        // ---------------- applying snapshots ----------------
+        IEnumerator FetchAndApply(string code, bool loud)
+        {
+            Room r = null; bool ok = false;
+            yield return Fetch(code, (x, success) => { r = x; ok = success; });
+            if (!ok) { if (loud) SetMessage("No connection."); yield break; }
+            if (r == null)
+            {
+                room = null; selected.Clear();
+                SetMessage("Room closed.");
+                RefreshUI(); yield break;
+            }
+            if (room == null || r.Version != room.Version) ApplyRoom(r);
+            RefreshUI();
+            MaybeScheduleBot();
+        }
+
+        void ApplyRoom(Room r)
+        {
+            room = r;
+            // Drop selections that are no longer in my hand.
+            int seat = MySeat;
+            if (seat >= 0 && seat < r.Hands.Count)
+            {
+                var mine = new HashSet<int>(r.Hands[seat].Select(c => c.Strength));
+                selected.RemoveWhere(id => !mine.Contains(id));
+            }
+            else selected.Clear();
+
+            if (r.Status == "finished")
+            {
+                if (r.Finished.Count > 0)
+                {
+                    int winner = r.Finished[0];
+                    SetMessage(r.Names[winner] + " wins the game!" +
+                               (winner == seat ? "  +3,000 coins" : ""));
+                    if (winner == seat) AwardOnce(r);
+                }
+                else SetMessage("Host left - room closed. Tap LEAVE, then create or join a new room.");
+            }
+            else if (r.Status == "playing" && seat >= 0)
+            {
+                if (r.Turn == seat)
+                    SetMessage(r.Table.Count == 0
+                        ? (r.FirstTurn ? "Your turn - play the 3 of Spades." : "Your turn - you lead. Select cards and PLAY.")
+                        : "Your turn - beat the table cards or PASS.");
+                else SetMessage("Waiting for " + r.Names[r.Turn] + "...");
+            }
+            else if (r.Status == "waiting")
+            {
+                SetMessage(IsHost
+                    ? "Room " + r.Code + " - share the code. START when ready (bots fill empty seats)."
+                    : "Room " + r.Code + " - waiting for the host to START.");
+            }
+            if (IsStale(r) && r.Status != "finished")
+                message += "\nRoom looks stale (no move for 10+ min). Host may be offline - LEAVE and make a new room if stuck.";
+        }
+
+        void AwardOnce(Room r)
+        {
+            // Guard per room + finishing version so polling never pays twice.
+            string key = "tl_online_award_" + r.Code + "_" + StableHash(r.EncodeState());
+            if (PlayerPrefs.GetInt(key, 0) == 1) return;
+            PlayerPrefs.SetInt(key, 1);
+            PlayerPrefs.Save();
+            CoinWallet.Add(3000); // FirebaseServer syncs the new balance
+        }
+
+        static int StableHash(string s)
+        {
+            int h = 17;
+            foreach (char c in (s ?? "")) h = h * 31 + c;
+            return h;
+        }
+
+        static bool IsStale(Room r)
+        {
+            DateTime t;
+            if (!DateTime.TryParse(r.UpdatedAt, null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out t)) return false;
+            return (DateTime.UtcNow - t.ToUniversalTime()).TotalMinutes > 10;
+        }
+
+        // ---------------- Firestore REST ----------------
+        // Fetch: callback(roomOrNull, requestOk). roomOrNull null + ok true
+        // means the document does not exist (404).
+        IEnumerator Fetch(string code, Action<Room, bool> done)
+        {
+            using (var req = UnityWebRequest.Get(FsUrl(code)))
+            {
+                req.SetRequestHeader("Authorization", "Bearer " + FirebaseServer.IdToken);
+                req.timeout = 15;
+                yield return req.SendWebRequest();
+                if (req.responseCode == 404) { done(null, true); yield break; }
+                if (req.result != UnityWebRequest.Result.Success) { done(null, false); yield break; }
+                string j = req.downloadHandler.text;
+                var r = new Room
+                {
+                    Code = code,
+                    Host = JsonStrField(j, "host"),
+                    Status = JsonStrField(j, "status"),
+                    PlayersRaw = JsonStrField(j, "players"),
+                    Turn = (int)JsonIntField(j, "turn", 0),
+                    Version = (int)JsonIntField(j, "version", 0),
+                    UpdatedAt = JsonTsField(j, "updatedAt")
+                };
+                if (r.Status == "") r.Status = "waiting";
+                r.ParsePlayers();
+                r.ParseState(JsonStrField(j, "state"));
+                done(r, true);
+            }
+        }
+
+        IEnumerator Patch(Room r, Action<bool> done)
+        {
+            r.BuildPlayersRaw();
+            string mask = "updateMask.fieldPaths=host&updateMask.fieldPaths=status" +
+                "&updateMask.fieldPaths=players&updateMask.fieldPaths=turn" +
+                "&updateMask.fieldPaths=version&updateMask.fieldPaths=state" +
+                "&updateMask.fieldPaths=updatedAt";
+            string body = "{\"fields\":{" +
+                "\"host\":{\"stringValue\":\"" + JsonEsc(r.Host) + "\"}," +
+                "\"status\":{\"stringValue\":\"" + JsonEsc(r.Status) + "\"}," +
+                "\"players\":{\"stringValue\":\"" + JsonEsc(r.PlayersRaw) + "\"}," +
+                "\"turn\":{\"integerValue\":\"" + r.Turn + "\"}," +
+                "\"version\":{\"integerValue\":\"" + r.Version + "\"}," +
+                "\"state\":{\"stringValue\":\"" + JsonEsc(r.EncodeState()) + "\"}," +
+                "\"updatedAt\":{\"timestampValue\":\"" +
+                    DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ") + "\"}}}";
+            using (var req = new UnityWebRequest(FsUrl(r.Code) + "?" + mask, "PATCH"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + FirebaseServer.IdToken);
+                req.timeout = 15;
+                yield return req.SendWebRequest();
+                bool ok = req.result == UnityWebRequest.Result.Success;
+                if (!ok) Debug.Log("[Online] PATCH failed " + req.responseCode + " " + req.downloadHandler.text);
+                done(ok);
+            }
+        }
+
+        static string JsonEsc(string s)
+        {
+            return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+        }
+        static string JsonGet(string j, string key)
+        {
+            string pat = "\"" + key + "\""; int i = j.IndexOf(pat); if (i < 0) return "";
+            i = j.IndexOf(':', i + pat.Length); if (i < 0) return "";
+            i = j.IndexOf('"', i); if (i < 0) return "";
+            int e = j.IndexOf('"', i + 1); if (e < 0) return "";
+            return j.Substring(i + 1, e - i - 1);
+        }
+        static string JsonStrField(string j, string field)
+        {
+            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return "";
+            return JsonGet(j.Substring(i), "stringValue");
+        }
+        static string JsonTsField(string j, string field)
+        {
+            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return "";
+            return JsonGet(j.Substring(i), "timestampValue");
+        }
+        static long JsonIntField(string j, string field, long def)
+        {
+            int i = j.IndexOf("\"" + field + "\""); if (i < 0) return def;
+            string v = JsonGet(j.Substring(i), "integerValue");
+            long n; return long.TryParse(v, out n) ? n : def;
+        }
+
+        // ---------------- UI (own overlay, landscape, navy + gold) ----------------
+        void SetMessage(string s) { message = s; if (statusText != null) statusText.text = s; }
+
+        void RefreshUI()
+        {
+            if (panel == null) return;
+            bool inRoom = room != null;
+            bool playing = inRoom && room.Status == "playing";
+            bool myTurn = playing && room.Turn == MySeat && MySeat >= 0;
+
+            titleText.text = inRoom ? "ONLINE PLAY  -  Room " + room.Code : "ONLINE PLAY";
+            if (statusText.text != message) statusText.text = message;
+
+            createBtn.gameObject.SetActive(!inRoom);
+            joinBtn.gameObject.SetActive(!inRoom);
+            codeInput.gameObject.SetActive(!inRoom);
+            startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost);
+            leaveBtn.gameObject.SetActive(inRoom);
+            playBtn.gameObject.SetActive(playing);
+            passBtn.gameObject.SetActive(playing);
+            playBtn.interactable = myTurn && !busy;
+            passBtn.interactable = myTurn && !busy && room.Table.Count > 0;
+
+            if (!inRoom)
+            {
+                playersText.text = "";
+                tableText.text = "Win a game: +3,000 coins. Bots fill empty seats.";
+            }
+            else
+            {
+                var sb = new StringBuilder();
+                for (int s = 0; s < room.Uids.Count; s++)
+                {
+                    if (s > 0) sb.Append("    ");
+                    if (playing && room.Turn == s) sb.Append("> ");
+                    sb.Append(room.Names[s]);
+                    if (room.Uids[s] == room.Host) sb.Append(" (Host)");
+                    if (s == MySeat) sb.Append(" (You)");
+                    if (playing && s < room.Hands.Count)
+                        sb.Append("  [").Append(room.Hands[s].Count).Append(" cards]");
+                    if (room.Passed.Contains(s)) sb.Append("  PASS");
+                    if (room.Finished.Contains(s)) sb.Append("  WINNER");
+                }
+                if (room.Status == "waiting")
+                    sb.Append("\nPlayers: ").Append(room.Uids.Count).Append(" / 4");
+                playersText.text = sb.ToString();
+
+                if (room.Status == "waiting") tableText.text = "Waiting to start...";
+                else if (room.Status == "finished")
+                    tableText.text = room.Finished.Count > 0
+                        ? room.Names[room.Finished[0]] + " wins!  Tap LEAVE, then create or join a new room."
+                        : "Room closed.";
+                else
+                    tableText.text = room.Table.Count == 0
+                        ? "Table: empty - " + room.Names[room.Turn] + " leads"
+                        : "Table (" + room.Names[room.LastPlayer] + "): " + CardsText(room.Table);
+            }
+            RebuildHand();
+        }
+
+        static string CardsText(List<Card> cards)
+        {
+            return string.Join("  ", cards.OrderBy(c => c.Strength)
+                .Select(c => c.RankText + c.SuitText).ToArray());
+        }
+
+        void RebuildHand()
+        {
+            if (handRow == null) return;
+            int seat = MySeat;
+            if (room == null || room.Status != "playing" || seat < 0 || seat >= room.Hands.Count)
+            {
+                if (handSig != "")
+                {
+                    handSig = "";
+                    for (int i = handRow.transform.childCount - 1; i >= 0; i--)
+                        Destroy(handRow.transform.GetChild(i).gameObject);
+                }
+                return;
+            }
+            string sig = seat + "|" + room.Turn + "|" + busy + "|" +
+                string.Join(",", room.Hands[seat].Select(c => c.Strength.ToString()).ToArray()) +
+                "|" + string.Join(",", selected.OrderBy(x => x).Select(x => x.ToString()).ToArray());
+            if (sig == handSig && handRow.transform.childCount > 0) return;
+            handSig = sig;
+            for (int i = handRow.transform.childCount - 1; i >= 0; i--)
+                Destroy(handRow.transform.GetChild(i).gameObject);
+            var hand = room.Hands[seat].OrderBy(c => c.Strength).ToList();
+            bool myTurn = room.Turn == seat;
+            float w = 0.068f, gap = 0.004f;
+            float total = hand.Count * w + (hand.Count - 1) * gap;
+            float x = 0.5f - total / 2f;
+            foreach (var card in hand)
+            {
+                var c = card;
+                bool sel = selected.Contains(c.Strength);
+                var btn = MakeButton(handRow.transform, c.RankText + "\n" + c.SuitText,
+                    new Vector2(x, sel ? 0.18f : 0f), new Vector2(x + w, sel ? 1.18f : 1f),
+                    sel ? new Color(0.95f, 0.76f, 0.22f) : Color.white,
+                    c.IsRed ? new Color(0.80f, 0.10f, 0.10f) : new Color(0.08f, 0.08f, 0.12f), 40);
+                btn.interactable = myTurn && !busy;
+                btn.onClick.AddListener(() =>
+                {
+                    if (selected.Contains(c.Strength)) selected.Remove(c.Strength);
+                    else selected.Add(c.Strength);
+                    RefreshUI();
+                });
+                x += w + gap;
+            }
+        }
+
+        void BuildUI()
+        {
+            var canvasGo = new GameObject("OnlineCanvas");
+            canvasGo.transform.SetParent(transform, false);
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 70; // above lobby + account button (60)
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080); // landscape
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasGo.AddComponent<GraphicRaycaster>();
+            if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.AddComponent<UnityEngine.EventSystems.EventSystem>();
+                es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+            }
+
+            panel = new GameObject("OnlinePanel");
+            panel.transform.SetParent(canvasGo.transform, false);
+            var bg = panel.AddComponent<Image>();
+            bg.color = new Color(0.03f, 0.05f, 0.11f, 0.98f); // dark navy
+            bg.raycastTarget = true;
+            Place(panel.transform, Vector2.zero, Vector2.one);
+            var trim = MakeImage(panel.transform, new Color(0.95f, 0.76f, 0.22f, 0.9f),
+                new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
+            trim.raycastTarget = false;
+
+            titleText = MakeText(panel.transform, "ONLINE PLAY", 54,
+                new Vector2(0.05f, 0.875f), new Vector2(0.85f, 0.96f),
+                new Color(0.95f, 0.76f, 0.22f));
+            titleText.alignment = TextAnchor.MiddleLeft;
+            var closeBtn = MakeButton(panel.transform, "CLOSE",
+                new Vector2(0.87f, 0.88f), new Vector2(0.98f, 0.96f),
+                new Color(0.32f, 0.34f, 0.42f), Color.white, 34);
+            closeBtn.onClick.AddListener(OnClose);
+
+            statusText = MakeText(panel.transform, "", 34,
+                new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.87f),
+                new Color(1f, 0.85f, 0.4f));
+            playersText = MakeText(panel.transform, "", 34,
+                new Vector2(0.05f, 0.63f), new Vector2(0.95f, 0.76f),
+                new Color(0.90f, 0.93f, 1f));
+            tableText = MakeText(panel.transform, "", 40,
+                new Vector2(0.05f, 0.53f), new Vector2(0.95f, 0.63f), Color.white);
+
+            // Lobby row: CREATE ROOM / code input / JOIN
+            createBtn = MakeButton(panel.transform, "CREATE ROOM",
+                new Vector2(0.08f, 0.38f), new Vector2(0.34f, 0.50f),
+                new Color(0.04f, 0.65f, 0.55f), Color.white, 38);
+            createBtn.onClick.AddListener(OnCreate);
+            codeInput = MakeInput(panel.transform, "ROOM CODE",
+                new Vector2(0.38f, 0.38f), new Vector2(0.60f, 0.50f));
+            codeInput.characterLimit = 6;
+            joinBtn = MakeButton(panel.transform, "JOIN",
+                new Vector2(0.64f, 0.38f), new Vector2(0.92f, 0.50f),
+                new Color(0.95f, 0.76f, 0.22f), new Color(0.15f, 0.10f, 0.02f), 38);
+            joinBtn.onClick.AddListener(OnJoin);
+
+            // Room row: START (host) / LEAVE
+            startBtn = MakeButton(panel.transform, "START",
+                new Vector2(0.30f, 0.38f), new Vector2(0.52f, 0.50f),
+                new Color(0.04f, 0.65f, 0.55f), Color.white, 40);
+            startBtn.onClick.AddListener(OnStart);
+            leaveBtn = MakeButton(panel.transform, "LEAVE",
+                new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f),
+                new Color(0.75f, 0.22f, 0.18f), Color.white, 40);
+            leaveBtn.onClick.AddListener(OnLeave);
+
+            // Hand row + PLAY / PASS
+            handRow = new GameObject("HandRow");
+            handRow.transform.SetParent(panel.transform, false);
+            Place(handRow.transform, new Vector2(0.02f, 0.16f), new Vector2(0.98f, 0.34f));
+            playBtn = MakeButton(panel.transform, "PLAY",
+                new Vector2(0.34f, 0.03f), new Vector2(0.52f, 0.14f),
+                new Color(0.04f, 0.65f, 0.55f), Color.white, 42);
+            playBtn.onClick.AddListener(OnPlay);
+            passBtn = MakeButton(panel.transform, "PASS",
+                new Vector2(0.56f, 0.03f), new Vector2(0.74f, 0.14f),
+                new Color(0.55f, 0.30f, 0.85f), Color.white, 42);
+            passBtn.onClick.AddListener(OnPass);
+
+            panel.SetActive(false);
+            RefreshUI();
+        }
+
+        static void Place(Transform t, Vector2 min, Vector2 max)
+        {
+            var rt = (RectTransform)t;
+            rt.anchorMin = min; rt.anchorMax = max;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+        }
+        static Image MakeImage(Transform parent, Color c, Vector2 min, Vector2 max)
+        {
+            var go = new GameObject("Img"); go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>(); img.color = c;
+            Place(go.transform, min, max);
+            return img;
+        }
+        static Text MakeText(Transform parent, string s, int size, Vector2 min, Vector2 max, Color c)
+        {
+            var go = new GameObject("Text"); go.transform.SetParent(parent, false);
+            var t = go.AddComponent<Text>();
+            t.text = s; t.fontSize = size; t.color = c; t.alignment = TextAnchor.MiddleCenter;
+            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            t.fontStyle = FontStyle.Bold;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            t.raycastTarget = false; Place(go.transform, min, max);
+            return t;
+        }
+        static Button MakeButton(Transform parent, string label, Vector2 min, Vector2 max,
+            Color c, Color textColor, int fontSize)
+        {
+            var go = new GameObject("Btn"); go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>(); img.color = c;
+            var b = go.AddComponent<Button>(); b.targetGraphic = img;
+            Place(go.transform, min, max);
+            MakeText(go.transform, label, fontSize, Vector2.zero, Vector2.one, textColor);
+            return b;
+        }
+        static InputField MakeInput(Transform parent, string placeholder, Vector2 min, Vector2 max)
+        {
+            var go = new GameObject("Input_Code"); go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>(); img.color = Color.white;
+            Place(go.transform, min, max);
+            var text = MakeText(go.transform, "", 40, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), Color.black);
+            text.alignment = TextAnchor.MiddleCenter; text.fontStyle = FontStyle.Normal;
+            var ph = MakeText(go.transform, placeholder, 36, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f),
+                new Color(0.5f, 0.5f, 0.5f));
+            ph.alignment = TextAnchor.MiddleCenter; ph.fontStyle = FontStyle.Normal;
+            var input = go.AddComponent<InputField>();
+            input.textComponent = text; input.placeholder = ph;
+            input.contentType = InputField.ContentType.Standard;
+            input.keyboardType = TouchScreenKeyboardType.Default;
+            return input;
+        }
+    }
+}

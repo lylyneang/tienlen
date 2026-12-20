@@ -1,15 +1,28 @@
 rules_version = '2';
-// NOTE: merge with the live owner/admin + announcements rules before
-// deploying; this file alone would remove admin-panel access.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null
+        && request.auth.token.email == 'samneang030508@gmail.com';
+    }
     match /users/{uid} {
-      // Coin sync requires a verified email (client also gates on lookup).
-      allow read: if request.auth != null && request.auth.uid == uid
+      allow read, write: if owner()
+        || (request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true
+          && (!('coins' in request.resource.data) || (request.resource.data.coins is int && request.resource.data.coins >= 0 && request.resource.data.coins <= 100000000)));
+    }
+    match /rooms/{code} {
+      allow read, write: if request.auth != null
         && request.auth.token.email_verified == true;
+    }
+    match /tournament/{uid} {
+      allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == uid
-        && request.auth.token.email_verified == true
-        && (!('coins' in request.resource.data) || (request.resource.data.coins is int && request.resource.data.coins >= 0 && request.resource.data.coins <= 100000000));
+        && request.auth.token.email_verified == true;
+    }
+    match /announcements/{id} {
+      allow read: if true;
+      allow write: if owner();
     }
   }
 }
