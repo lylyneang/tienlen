@@ -1816,7 +1816,7 @@ namespace TienLen.UI
             if (profileVerifiedText != null)
             {
                 if (!FirebaseServer.LoggedIn) { profileVerifiedText.text = "Not logged in"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
-                else if (FirebaseServer.EmailVerified) { profileVerifiedText.text = "✓ Verified / បានផ្ទៀងផ្ទាត់"; profileVerifiedText.color = new Color(0.08f, 0.55f, 0.35f); }
+                else if (FirebaseServer.EmailVerified) { profileVerifiedText.text = "Verified"; profileVerifiedText.color = new Color(0.08f, 0.55f, 0.35f); }
                 else { profileVerifiedText.text = "! Not verified"; profileVerifiedText.color = new Color(0.85f, 0.25f, 0.2f); }
             }
             if (profileLogoutButton != null) profileLogoutButton.interactable = FirebaseServer.LoggedIn;
@@ -1901,6 +1901,10 @@ namespace TienLen.UI
             profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
             profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
             profileNameInput.onEndEdit.AddListener(SavePlayerName);
+            // Landscape keyboard covers the bottom half: lift the whole
+            // Profile panel while typing the name, restore after.
+            profileNameInput.onSelect.AddListener(_ => Place(profilePanel.transform, new Vector2(0.035f, 0.38f), new Vector2(0.965f, 1.29f)));
+            profileNameInput.onDeselect.AddListener(_ => Place(profilePanel.transform, new Vector2(0.035f, 0.045f), new Vector2(0.965f, 0.955f)));
             // Account info: email + verified status + logout (gate returns).
             profileEmailText = MakeText(profilePanel.transform, "-", 14, TextAnchor.MiddleCenter);
             profileEmailText.color = brown; profileEmailText.raycastTarget = false;

@@ -231,7 +231,7 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
                 if (req.responseCode == 404)
                 { yield return PushCoins(); yield break; } // first login: upload local
                 if (req.result != UnityWebRequest.Result.Success)
-                { SetStatus("Sync failed (offline coins kept)"); yield break; }
+                { SetStatus("Coins kept on this phone"); yield break; }
                 var j = req.downloadHandler.text;
                 long coins = JsonIntField(j, "coins", -1);
                 if (coins >= 0 && serverWins)
@@ -250,7 +250,7 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
                 if (!string.IsNullOrEmpty(name) && PlayerPrefs.GetString("tienlen_name", "") == "")
                     PlayerPrefs.SetString("tienlen_name", name);
                 PlayerPrefs.Save();
-                SetStatus("Synced. Coins: " + CoinWallet.Balance.ToString("N0"));
+                SetStatus("Coins saved: " + CoinWallet.Balance.ToString("N0"));
             }
         }
 
@@ -273,7 +273,7 @@ SetStatus("Could not send email: " + FriendlyError(req.downloadHandler.text));
                 yield return req.SendWebRequest();
                 busy = false;
                 if (req.result == UnityWebRequest.Result.Success)
-                    SetStatus("Synced. Coins: " + CoinWallet.Balance.ToString("N0"));
+                    SetStatus("Coins saved: " + CoinWallet.Balance.ToString("N0"));
                 else syncAt = Time.time + 30f; // retry later, offline play continues
             }
         }
