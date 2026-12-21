@@ -21,8 +21,10 @@ namespace TienLen.Core
     //   state   string  hands/table/passes/finished, see EncodeState
     //   updatedAt timestamp
     // Clients poll the room every 2 seconds. The host client also plays
-    // the bot seats. Bots fill empty seats IMMEDIATELY when a room is
-    // created (no waiting for humans); a human who joins mid-game is
+    // the bot seats. On entering a waiting table the host waits
+    // 5 seconds for real humans first; only then do bots fill the
+    // empty seats (4 humans seated starts at once). A human who
+    // joins mid-game is
     // queued and replaces a bot seat at the next game, which the host
     // starts automatically a few seconds after the previous one ends.
     // Matchmaking: deterministic public rooms MM0001, MM0002, ...
@@ -375,9 +377,9 @@ namespace TienLen.Core
                 if (saved)
                 {
                     room = r2; selected.Clear();
-                    SetMessage("Room " + code + " created. Bots fill the empty seats - game starting now. Share the code: a friend who joins replaces a bot next game.");
+                    SetMessage("Room " + code + " created. Waiting 5 seconds for real players... Share the code: " + code);
                     busy = false; RefreshUI();
-                    yield return StartCo(); // bots in, play immediately - no waiting
+                    MaybeDriveRoom(); // 5s human wait, then bots fill
                     yield break;
                 }
                 else SetMessage("Could not create room. Check internet and try again.");
@@ -414,9 +416,9 @@ namespace TienLen.Core
                         yield return Patch(r2, s2 => created = s2, true);
                         if (!created) continue; // someone created it first: re-read
                         room = r2; selected.Clear();
-                        SetMessage("New room " + code + " created - bots fill the empty seats, game starting now.");
+                        SetMessage("New room " + code + " created. Waiting 5 seconds for real players...");
                         busy = false; RefreshUI();
-                        yield return StartCo();
+                        MaybeDriveRoom(); // 5s human wait, then bots fill
                         yield break;
                     }
                     if (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid))
@@ -435,22 +437,20 @@ namespace TienLen.Core
                         yield return Patch(r, s2 => saved = s2);
                         if (!saved) continue; // raced: re-read same room
                         room = r; selected.Clear();
-                        SetMessage("Joined room " + code + ". Game starts now - bots fill the rest.");
+                        SetMessage("Joined room " + code + ". Waiting for real players...");
                         busy = false; RefreshUI(); MaybeDriveRoom();
                         yield break;
                     }
-                    if (r.Status != "waiting" && r.BotSeats() > r.QueueUids.Count)
+                    if (r.Status != "waiting" && r.BotSeats() > 0)
                     {
-                        // Seat is a bot for now: queue to replace it
-                        // at the next game.
-                        r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
-                        r.BuildQueueRaw(); r.Version++;
+                        // Bot leaves its seat for this human now.
+                        if (ReplaceBotSeat(r) < 0) break; // bots all finished: next room
                         bool saved = false;
                         yield return Patch(r, s2 => saved = s2);
-                        if (!saved) continue;
-                        room = r; selected.Clear();
-                        SetMessage("Joined room " + code + " - bots are playing now, you replace a bot at the next game.");
-                        busy = false; RefreshUI();
+                        if (!saved) continue; // raced: re-read same room
+                        room = r; selected.Clear(); ApplyRoom(r);
+                        SetMessage("Joined room " + code + " - a bot left its seat for you. Your turn when it comes.");
+                        busy = false; RefreshUI(); MaybeScheduleBot();
                         yield break;
                     }
                     break; // room full of humans: next room
@@ -488,31 +488,55 @@ namespace TienLen.Core
             }
             if (r.Status != "waiting")
             {
-                // Game already running with bots: queue up, replace a
-                // bot seat at the next game (host auto-restarts).
-                if (r.BotSeats() == 0 || r.QueueUids.Count >= r.BotSeats())
-                { SetMessage("Room is full of human players."); busy = false; RefreshUI(); yield break; }
-                r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
-                r.BuildQueueRaw(); r.Version++;
+                // Bot leaves its seat for this human at once (up to
+                // 4 humans, each replaces one bot). Only if every
+                // bot already finished do we queue for next game.
+                if (r.BotSeats() == 0)
+                { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
+                bool tookSeat = ReplaceBotSeat(r) >= 0;
+                if (!tookSeat)
+                {
+                    if (r.QueueUids.Count >= r.BotSeats())
+                    { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
+                    r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
+                    r.BuildQueueRaw(); r.Version++;
+                }
                 bool qSaved = false;
                 yield return Patch(r, s => qSaved = s);
                 if (qSaved)
                 {
-                    room = r; selected.Clear();
-                    SetMessage(r.Status == "finished"
-                        ? "Joined room " + code + " - next game starts in a few seconds, you replace a bot."
-                        : "Joined room " + code + " - bots are playing now, you replace a bot at the next game.");
+                    room = r; selected.Clear(); ApplyRoom(r);
+                    SetMessage(tookSeat
+                        ? "Joined room " + code + " - a bot left its seat for you."
+                        : "Joined room " + code + " - next game starts in a few seconds, you replace a bot.");
                 }
                 else SetMessage("Could not join. Try again.");
-                busy = false; RefreshUI(); yield break;
+                busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom(); yield break;
             }
             if (r.Uids.Count >= 4) { SetMessage("Room is full (4 players)."); busy = false; RefreshUI(); yield break; }
             r.Uids.Add(MyUid); r.Names.Add(MyName()); r.BuildPlayersRaw(); r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
-            if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Game starts now - bots fill the rest."); MaybeDriveRoom(); }
+            if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Waiting for real players..."); MaybeDriveRoom(); }
             else SetMessage("Could not join. Try again.");
             busy = false; RefreshUI();
+        }
+
+        // A real human joining a running game takes a bot's seat at
+        // once (bot leaves, human keeps that seat's hand). Up to
+        // 4 humans total: each new human replaces one more bot.
+        // Returns seat taken, or -1 if no replaceable bot (all
+        // humans, or every bot already finished this game).
+        int ReplaceBotSeat(Room r)
+        {
+            for (int seat = 0; seat < r.Uids.Count; seat++)
+            {
+                if (!r.IsBot(seat) || r.Finished.Contains(seat)) continue;
+                r.Uids[seat] = MyUid; r.Names[seat] = MyName();
+                r.BuildPlayersRaw(); r.Version++;
+                return seat;
+            }
+            return -1;
         }
 
         IEnumerator StartCo()
@@ -729,7 +753,7 @@ namespace TienLen.Core
         }
 
         // Host drives the room so nobody ever waits on an empty table:
-        // waiting -> start now (bots fill), finished -> next game in a
+        // waiting -> 5s for real humans, then bots fill; finished -> next
         // few seconds with queued humans replacing bot seats.
         void MaybeDriveRoom()
         {
@@ -737,11 +761,28 @@ namespace TienLen.Core
             if (room.Status != "waiting" && room.Status != "finished") return;
             if (room.Status == "finished" && room.Finished.Count == 0) return; // host-closed room
             driveScheduled = true;
-            StartCoroutine(DriveCo(room.Status == "finished" ? 4f : 0.5f));
+            StartCoroutine(DriveCo(room.Status == "finished" ? 4f : 5f));
         }
         IEnumerator DriveCo(float delay)
         {
-            yield return new WaitForSeconds(delay);
+            if (room != null && room.Status == "waiting")
+            {
+                // Wait 5 seconds for real humans to join the table.
+                // PollLoop keeps `room` fresh, so 4 humans seated
+                // starts immediately; otherwise bots fill the rest.
+                float left = delay;
+                while (left > 0f)
+                {
+                    if (room == null || !IsHost || room.Status != "waiting") break;
+                    if (room.Uids.Count >= 4) break;
+                    SetMessage("Waiting for real players... " +
+                        Mathf.CeilToInt(left) + "s (" + room.Uids.Count + "/4)");
+                    float step = Mathf.Min(0.5f, left);
+                    yield return new WaitForSeconds(step);
+                    left -= step;
+                }
+            }
+            else yield return new WaitForSeconds(delay);
             driveScheduled = false;
             if (room == null || busy || !IsHost) yield break;
             if (panel == null || !panel.activeSelf) yield break;
