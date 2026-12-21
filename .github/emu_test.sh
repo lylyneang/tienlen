@@ -57,8 +57,11 @@ tap_frac 0.969 0.058; sleep 4; shot 15_lobby_after_offline
 # Online 10K card PLAY (5th card) -> table, wait for bots
 tap_frac 0.624 0.633; sleep 8; shot 16_online
 sleep 12; shot 17_online_table
-# Exit Online (CLOSE top-right), banner must return in lobby
-tap_frac 0.925 0.080; sleep 6; shot 18_lobby_banner_return
+# Settings from online top bar, then close drawer
+tap_frac 0.803 0.077; sleep 4; shot 17b_online_settings
+tap_frac 0.968 0.033; sleep 3; shot 17c_online_after_settings
+# Exit Online (top-right Exit only), banner must return in lobby
+tap_frac 0.928 0.077; sleep 6; shot 18_lobby_banner_return
 sleep 15; shot 19_lobby_banner_wait
 adb shell pidof com.samneang.tienlen
 adb logcat -d > shots/logcat.txt
