@@ -25,6 +25,11 @@ namespace TienLen.Core
     // created (no waiting for humans); a human who joins mid-game is
     // queued and replaces a bot seat at the next game, which the host
     // starts automatically a few seconds after the previous one ends.
+    // Matchmaking: deterministic public rooms MM0001, MM0002, ...
+    // Tap Online -> join the first room with a free human slot (seat
+    // while waiting, otherwise queue to replace a bot next game); if
+    // every existing room is full of humans, the next room is created
+    // automatically and bots fill it. Friend rooms by code still work.
     // Winner (first
     // empty hand) gets +3,000 coins locally via CoinWallet (which then
     // syncs through FirebaseServer as usual). A finished online game
@@ -249,7 +254,8 @@ namespace TienLen.Core
         GameObject panel, handRow;
         Text titleText, statusText, playersText, tableText;
         InputField codeInput;
-        Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn;
+        Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn, matchBtn;
+        bool suppressAutoMatch = false; // after LEAVE, let user pick code/matchmake
 
         string MyUid { get { return FirebaseServer.Uid; } }
         int MySeat
@@ -294,9 +300,15 @@ namespace TienLen.Core
             { ApplyRoom(room); MaybeDriveRoom(); } // award once + host restarts
             else if (room != null)
                 StartCoroutine(FetchAndApply(room.Code, false)); // poll was stopped while closed
+            if (room == null && !suppressAutoMatch && FirebaseServer.CanEnter && !busy)
+            {
+                RefreshUI();
+                StartCoroutine(MatchmakeCo()); // tap Online = play now
+                return;
+            }
             if (room == null)
                 SetMessage(FirebaseServer.CanEnter
-                    ? "Create a room and share the code, or join with a code."
+                    ? "Tap PLAY NOW to matchmake, create a room and share the code, or join with a code."
                     : "Login first, then play online.");
             RefreshUI();
         }
@@ -321,12 +333,13 @@ namespace TienLen.Core
 
         // ---------------- actions (buttons) ----------------
         public void OnCreate() { if (!busy) StartCoroutine(CreateCo()); }
+        public void OnMatchmake() { if (!busy) StartCoroutine(MatchmakeCo()); }
         public void OnJoin() { if (!busy) StartCoroutine(JoinCo()); }
         public void OnStart() { if (!busy) StartCoroutine(StartCo()); }
         public void OnLeave() { if (!busy) StartCoroutine(LeaveCo()); }
         public void OnPlay() { if (!busy) StartCoroutine(PlayCo(MySeat, SelectedCards(), true)); }
         public void OnPass() { if (!busy) StartCoroutine(PassCo(MySeat, true)); }
-        public void OnClose() { panel.SetActive(false); }
+        public void OnClose() { panel.SetActive(false); suppressAutoMatch = false; }
 
         bool ReadyToPlayOnline()
         {
@@ -371,6 +384,79 @@ namespace TienLen.Core
                 busy = false; RefreshUI(); yield break;
             }
             SetMessage("Could not create room. Try again.");
+            busy = false; RefreshUI();
+        }
+
+        // Public matchmaking queue over Firestore: scan MM0001.. in
+        // order, take the first free human slot; a full room (4 humans
+        // seated/queued, no bot left to replace) rolls to the next
+        // room, creating it automatically when none exists yet.
+        IEnumerator MatchmakeCo()
+        {
+            if (!ReadyToPlayOnline()) { RefreshUI(); yield break; }
+            busy = true; SetMessage("Finding a room..."); RefreshUI();
+            yield return FirebaseServer.EnsureFreshToken();
+            for (int n = 1; n <= 500; n++)
+            {
+                string code = "MM" + n.ToString("0000");
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    Room r = null; bool ok = false;
+                    yield return Fetch(code, (x, success) => { r = x; ok = success; });
+                    if (!ok)
+                    { SetMessage("Could not matchmake. Check internet and try again."); busy = false; RefreshUI(); yield break; }
+                    if (r == null)
+                    {
+                        // No room yet: create the next room, bots fill it.
+                        var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
+                        r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.BuildPlayersRaw();
+                        bool created = false;
+                        yield return Patch(r2, s2 => created = s2, true);
+                        if (!created) continue; // someone created it first: re-read
+                        room = r2; selected.Clear();
+                        SetMessage("New room " + code + " created - bots fill the empty seats, game starting now.");
+                        busy = false; RefreshUI();
+                        yield return StartCo();
+                        yield break;
+                    }
+                    if (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid))
+                    {
+                        room = r; selected.Clear(); ApplyRoom(r);
+                        busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
+                        yield break;
+                    }
+                    bool hostGone = IsStale(r) || (r.Status == "finished" && r.Finished.Count == 0);
+                    if (hostGone) break; // abandoned room: roll to next
+                    if (r.Status == "waiting" && r.Uids.Count < 4)
+                    {
+                        r.Uids.Add(MyUid); r.Names.Add(MyName());
+                        r.BuildPlayersRaw(); r.Version++;
+                        bool saved = false;
+                        yield return Patch(r, s2 => saved = s2);
+                        if (!saved) continue; // raced: re-read same room
+                        room = r; selected.Clear();
+                        SetMessage("Joined room " + code + ". Game starts now - bots fill the rest.");
+                        busy = false; RefreshUI(); MaybeDriveRoom();
+                        yield break;
+                    }
+                    if (r.Status != "waiting" && r.BotSeats() > r.QueueUids.Count)
+                    {
+                        // Seat is a bot for now: queue to replace it
+                        // at the next game.
+                        r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
+                        r.BuildQueueRaw(); r.Version++;
+                        bool saved = false;
+                        yield return Patch(r, s2 => saved = s2);
+                        if (!saved) continue;
+                        room = r; selected.Clear();
+                        SetMessage("Joined room " + code + " - bots are playing now, you replace a bot at the next game.");
+                        busy = false; RefreshUI();
+                        yield break;
+                    }
+                    break; // room full of humans: next room
+                }
+            }
+            SetMessage("All rooms are full. Try again in a moment.");
             busy = false; RefreshUI();
         }
 
@@ -499,8 +585,8 @@ namespace TienLen.Core
                     bool s3 = false; yield return Patch(r, s => s3 = s);
                 }
             }
-            room = null; selected.Clear();
-            SetMessage("You left the room.");
+            room = null; selected.Clear(); suppressAutoMatch = true;
+            SetMessage("You left the room. Tap PLAY NOW, create a room, or join with a code.");
             busy = false; RefreshUI();
         }
 
@@ -949,6 +1035,7 @@ namespace TienLen.Core
             titleText.text = inRoom ? "ONLINE PLAY  -  Room " + room.Code : "ONLINE PLAY";
             if (statusText.text != message) statusText.text = message;
 
+            matchBtn.gameObject.SetActive(!inRoom);
             createBtn.gameObject.SetActive(!inRoom);
             joinBtn.gameObject.SetActive(!inRoom);
             codeInput.gameObject.SetActive(!inRoom);
@@ -1107,16 +1194,20 @@ namespace TienLen.Core
             tableText = MakeText(panel.transform, "", 40,
                 new Vector2(0.05f, 0.53f), new Vector2(0.95f, 0.63f), Color.white);
 
-            // Lobby row: CREATE ROOM / code input / JOIN
+            // Lobby rows: PLAY NOW (matchmake) over CREATE / code / JOIN
+            matchBtn = MakeButton(panel.transform, "PLAY NOW",
+                new Vector2(0.30f, 0.40f), new Vector2(0.70f, 0.52f),
+                new Color(0.85f, 0.55f, 0.05f), Color.white, 42);
+            matchBtn.onClick.AddListener(OnMatchmake);
             createBtn = MakeButton(panel.transform, "CREATE ROOM",
-                new Vector2(0.08f, 0.38f), new Vector2(0.34f, 0.50f),
+                new Vector2(0.08f, 0.27f), new Vector2(0.34f, 0.37f),
                 new Color(0.04f, 0.65f, 0.55f), Color.white, 38);
             createBtn.onClick.AddListener(OnCreate);
             codeInput = MakeInput(panel.transform, "ROOM CODE",
-                new Vector2(0.38f, 0.38f), new Vector2(0.60f, 0.50f));
+                new Vector2(0.38f, 0.27f), new Vector2(0.60f, 0.37f));
             codeInput.characterLimit = 6;
             joinBtn = MakeButton(panel.transform, "JOIN",
-                new Vector2(0.64f, 0.38f), new Vector2(0.92f, 0.50f),
+                new Vector2(0.64f, 0.27f), new Vector2(0.92f, 0.37f),
                 new Color(0.95f, 0.76f, 0.22f), new Color(0.15f, 0.10f, 0.02f), 38);
             joinBtn.onClick.AddListener(OnJoin);
 
