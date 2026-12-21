@@ -51,7 +51,7 @@ namespace TienLen.Core
         float tokenExpiry = 0f, syncAt = -1f;
         bool busy = false, applyingServer = false;
 
-        GameObject panel, gateBlocker, accountBtnGo; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
+        GameObject panel, gateBlocker, accountBtnGo, accountCanvasGo; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
         CanvasScaler scaler;
         Button loginBtn, registerBtn, logoutBtn, closeBtn; bool rememberMe = true; bool showPass = false; Text rememberText, eyeText, logoTitle;
         bool wasGate = true;
@@ -65,7 +65,7 @@ namespace TienLen.Core
             uid = PlayerPrefs.GetString("tl_fb_uid", "");
             PlayerPrefs.DeleteKey("tl_fb_verified"); // legacy, no longer used
             CoinWallet.OnCoinsChanged += QueueSync;
-            BuildUI();
+            try { BuildUI(); } catch (System.Exception ex) { Debug.LogError("[Firebase] BuildUI failed: " + ex); }
             Application.deepLinkActivated += OnDeepLink;
             if (!string.IsNullOrEmpty(Application.absoluteURL)) OnDeepLink(Application.absoluteURL);
             if (!string.IsNullOrEmpty(refreshToken)) StartCoroutine(RefreshAndSync());
@@ -73,8 +73,26 @@ namespace TienLen.Core
         }
         void OnDestroy() { CoinWallet.OnCoinsChanged -= QueueSync; Application.deepLinkActivated -= OnDeepLink; }
 
+        // Hard gate enforcement (bug 2026-12-21: fresh install entered
+        // lobby with 'Not logged in' and no Login screen). Every frame,
+        // if not logged in, the gate MUST exist and be visible on top;
+        // rebuild it if it was destroyed or never built.
+        public void ShowGate() { EnsureUI(); UpdateUI(); }
+        void EnsureUI()
+        {
+            if (panel == null || gateBlocker == null || accountCanvasGo == null)
+            {
+                try { BuildUI(); } catch (System.Exception ex) { Debug.LogError("[Firebase] BuildUI retry failed: " + ex); }
+            }
+        }
         void Update()
         {
+            if (!CanEnter)
+            {
+                EnsureUI();
+                if ((gateBlocker != null && !gateBlocker.activeSelf) || (panel != null && !panel.activeSelf))
+                    UpdateUI();
+            }
             if (logoTitle != null && gateBlocker != null && gateBlocker.activeSelf)
             { float sc = 1f + Mathf.Sin(Time.time * 2f) * 0.03f; logoTitle.transform.localScale = new Vector3(sc, sc, 1f); }
             // Keyboard must not cover the login panel: lift it while typing.
@@ -420,10 +438,10 @@ namespace TienLen.Core
         }
         void BuildUI()
         {
-            var canvasGo = new GameObject("AccountCanvas");
+            var canvasGo = new GameObject("AccountCanvas"); accountCanvasGo = canvasGo;
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 60;
+            canvas.sortingOrder = 200; // gate above lobby/profile/everything
             scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080); // landscape login + game
@@ -526,7 +544,12 @@ namespace TienLen.Core
             LE(foot.gameObject, 30f);
             logoutBtn = null; closeBtn = null; // logout in Profile only
             accountBtnGo = null; accountBtnText = null;
-            panel.SetActive(false);
+            // Gate state applied NOW, not only in Awake's UpdateUI:
+            // fresh install (not logged in) must see Login first.
+            bool gateNow = !CanEnter;
+            gateBlocker.SetActive(gateNow);
+            panel.SetActive(gateNow);
+            wasGate = gateNow;
         }
         void SetStatus(string s) { if (statusText != null) statusText.text = s; Debug.Log("[Firebase] " + s); }
         void UpdateUI()
