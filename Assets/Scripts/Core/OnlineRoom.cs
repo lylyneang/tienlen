@@ -355,8 +355,10 @@ namespace TienLen.Core
         readonly Text[] seatName = new Text[4], seatRecord = new Text[4];
         InputField codeInput;
         Button createBtn, joinBtn, startBtn, settingsBtn, exitBtn, playBtn, passBtn, matchBtn;
-        GameObject playTrim, passTrim;
+        GameObject playTrim, passTrim, exitPanel;
         bool exitAfterLeave = false;
+        bool exitRequested = false; // Exit tapped mid-game: leave when it ends
+        bool exitLeaving = false;
         bool suppressAutoMatch = false; // after Exit, next Online tap matchmakes again
 
         string MyUid { get { return FirebaseServer.Uid; } }
@@ -884,6 +886,16 @@ namespace TienLen.Core
         // CLOSE / LEAVE buttons (Neang 2026-12-21).
         public void OnExit()
         {
+            // Mid-game: cannot leave at once (Neang 2026-12-21).
+            // Show the small "បានស្នើចាកចេញ" panel and leave
+            // automatically when this game ends. Tap Exit again
+            // to cancel the request.
+            if (room != null && room.Status == "playing")
+            {
+                exitRequested = !exitRequested;
+                RefreshUI();
+                return;
+            }
             if (busy) return;
             if (room == null)
             {
@@ -897,6 +909,18 @@ namespace TienLen.Core
         public void OnPlay() { if (!busy) StartCoroutine(PlayCo(MySeat, SelectedCards(), true)); }
         public void OnPass() { if (!busy) StartCoroutine(PassCo(MySeat, true)); }
 
+        IEnumerator ExitAfterGameCo()
+        {
+            exitLeaving = true;
+            yield return new WaitForSeconds(1.5f); // see the result first
+            exitLeaving = false;
+            if (!exitRequested || room == null || room.Status != "finished")
+                yield break;
+            exitRequested = false;
+            exitAfterLeave = true;
+            if (!busy) StartCoroutine(LeaveCo());
+            else { panel.SetActive(false); suppressAutoMatch = false; }
+        }
         bool ReadyToPlayOnline()
         {
             if (!FirebaseServer.CanEnter)
@@ -1200,6 +1224,7 @@ namespace TienLen.Core
             room = null; selected.Clear(); suppressAutoMatch = true;
             SetMessage("You left the room. Tap PLAY NOW, create a room, or join with a code.");
             busy = false; RefreshUI();
+            exitRequested = false;
             if (exitAfterLeave)
             {
                 exitAfterLeave = false;
@@ -1382,6 +1407,7 @@ namespace TienLen.Core
         // few seconds with queued humans replacing bot seats.
         void MaybeDriveRoom()
         {
+            if (exitRequested) return; // leaving after this game, no restart
             if (driveScheduled || busy || room == null || !IsHost) return;
             if (room.Status != "waiting" && room.Status != "finished") return;
             if (room.Status == "finished" && room.Finished.Count == 0) return; // host-closed room
@@ -1409,6 +1435,7 @@ namespace TienLen.Core
             }
             else yield return new WaitForSeconds(delay);
             driveScheduled = false;
+            if (exitRequested) yield break;
             if (room == null || busy || !IsHost) yield break;
             if (panel == null || !panel.activeSelf) yield break;
             if (room.Status == "waiting") yield return StartCo();
@@ -1646,6 +1673,7 @@ namespace TienLen.Core
                                    : "  Next game in a few seconds - bots keep playing."));
                     if (seat >= 0) RecordOnce(r, winner == seat);
                     if (seat >= 0) AwardOnce(r, winner == seat, instant);
+                    if (exitRequested && !exitLeaving) StartCoroutine(ExitAfterGameCo());
                 }
                 else SetMessage("Host left - room closed. Tap Exit, then create or join a new room.");
             }
@@ -1836,6 +1864,8 @@ namespace TienLen.Core
             exitBtn.gameObject.SetActive(true);
             playBtn.gameObject.SetActive(playing);
             passBtn.gameObject.SetActive(playing);
+            if (exitPanel != null)
+                exitPanel.SetActive(exitRequested && playing);
             if (playTrim != null) playTrim.SetActive(playing);
             if (passTrim != null) passTrim.SetActive(playing);
             playBtn.interactable = myTurn && !busy;
@@ -2160,6 +2190,29 @@ namespace TienLen.Core
                 new Color(0.55f, 0.10f, 0.08f, 0.97f),
                 Color.white, rounded, 34);
             exitBtn.onClick.AddListener(OnExit);
+            // Small exit-request panel (mid-game Exit): dark pill,
+            // gold trim, Khmer "បានស្នើចាកចេញ" label image.
+            exitPanel = new GameObject("ExitRequestPanel");
+            exitPanel.transform.SetParent(panel.transform, false);
+            var exitTrim = exitPanel.AddComponent<Image>();
+            exitTrim.sprite = rounded; exitTrim.type = Image.Type.Sliced;
+            exitTrim.color = new Color(0.72f, 0.55f, 0.18f, 0.98f);
+            exitTrim.raycastTarget = false;
+            Place(exitPanel.transform, new Vector2(0.355f, 0.775f), new Vector2(0.645f, 0.862f));
+            var exitInner = new GameObject("Inner");
+            exitInner.transform.SetParent(exitPanel.transform, false);
+            var exitBg = exitInner.AddComponent<Image>();
+            exitBg.sprite = rounded; exitBg.type = Image.Type.Sliced;
+            exitBg.color = new Color(0.05f, 0.08f, 0.12f, 0.96f);
+            exitBg.raycastTarget = false;
+            Place(exitInner.transform, new Vector2(0.012f, 0.06f), new Vector2(0.988f, 0.94f));
+            var exitLabel = new GameObject("KhLabel");
+            exitLabel.transform.SetParent(exitPanel.transform, false);
+            var exitImg = exitLabel.AddComponent<RawImage>();
+            exitImg.texture = Resources.Load<Texture2D>("Art/exit_request_kh");
+            exitImg.raycastTarget = false;
+            Place(exitLabel.transform, new Vector2(0.08f, 0.10f), new Vector2(0.92f, 0.90f));
+            exitPanel.SetActive(false);
 
             // Status sits inside the top of the felt, below the top
             // seat card, instead of across the whole top of screen.
