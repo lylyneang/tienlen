@@ -1,0 +1,41 @@
+name: Emulator Test APK
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
+      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download APK from release
+        run: |
+          gh release download build-50755794198 -p '*.apk' -D apkdir
+          ls -lh apkdir
+          cp apkdir/*.apk TienLen.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Run emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: Nexus 6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 4096
+          disable-animations: true
+          script: bash .github/emu_test.sh
+      - name: Upload screenshots to release
+        if: always()
+        run: |
+          ls -lh shots/ || true
+          gh release create "emu-${{ github.run_id }}" shots/* --title "Emulator test ${{ github.run_id }}" --notes "Login/lobby/online screenshots from GitHub Actions emulator" || gh release upload "emu-${{ github.run_id }}" shots/* --clobber
