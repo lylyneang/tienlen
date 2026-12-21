@@ -99,7 +99,7 @@ namespace TienLen.Core
             if (panel != null && panel.activeSelf)
             {
                 bool typing = (emailInput != null && emailInput.isFocused) || (passInput != null && passInput.isFocused);
-                Place(panel.transform, new Vector2(0.33f, typing ? 0.24f : 0.10f), new Vector2(0.67f, typing ? 0.98f : 0.84f));
+                Place(panel.transform, new Vector2(0.24f, typing ? 0.20f : 0.06f), new Vector2(0.76f, typing ? 0.98f : 0.85f));
             }
             if (syncAt > 0 && Time.time >= syncAt && CanSync && !busy)
             { syncAt = -1f; StartCoroutine(PushCoins()); }
@@ -475,7 +475,7 @@ namespace TienLen.Core
             var bg = panel.AddComponent<Image>();
             bg.sprite = rounded; bg.type = Image.Type.Sliced; // 9-slice card
             bg.color = new Color(0.08f, 0.03f, 0.03f, 0.94f);
-            Place(panel.transform, new Vector2(0.33f, 0.10f), new Vector2(0.67f, 0.84f));
+            Place(panel.transform, new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.85f));
             var content = new GameObject("CardContent");
             content.transform.SetParent(panel.transform, false);
             Place(content.transform, new Vector2(0.06f, 0.03f), new Vector2(0.94f, 0.97f));
@@ -560,7 +560,7 @@ namespace TienLen.Core
                 ApplyOrientation(gate);
                 scaler.referenceResolution = new Vector2(1920, 1080);
                 if (panel != null)
-                    Place(panel.transform, new Vector2(0.33f, 0.10f), new Vector2(0.67f, 0.84f));
+                    Place(panel.transform, new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.85f));
             }
             if (gateBlocker != null) gateBlocker.SetActive(gate);
             if (accountBtnGo != null) accountBtnGo.SetActive(!gate);
