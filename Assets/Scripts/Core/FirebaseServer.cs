@@ -50,9 +50,9 @@ namespace TienLen.Core
         float tokenExpiry = 0f, syncAt = -1f;
         bool busy = false, applyingServer = false;
 
-        GameObject panel, gateBlocker, accountBtnGo; Text statusText, accountBtnText; InputField emailInput, passInput;
+        GameObject panel, gateBlocker, accountBtnGo; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
         CanvasScaler scaler;
-        Button loginBtn, registerBtn, logoutBtn, closeBtn;
+        Button loginBtn, registerBtn, logoutBtn, closeBtn; bool rememberMe = true; bool showPass = false; Text rememberText, eyeText;
         bool wasGate = true;
 
         void Awake()
@@ -72,6 +72,12 @@ namespace TienLen.Core
 
         void Update()
         {
+            // Keyboard must not cover the login panel: lift it while typing.
+            if (panel != null && panel.activeSelf)
+            {
+                bool typing = (emailInput != null && emailInput.isFocused) || (passInput != null && passInput.isFocused);
+                Place(panel.transform, new Vector2(0.33f, typing ? 0.24f : 0.10f), new Vector2(0.67f, typing ? 0.98f : 0.84f));
+            }
             if (syncAt > 0 && Time.time >= syncAt && CanSync && !busy)
             { syncAt = -1f; StartCoroutine(PushCoins()); }
         }
@@ -118,6 +124,8 @@ namespace TienLen.Core
                 // Register and login both enter immediately. PullCoins
                 // creates the server user doc (with email) on first login
                 // via its 404 -> PushCoins path; otherwise server wins.
+                if (nameInput != null && nameInput.text.Trim() != "")
+                { PlayerPrefs.SetString("tienlen_name", nameInput.text.Trim()); PlayerPrefs.Save(); }
                 SaveSession(); UpdateUI();
                 SetStatus("Welcome " + email);
                 yield return PullCoins(true);
@@ -143,9 +151,26 @@ namespace TienLen.Core
         void SaveSession()
         {
             PlayerPrefs.SetString("tl_fb_email", email);
-            PlayerPrefs.SetString("tl_fb_refresh", refreshToken);
-            PlayerPrefs.SetString("tl_fb_uid", uid);
+            if (rememberMe)
+            {
+                PlayerPrefs.SetString("tl_fb_refresh", refreshToken);
+                PlayerPrefs.SetString("tl_fb_uid", uid);
+            }
             PlayerPrefs.Save();
+        }
+        public void ForgotPassword() { HideKeyboard(); StartCoroutine(ResetPassword()); }
+        IEnumerator ResetPassword()
+        {
+            string em = emailInput.text.Trim().ToLowerInvariant();
+            if (!em.EndsWith("@gmail.com")) { SetStatus("Type your Gmail first"); yield break; }
+            busy = true; SetStatus("Sending reset email...");
+            string body = "{\"requestType\":\"PASSWORD_RESET\",\"email\":\"" + JsonEsc(em) + "\"}";
+            using (var req = Post(AuthBase + "sendOobCode?key=" + ApiKey, body, null))
+            {
+                yield return req.SendWebRequest(); busy = false;
+                SetStatus(req.result == UnityWebRequest.Result.Success
+                    ? "Reset email sent - check Gmail" : "Failed: " + FriendlyError(req.downloadHandler.text));
+            }
         }
 
         IEnumerator EnsureToken()
@@ -273,22 +298,13 @@ namespace TienLen.Core
         // game switches to LANDSCAPE as before.
         public static void ApplyOrientation(bool gate)
         {
-            if (gate)
-            {
-                Screen.autorotateToPortrait = true;
-                Screen.autorotateToPortraitUpsideDown = false;
-                Screen.autorotateToLandscapeLeft = false;
-                Screen.autorotateToLandscapeRight = false;
-                Screen.orientation = ScreenOrientation.Portrait;
-            }
-            else
-            {
-                Screen.autorotateToPortrait = false;
-                Screen.autorotateToPortraitUpsideDown = false;
-                Screen.autorotateToLandscapeLeft = true;
-                Screen.autorotateToLandscapeRight = true;
-                Screen.orientation = ScreenOrientation.LandscapeLeft;
-            }
+            // Login is LANDSCAPE again (luxury red/gold reference,
+            // Neang 2026-12-21); game is landscape too.
+            Screen.autorotateToPortrait = false;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = true;
+            Screen.autorotateToLandscapeRight = true;
+            Screen.orientation = ScreenOrientation.LandscapeLeft;
         }
         static Sprite Art(string name)
         {
@@ -308,7 +324,7 @@ namespace TienLen.Core
             canvas.sortingOrder = 60;
             scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1080, 1920); // portrait gate
+            scaler.referenceResolution = new Vector2(1920, 1080); // landscape login + game
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
             if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
@@ -319,68 +335,86 @@ namespace TienLen.Core
             }
             var rounded = Art("login_rounded");
 
-            // Full-screen gate (portrait): dark navy + gold, logo, card fan.
+            // LANDSCAPE luxury login (Neang reference 2026-12-21):
+            // red/gold casino room background (his uploaded image),
+            // TIEN LEN title top, centre dark panel. No Facebook
+            // button (would be fake). Panel sits upper-centre so the
+            // landscape keyboard does not cover the fields.
             gateBlocker = new GameObject("AccountGate");
             gateBlocker.transform.SetParent(canvasGo.transform, false);
             var gateBg = gateBlocker.AddComponent<Image>();
-            gateBg.color = new Color(0.03f, 0.05f, 0.11f, 1f); gateBg.raycastTarget = true;
+            gateBg.sprite = Art("login_bg"); gateBg.color = Color.white; gateBg.raycastTarget = true;
             Place(gateBlocker.transform, Vector2.zero, Vector2.one);
-            // soft gold glow band behind the logo
-            var glow = MakeImage(gateBlocker.transform, rounded, new Color(0.85f, 0.65f, 0.15f, 0.07f),
-                new Vector2(0.08f, 0.80f), new Vector2(0.92f, 0.985f));
-            glow.raycastTarget = false;
-            var logo = MakeImage(gateBlocker.transform, Art("login_logo"), Color.white,
-                new Vector2(0.36f, 0.845f), new Vector2(0.64f, 0.985f));
-            logo.preserveAspect = true; logo.raycastTarget = false;
-            // fanned aces under the form (decoration, above keyboard area)
-            string[] aces = { "cardSpadesA", "cardHeartsA", "cardClubsA", "cardDiamondsA" };
-            for (int i = 0; i < aces.Length; i++)
-            {
-                float cx = 0.30f + i * 0.135f;
-                var card = MakeImage(gateBlocker.transform, CardArt(aces[i]), Color.white,
-                    new Vector2(cx - 0.085f, 0.035f), new Vector2(cx + 0.085f, 0.155f));
-                card.preserveAspect = true; card.raycastTarget = false;
-                card.transform.localRotation = Quaternion.Euler(0, 0, -18f + i * 12f);
-            }
+            var shade = MakeImage(gateBlocker.transform, rounded, new Color(0.10f, 0.02f, 0.02f, 0.35f), Vector2.zero, Vector2.one);
+            shade.raycastTarget = false;
+            var title = MakeText(gateBlocker.transform, "TIEN LEN", 64, new Vector2(0.25f, 0.86f), new Vector2(0.75f, 0.98f), new Color(1f, 0.84f, 0.30f));
+            title.raycastTarget = false;
 
-            // Form panel in the UPPER half: keyboard (full width, bottom)
-            // never covers the fields or buttons.
             panel = new GameObject("AccountPanel");
             panel.transform.SetParent(canvasGo.transform, false);
             var bg = panel.AddComponent<Image>();
-            bg.sprite = rounded; bg.color = new Color(0.07f, 0.10f, 0.20f, 0.98f);
-            Place(panel.transform, new Vector2(0.05f, 0.30f), new Vector2(0.95f, 0.835f));
-            var trim = MakeImage(panel.transform, rounded, new Color(0.95f, 0.76f, 0.22f, 0.9f),
-                new Vector2(0.06f, 0.965f), new Vector2(0.94f, 0.985f));
+            bg.sprite = rounded; bg.color = new Color(0.08f, 0.03f, 0.03f, 0.94f);
+            Place(panel.transform, new Vector2(0.33f, 0.10f), new Vector2(0.67f, 0.84f));
+            var trim = MakeImage(panel.transform, rounded, new Color(0.95f, 0.76f, 0.22f, 0.95f),
+                new Vector2(0.04f, 0.972f), new Vector2(0.96f, 0.988f));
             trim.raycastTarget = false;
-            var khTitle = MakeImage(panel.transform, Art("login_kh_title"), Color.white,
-                new Vector2(0.04f, 0.885f), new Vector2(0.96f, 0.955f));
-            khTitle.preserveAspect = true; khTitle.raycastTarget = false;
-            MakeText(panel.transform, "Login / Create account", 30,
-                new Vector2(0.04f, 0.835f), new Vector2(0.96f, 0.885f), new Color(0.85f, 0.88f, 0.95f));
-            statusText = MakeText(panel.transform, "", 28, new Vector2(0.05f, 0.685f), new Vector2(0.95f, 0.77f),
-                new Color(1f, 0.85f, 0.4f));
-            emailInput = MakeInput(panel.transform, "Gmail", false, new Vector2(0.07f, 0.575f), new Vector2(0.93f, 0.675f), rounded);
-            passInput = MakeInput(panel.transform, "Password (6+)", true, new Vector2(0.07f, 0.465f), new Vector2(0.93f, 0.565f), rounded);
+            MakeText(panel.transform, "LOGIN", 40, new Vector2(0.04f, 0.86f), new Vector2(0.96f, 0.96f), new Color(1f, 0.84f, 0.30f));
+            statusText = MakeText(panel.transform, "", 22, new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.86f), new Color(1f, 0.85f, 0.4f));
+            nameInput = MakeInput(panel.transform, "Name (Sign Up)", false, new Vector2(0.08f, 0.695f), new Vector2(0.92f, 0.775f), rounded);
+            if (PlayerPrefs.GetString("tienlen_name", "") != "") nameInput.text = PlayerPrefs.GetString("tienlen_name", "");
+            emailInput = MakeInput(panel.transform, "Gmail / Email", false, new Vector2(0.08f, 0.605f), new Vector2(0.92f, 0.685f), rounded);
+            passInput = MakeInput(panel.transform, "Password", true, new Vector2(0.08f, 0.515f), new Vector2(0.80f, 0.595f), rounded);
             if (!string.IsNullOrEmpty(email)) emailInput.text = email;
-            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.07f, 0.345f), new Vector2(0.93f, 0.45f),
-                new Color(0.04f, 0.65f, 0.55f), rounded, Color.white);
+            var eyeBtn = MakeButton(panel.transform, "SHOW", new Vector2(0.815f, 0.515f), new Vector2(0.92f, 0.595f),
+                new Color(0.35f, 0.20f, 0.08f), rounded, Color.white);
+            eyeText = eyeBtn.GetComponentInChildren<Text>(); eyeText.fontSize = 20;
+            eyeBtn.onClick.AddListener(() => {
+                showPass = !showPass;
+                passInput.contentType = showPass ? InputField.ContentType.Standard : InputField.ContentType.Password;
+                passInput.ForceLabelUpdate();
+                if (eyeText != null) eyeText.text = showPass ? "HIDE" : "SHOW";
+            });
+            var remBtn = MakeButton(panel.transform, "[x] Remember Me", new Vector2(0.08f, 0.445f), new Vector2(0.48f, 0.505f),
+                new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, Color.white);
+            rememberText = remBtn.GetComponentInChildren<Text>(); rememberText.fontSize = 22; rememberText.alignment = TextAnchor.MiddleLeft;
+            remBtn.onClick.AddListener(() => {
+                rememberMe = !rememberMe;
+                if (rememberText != null) rememberText.text = (rememberMe ? "[x] " : "[ ] ") + "Remember Me";
+            });
+            var forgotBtn = MakeButton(panel.transform, "Forgot Password?", new Vector2(0.52f, 0.445f), new Vector2(0.92f, 0.505f),
+                new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
+            forgotBtn.GetComponentInChildren<Text>().fontSize = 22;
+            forgotBtn.onClick.AddListener(ForgotPassword);
+            loginBtn = MakeButton(panel.transform, "LOGIN", new Vector2(0.08f, 0.32f), new Vector2(0.92f, 0.44f),
+                new Color(0.95f, 0.72f, 0.15f), rounded, new Color(0.20f, 0.10f, 0.02f));
             loginBtn.onClick.AddListener(Login);
-            registerBtn = MakeButton(panel.transform, "CREATE ACCOUNT", new Vector2(0.07f, 0.235f), new Vector2(0.93f, 0.33f),
-                new Color(0.95f, 0.76f, 0.22f), rounded, new Color(0.15f, 0.10f, 0.02f));
+            registerBtn = MakeButton(panel.transform, "New here? Sign Up", new Vector2(0.08f, 0.20f), new Vector2(0.92f, 0.30f),
+                new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
+            registerBtn.GetComponentInChildren<Text>().fontSize = 26;
             registerBtn.onClick.AddListener(Register);
-            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.07f, 0.125f), new Vector2(0.485f, 0.22f),
+            logoutBtn = MakeButton(panel.transform, "LOGOUT", new Vector2(0.08f, 0.08f), new Vector2(0.48f, 0.18f),
                 new Color(0.75f, 0.22f, 0.18f), rounded, Color.white);
             logoutBtn.onClick.AddListener(Logout);
-            closeBtn = MakeButton(panel.transform, "CLOSE", new Vector2(0.515f, 0.125f), new Vector2(0.93f, 0.22f),
+            closeBtn = MakeButton(panel.transform, "CLOSE", new Vector2(0.52f, 0.08f), new Vector2(0.92f, 0.18f),
                 new Color(0.32f, 0.34f, 0.42f), rounded, Color.white);
             closeBtn.onClick.AddListener(() => { if (CanEnter) panel.SetActive(false); });
-            MakeText(panel.transform, "Login once, then offline play works.", 24,
-                new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.095f), new Color(0.75f, 0.80f, 0.92f));
+            var langBtn = MakeButton(panel.transform, "Language: " + Lang.NativeName(Lang.Current), new Vector2(0.08f, 0.08f), new Vector2(0.48f, 0.18f),
+                new Color(0.15f, 0.25f, 0.45f), rounded, Color.white);
+            langBtn.GetComponentInChildren<Text>().fontSize = 20;
+            langBtn.onClick.AddListener(() => {
+                Lang.Set((Lang.Current + 1) % Lang.Count);
+                langBtn.GetComponentInChildren<Text>().text = "Language: " + Lang.NativeName(Lang.Current);
+                SetStatus("Language changed - restart game to apply everywhere");
+            });
+            var fbBtn = MakeButton(panel.transform, "Facebook", new Vector2(0.52f, 0.08f), new Vector2(0.92f, 0.18f),
+                new Color(0.10f, 0.30f, 0.70f), rounded, Color.white);
+            fbBtn.GetComponentInChildren<Text>().fontSize = 22;
+            fbBtn.onClick.AddListener(() => SetStatus("Facebook login needs Facebook App setup first"));
+            MakeText(panel.transform, "Login once, then offline play works.", 20,
+                new Vector2(0.05f, 0.005f), new Vector2(0.95f, 0.07f), new Color(0.90f, 0.82f, 0.70f));
 
-            // No ACCOUNT button in the lobby/top bar (Neang 2026-12-21):
-            // account info + logout live only inside Profile. The login
-            // gate panel above still shows on first launch / logged out.
+            // No ACCOUNT button in the lobby/top bar: account info +
+            // logout live only inside Profile.
             accountBtnGo = null;
             accountBtnText = null;
             panel.SetActive(false);
@@ -389,15 +423,12 @@ namespace TienLen.Core
         void UpdateUI()
         {
             bool gate = !CanEnter;
-            if (gate != wasGate || scaler.referenceResolution.x != (gate ? 1080f : 1920f))
+            if (gate != wasGate)
             {
                 ApplyOrientation(gate);
-                scaler.referenceResolution = gate ? new Vector2(1080, 1920) : new Vector2(1920, 1080);
-                // Panel: portrait form at gate; centred card in landscape.
+                scaler.referenceResolution = new Vector2(1920, 1080);
                 if (panel != null)
-                    Place(panel.transform,
-                        gate ? new Vector2(0.05f, 0.30f) : new Vector2(0.27f, 0.08f),
-                        gate ? new Vector2(0.95f, 0.835f) : new Vector2(0.73f, 0.92f));
+                    Place(panel.transform, new Vector2(0.33f, 0.10f), new Vector2(0.67f, 0.84f));
             }
             if (gateBlocker != null) gateBlocker.SetActive(gate);
             if (accountBtnGo != null) accountBtnGo.SetActive(!gate);
@@ -407,10 +438,10 @@ namespace TienLen.Core
                 else if (wasGate) panel.SetActive(false);   // just entered: close it
             }
             wasGate = gate;
-            if (closeBtn != null) closeBtn.gameObject.SetActive(!gate);
+            if (closeBtn != null) closeBtn.gameObject.SetActive(false); // language/Facebook row instead
             if (accountBtnText != null)
                 accountBtnText.text = "ACCOUNT";
-            if (logoutBtn != null) { logoutBtn.gameObject.SetActive(LoggedIn); logoutBtn.interactable = LoggedIn; }
+            if (logoutBtn != null) { logoutBtn.gameObject.SetActive(false); } // logout lives in Profile
             if (LoggedIn)
                 SetStatus(email + ". Coins: " + CoinWallet.Balance.ToString("N0"));
             else if (!LoggedIn && (statusText == null || string.IsNullOrEmpty(statusText.text)))
