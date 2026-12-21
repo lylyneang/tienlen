@@ -838,6 +838,7 @@ namespace TienLen.Core
             float w = 0.068f, gap = 0.004f;
             float total = hand.Count * w + (hand.Count - 1) * gap;
             float x = 0.5f - total / 2f;
+            int fanIdx = 0;
             foreach (var card in hand)
             {
                 var c = card;
@@ -846,6 +847,7 @@ namespace TienLen.Core
                     new Vector2(x, sel ? 0.18f : 0f), new Vector2(x + w, sel ? 1.18f : 1f),
                     sel ? new Color(0.95f, 0.76f, 0.22f) : Color.white,
                     c.IsRed ? new Color(0.80f, 0.10f, 0.10f) : new Color(0.08f, 0.08f, 0.12f), 40);
+                btn.transform.localRotation = Quaternion.Euler(0, 0, (fanIdx - (hand.Count - 1) / 2f) * 2.2f); fanIdx++;
                 btn.interactable = myTurn && !busy;
                 btn.onClick.AddListener(() =>
                 {
@@ -878,10 +880,19 @@ namespace TienLen.Core
 
             panel = new GameObject("OnlinePanel");
             panel.transform.SetParent(canvasGo.transform, false);
-            var bg = panel.AddComponent<Image>();
-            bg.color = new Color(0.03f, 0.05f, 0.11f, 0.98f); // dark navy
-            bg.raycastTarget = true;
             Place(panel.transform, Vector2.zero, Vector2.one);
+            // Premium VIP layers ONLY in this Online room: background
+            // RawImage (casino room), green felt table, gold trim, HUD.
+            var bg = panel.AddComponent<RawImage>();
+            bg.texture = Resources.Load<Texture2D>("Art/login_bg");
+            bg.color = Color.white; bg.raycastTarget = true;
+            var feltTex = Resources.Load<Texture2D>("Art/login_rounded");
+            var felt = new GameObject("PremiumTable"); felt.transform.SetParent(panel.transform, false);
+            var feltImg = felt.AddComponent<Image>();
+            feltImg.sprite = feltTex == null ? null : Sprite.Create(feltTex, new Rect(0,0,feltTex.width,feltTex.height), new Vector2(0.5f,0.5f), 100f);
+            feltImg.type = Image.Type.Sliced;
+            feltImg.color = new Color(0.02f, 0.38f, 0.20f, 0.96f); feltImg.raycastTarget = false;
+            Place(felt.transform, new Vector2(0.06f, 0.34f), new Vector2(0.94f, 0.86f));
             var trim = MakeImage(panel.transform, new Color(0.95f, 0.76f, 0.22f, 0.9f),
                 new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
             trim.raycastTarget = false;
