@@ -470,11 +470,15 @@ namespace TienLen.Core
             logoTitle = MakeText(gateBlocker.transform, "TIEN LEN", 64, new Vector2(0.25f, 0.86f), new Vector2(0.75f, 0.98f), new Color(1f, 0.84f, 0.30f));
             logoTitle.raycastTarget = false;
 
+            var trimGo = new GameObject("LoginGoldTrim"); trimGo.transform.SetParent(gateBlocker.transform, false);
+            var trimImg = trimGo.AddComponent<Image>(); trimImg.sprite = rounded; trimImg.type = Image.Type.Sliced;
+            trimImg.color = new Color(0.85f, 0.64f, 0.20f, 0.95f); trimImg.raycastTarget = false;
+            Place(trimGo.transform, new Vector2(0.236f, 0.052f), new Vector2(0.764f, 0.858f));
             panel = new GameObject("LoginCardPanel");
             panel.transform.SetParent(canvasGo.transform, false);
             var bg = panel.AddComponent<Image>();
             bg.sprite = rounded; bg.type = Image.Type.Sliced; // 9-slice card
-            bg.color = new Color(0.08f, 0.03f, 0.03f, 0.94f);
+            bg.color = new Color(0.03f, 0.10f, 0.07f, 0.96f); // dark green-black like reference
             Place(panel.transform, new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.85f));
             var content = new GameObject("CardContent");
             content.transform.SetParent(panel.transform, false);
