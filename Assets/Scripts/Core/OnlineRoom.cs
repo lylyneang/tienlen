@@ -354,8 +354,10 @@ namespace TienLen.Core
         readonly Image[] seatTrimImg = new Image[4];
         readonly Text[] seatName = new Text[4], seatRecord = new Text[4];
         InputField codeInput;
-        Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn, matchBtn;
-        bool suppressAutoMatch = false; // after LEAVE, let user pick code/matchmake
+        Button createBtn, joinBtn, startBtn, settingsBtn, exitBtn, playBtn, passBtn, matchBtn;
+        GameObject playTrim, passTrim;
+        bool exitAfterLeave = false;
+        bool suppressAutoMatch = false; // after Exit, next Online tap matchmakes again
 
         string MyUid { get { return FirebaseServer.Uid; } }
         int MySeat
@@ -396,6 +398,7 @@ namespace TienLen.Core
             { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
         public const int EntryCoins = 10000;
         public const int BotStartCoins = 50000;
+        public const int HumanStartCoins = 100000; // starting balance; old profiles without coins
         public const int BoomBlack2Coins = 2000; // boom chops a single black 2
         public const int BoomRed2Coins = 4000;   // boom chops a single red 2
         public const int BoomPairBlackBlackCoins = 3000; // pair 2,2 both black
@@ -609,14 +612,15 @@ namespace TienLen.Core
                 + "," + (60 + n * 31 % 300) + "," + countries[n % countries.Length]
                 + "," + Mathf.Max(0, coins);
         }
-        // Coins in a seat profile; old profiles without the field:
-        // bots default to their 50,000 start, humans unknown (-1).
+        // Coins in a seat profile; old profiles without the field
+        // (rooms/scripts written before coins were added) default
+        // to the starting balance instead of showing "- coins".
         static int ProfileCoins(string prof, bool isBot)
         {
             var f = (prof ?? "").Split(',');
             int coins;
             if (f.Length > 4 && int.TryParse(f[4], out coins)) return Mathf.Max(0, coins);
-            return isBot ? BotStartCoins : -1;
+            return isBot ? BotStartCoins : HumanStartCoins;
         }
         static string WithProfileCoins(string prof, int coins, bool won)
         {
@@ -869,10 +873,29 @@ namespace TienLen.Core
         public void OnMatchmake() { if (!busy) StartCoroutine(MatchmakeCo()); }
         public void OnJoin() { if (!busy) StartCoroutine(JoinCo()); }
         public void OnStart() { if (!busy) StartCoroutine(StartCo()); }
-        public void OnLeave() { if (!busy) StartCoroutine(LeaveCo()); }
+        public void OnSettings()
+        {
+            var ui = FindObjectOfType<TienLen.UI.UIManager>();
+            if (ui != null) ui.OpenSettings();
+        }
+        // The single way out of the online screen (top-right Exit):
+        // leave the room first (bot takes the seat / host passes),
+        // then close the panel back to the lobby. No separate
+        // CLOSE / LEAVE buttons (Neang 2026-12-21).
+        public void OnExit()
+        {
+            if (busy) return;
+            if (room == null)
+            {
+                panel.SetActive(false);
+                suppressAutoMatch = false;
+                return;
+            }
+            exitAfterLeave = true;
+            StartCoroutine(LeaveCo());
+        }
         public void OnPlay() { if (!busy) StartCoroutine(PlayCo(MySeat, SelectedCards(), true)); }
         public void OnPass() { if (!busy) StartCoroutine(PassCo(MySeat, true)); }
-        public void OnClose() { panel.SetActive(false); suppressAutoMatch = false; }
 
         bool ReadyToPlayOnline()
         {
@@ -1177,6 +1200,12 @@ namespace TienLen.Core
             room = null; selected.Clear(); suppressAutoMatch = true;
             SetMessage("You left the room. Tap PLAY NOW, create a room, or join with a code.");
             busy = false; RefreshUI();
+            if (exitAfterLeave)
+            {
+                exitAfterLeave = false;
+                suppressAutoMatch = false; // next Online tap matchmakes
+                panel.SetActive(false);
+            }
         }
 
         // A bot takes over a seat (leaver / dead host), keeping its hand.
@@ -1618,7 +1647,7 @@ namespace TienLen.Core
                     if (seat >= 0) RecordOnce(r, winner == seat);
                     if (seat >= 0) AwardOnce(r, winner == seat, instant);
                 }
-                else SetMessage("Host left - room closed. Tap LEAVE, then create or join a new room.");
+                else SetMessage("Host left - room closed. Tap Exit, then create or join a new room.");
             }
             else if (r.Status == "playing" && seat >= 0)
             {
@@ -1639,7 +1668,7 @@ namespace TienLen.Core
                     : "Room " + r.Code + " - game starting, bots fill empty seats.");
             }
             if (IsStale(r) && r.Status != "finished")
-                message += "\nRoom looks stale (no move for 10+ min). Host may be offline - LEAVE and make a new room if stuck.";
+                message += "\nRoom looks stale (no move for 10+ min). Host may be offline - Exit and make a new room if stuck.";
         }
 
         void RecordOnce(Room r, bool won)
@@ -1802,13 +1831,13 @@ namespace TienLen.Core
             joinBtn.gameObject.SetActive(!inRoom);
             codeInput.gameObject.SetActive(!inRoom);
             startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost);
-            leaveBtn.gameObject.SetActive(inRoom);
-            // LEAVE while playing: top-right exit, aligned under CLOSE
-            // (0.87..0.98 x 0.88..0.96), clear of the right seat card.
-            if (playing) Place(leaveBtn.transform, new Vector2(0.87f, 0.795f), new Vector2(0.98f, 0.865f));
-            else Place(leaveBtn.transform, new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f));
+            // Top bar: Settings + Exit only, always visible.
+            settingsBtn.gameObject.SetActive(true);
+            exitBtn.gameObject.SetActive(true);
             playBtn.gameObject.SetActive(playing);
             passBtn.gameObject.SetActive(playing);
+            if (playTrim != null) playTrim.SetActive(playing);
+            if (passTrim != null) passTrim.SetActive(playing);
             playBtn.interactable = myTurn && !busy;
             passBtn.interactable = myTurn && !busy && room.Table.Count > 0;
 
@@ -1888,7 +1917,7 @@ namespace TienLen.Core
                 string prof = seat < room.Profiles.Count ? room.Profiles[seat] : "";
                 if (string.IsNullOrEmpty(prof))
                     prof = room.IsBot(seat) ? BotProfile(seat + 1)
-                        : (seat == MySeat ? MyProfile() : "you,0,0,KH");
+                        : (seat == MySeat ? MyProfile() : "you,0,0,KH," + HumanStartCoins);
                 var f = prof.Split(',');
                 string avatar = f.Length > 0 && f[0] != "" ? f[0] : "you";
                 string wins = f.Length > 1 ? f[1] : "0";
@@ -1906,7 +1935,8 @@ namespace TienLen.Core
                 if (seat == MySeat) nm += " (You)";
                 seatName[seat].text = nm;
                 int seatCoins = ProfileCoins(prof, room.IsBot(seat));
-                string coins = seatCoins >= 0 ? seatCoins.ToString("N0") : "-";
+                if (seat == MySeat) seatCoins = CoinWallet.Balance; // freshest own balance
+                string coins = seatCoins.ToString("N0");
                 string cards = room.Status == "playing" && seat < room.Hands.Count
                     ? room.Hands[seat].Count.ToString() : "-";
                 string extra = room.Finished.Contains(seat) ? "WINNER"
@@ -2110,14 +2140,26 @@ namespace TienLen.Core
                 new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
             trim.raycastTarget = false;
 
-            titleText = MakeText(panel.transform, "ONLINE PLAY", 54,
-                new Vector2(0.03f, 0.89f), new Vector2(0.43f, 0.965f),
+            var roundedTex = Resources.Load<Texture2D>("Art/login_rounded");
+            var rounded = roundedTex == null ? null : Sprite.Create(roundedTex,
+                new Rect(0, 0, roundedTex.width, roundedTex.height),
+                new Vector2(0.5f, 0.5f), 100f);
+            titleText = MakeText(panel.transform, "ONLINE PLAY", 50,
+                new Vector2(0.03f, 0.89f), new Vector2(0.73f, 0.965f),
                 new Color(0.95f, 0.76f, 0.22f));
             titleText.alignment = TextAnchor.MiddleLeft;
-            var closeBtn = MakeButton(panel.transform, "CLOSE",
-                new Vector2(0.87f, 0.88f), new Vector2(0.98f, 0.96f),
-                new Color(0.32f, 0.34f, 0.42f), Color.white, 34);
-            closeBtn.onClick.AddListener(OnClose);
+            // Top bar (Neang 2026-12-21): Settings + Exit only.
+            // No CLOSE, no LEAVE -- Exit leaves the room and closes.
+            settingsBtn = MakePremiumButton(panel.transform, "Settings",
+                new Vector2(0.745f, 0.885f), new Vector2(0.862f, 0.962f),
+                new Color(0.07f, 0.10f, 0.16f, 0.96f),
+                new Color(0.95f, 0.76f, 0.22f), rounded, 32);
+            settingsBtn.onClick.AddListener(OnSettings);
+            exitBtn = MakePremiumButton(panel.transform, "Exit",
+                new Vector2(0.872f, 0.885f), new Vector2(0.985f, 0.962f),
+                new Color(0.55f, 0.10f, 0.08f, 0.97f),
+                Color.white, rounded, 34);
+            exitBtn.onClick.AddListener(OnExit);
 
             // Status sits inside the top of the felt, below the top
             // seat card, instead of across the whole top of screen.
@@ -2128,10 +2170,6 @@ namespace TienLen.Core
             // right opponents, local player bottom-left). Created at
             // their seat positions; RefreshSeatCards re-seats them
             // relative to the local player on every refresh.
-            var roundedTex = Resources.Load<Texture2D>("Art/login_rounded");
-            var rounded = roundedTex == null ? null : Sprite.Create(roundedTex,
-                new Rect(0, 0, roundedTex.width, roundedTex.height),
-                new Vector2(0.5f, 0.5f), 100f);
             for (int seat = 0; seat < 4; seat++)
             {
                 Vector2 sMin, sMax;
@@ -2193,17 +2231,11 @@ namespace TienLen.Core
                 new Color(0.95f, 0.76f, 0.22f), new Color(0.15f, 0.10f, 0.02f), 38);
             joinBtn.onClick.AddListener(OnJoin);
 
-            // Room row: START (host) / LEAVE
+            // Room row: START (host) only; Exit is top-right.
             startBtn = MakeButton(panel.transform, "START",
-                new Vector2(0.30f, 0.38f), new Vector2(0.52f, 0.50f),
+                new Vector2(0.39f, 0.38f), new Vector2(0.61f, 0.50f),
                 new Color(0.04f, 0.65f, 0.55f), Color.white, 40);
             startBtn.onClick.AddListener(OnStart);
-            leaveBtn = MakeButton(panel.transform, "LEAVE",
-                new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f),
-                new Color(0.75f, 0.22f, 0.18f), Color.white, 40);
-            StyleActionButton(leaveBtn, new Color(0.75f, 0.22f, 0.18f),
-                new Color(0.45f, 0.16f, 0.14f));
-            leaveBtn.onClick.AddListener(OnLeave);
 
             // Hand fan + PLAY / PASS (reference layout): fan clamped
             // to x 0.200..0.825 in RebuildHand; PLAY (gold) stacked
@@ -2214,19 +2246,28 @@ namespace TienLen.Core
             handRow = new GameObject("HandRow");
             handRow.transform.SetParent(panel.transform, false);
             Place(handRow.transform, new Vector2(0f, 0f), new Vector2(1f, 0.27f));
+            // Beautiful PLAY / PASS (Neang 2026-12-21): glossy gold
+            // PLAY with dark Khmer label, dark navy PASS with white
+            // Khmer label, both rounded with a gold trim behind.
+            playTrim = MakeBtnTrim(panel.transform, rounded,
+                new Vector2(0.832f, 0.112f), new Vector2(0.992f, 0.212f),
+                new Color(1f, 0.84f, 0.30f, 1f));
             playBtn = MakeButton(panel.transform, "",
-                new Vector2(0.845f, 0.105f), new Vector2(0.985f, 0.185f),
-                new Color(0.95f, 0.72f, 0.15f), Color.white, 42);
-            StyleActionButton(playBtn, new Color(0.95f, 0.72f, 0.15f),
-                new Color(0.52f, 0.40f, 0.16f));
+                new Vector2(0.838f, 0.118f), new Vector2(0.986f, 0.206f),
+                new Color(0.98f, 0.72f, 0.12f), Color.white, 42);
+            StyleActionButton(playBtn, new Color(0.98f, 0.72f, 0.12f),
+                new Color(0.62f, 0.47f, 0.16f), rounded);
             if (!AddBtnLabel(playBtn, "Art/btn_play_kh"))
                 playBtn.GetComponentInChildren<Text>().text = "PLAY";
             playBtn.onClick.AddListener(OnPlay);
+            passTrim = MakeBtnTrim(panel.transform, rounded,
+                new Vector2(0.832f, 0.010f), new Vector2(0.992f, 0.110f),
+                new Color(0.72f, 0.55f, 0.18f, 0.95f));
             passBtn = MakeButton(panel.transform, "",
-                new Vector2(0.845f, 0.015f), new Vector2(0.985f, 0.095f),
-                new Color(0.10f, 0.16f, 0.24f), Color.white, 42);
-            StyleActionButton(passBtn, new Color(0.10f, 0.16f, 0.24f),
-                new Color(0.07f, 0.10f, 0.15f));
+                new Vector2(0.838f, 0.016f), new Vector2(0.986f, 0.104f),
+                new Color(0.08f, 0.13f, 0.22f), Color.white, 42);
+            StyleActionButton(passBtn, new Color(0.08f, 0.13f, 0.22f),
+                new Color(0.06f, 0.09f, 0.14f), rounded);
             if (!AddBtnLabel(passBtn, "Art/btn_pass_kh"))
                 passBtn.GetComponentInChildren<Text>().text = "PASS";
             passBtn.onClick.AddListener(OnPass);
@@ -2240,16 +2281,44 @@ namespace TienLen.Core
             var tex = Resources.Load<Texture2D>(art); if (tex == null) return false;
             var go = new GameObject("KhLabel"); go.transform.SetParent(btn.transform, false);
             var img = go.AddComponent<RawImage>(); img.texture = tex; img.raycastTarget = false;
-            Place(go.transform, new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            Place(go.transform, new Vector2(0.10f, 0.05f), new Vector2(0.90f, 0.95f));
             return true;
         }
         // Keep an action button's colour through Button state tints:
         // without this the default ColorBlock greys PLAY gold / PASS
-        // dark / LEAVE red out whenever the button is disabled.
-        static void StyleActionButton(Button btn, Color normal, Color disabled)
+        // dark out whenever the button is disabled.
+        static GameObject MakeBtnTrim(Transform parent, Sprite rounded,
+            Vector2 min, Vector2 max, Color c)
+        {
+            var go = new GameObject("BtnTrim"); go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            img.sprite = rounded; img.type = Image.Type.Sliced;
+            img.color = c; img.raycastTarget = false;
+            Place(go.transform, min, max);
+            return go;
+        }
+        // Dark/red pill with gold trim for the top bar.
+        static Button MakePremiumButton(Transform parent, string label,
+            Vector2 min, Vector2 max, Color bg, Color textColor,
+            Sprite rounded, int fontSize)
+        {
+            MakeBtnTrim(parent, rounded,
+                min - new Vector2(0.0025f, 0.004f),
+                max + new Vector2(0.0025f, 0.004f),
+                new Color(0.72f, 0.55f, 0.18f, 0.95f));
+            var btn = MakeButton(parent, label, min, max, bg, textColor, fontSize);
+            StyleActionButton(btn, bg, bg, rounded);
+            return btn;
+        }
+        static void StyleActionButton(Button btn, Color normal, Color disabled,
+            Sprite rounded = null)
         {
             var img = btn.GetComponent<Image>();
-            if (img != null) img.color = normal;
+            if (img != null)
+            {
+                img.color = normal;
+                if (rounded != null) { img.sprite = rounded; img.type = Image.Type.Sliced; }
+            }
             var cols = btn.colors;
             cols.normalColor = normal;
             cols.highlightedColor = Color.Lerp(normal, Color.white, 0.18f);
