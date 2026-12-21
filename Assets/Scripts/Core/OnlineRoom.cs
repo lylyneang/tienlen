@@ -46,7 +46,53 @@ namespace TienLen.Core
                 instance = go.AddComponent<OnlineRoom>();
                 DontDestroyOnLoad(go);
             }
+            // Offline: do not enter the Online room at all - just
+            // show «ហ្គេមនេះត្រូវការ Internet» in the current language.
+            if (Application.internetReachability == NetworkReachability.NotReachable)
+            { instance.ShowNoInternet(); return; }
             instance.Show();
+        }
+
+        GameObject toast;
+        void ShowNoInternet()
+        {
+            string[] codes = { "en", "kh", "vi", "th", "lo" };
+            string code = codes[Mathf.Clamp(Lang.Current, 0, codes.Length - 1)];
+            if (toast == null)
+            {
+                var canvasGo = new GameObject("NoInternetCanvas");
+                canvasGo.transform.SetParent(transform, false);
+                var canvas = canvasGo.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = 90; // above lobby + online panel
+                var scaler = canvasGo.AddComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1920, 1080);
+                scaler.matchWidthOrHeight = 0.5f;
+                toast = new GameObject("NoInternetToast");
+                toast.transform.SetParent(canvasGo.transform, false);
+                var bg = toast.AddComponent<Image>();
+                bg.color = new Color(0.05f, 0.05f, 0.10f, 0.92f);
+                bg.raycastTarget = false;
+                Place(toast.transform, new Vector2(0.27f, 0.44f), new Vector2(0.73f, 0.56f));
+                var label = new GameObject("NoInternetLabel");
+                label.transform.SetParent(toast.transform, false);
+                label.AddComponent<Image>().raycastTarget = false;
+                Place(label.transform, new Vector2(0.04f, 0.12f), new Vector2(0.96f, 0.88f));
+            }
+            var img = toast.transform.GetChild(0).GetComponent<Image>();
+            var tex = Resources.Load<Texture2D>("Art/no_internet_" + code);
+            img.sprite = tex == null ? null : Sprite.Create(tex,
+                new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+            img.preserveAspect = true;
+            toast.SetActive(true);
+            StopCoroutine("HideToastCo");
+            StartCoroutine("HideToastCo");
+        }
+        IEnumerator HideToastCo()
+        {
+            yield return new WaitForSeconds(2.5f);
+            if (toast != null) toast.SetActive(false);
         }
 
         public static bool IsOpen
