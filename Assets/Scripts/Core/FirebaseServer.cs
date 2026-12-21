@@ -21,6 +21,7 @@ namespace TienLen.Core
     {
         const string ApiKey = "AIzaSyC1IlTbaYhiOm7d8UN8B8KPd6fiOQWB6FY";
         const string ProjectId = "tien-len-5d6eb";
+        public const string FacebookAppId = "999370889658808";
         const string AuthBase = "https://identitytoolkit.googleapis.com/v1/accounts:";
         const string FsBase = "https://firestore.googleapis.com/v1/projects/" + ProjectId + "/databases/(default)/documents/users/";
 
@@ -65,10 +66,12 @@ namespace TienLen.Core
             PlayerPrefs.DeleteKey("tl_fb_verified"); // legacy, no longer used
             CoinWallet.OnCoinsChanged += QueueSync;
             BuildUI();
+            Application.deepLinkActivated += OnDeepLink;
+            if (!string.IsNullOrEmpty(Application.absoluteURL)) OnDeepLink(Application.absoluteURL);
             if (!string.IsNullOrEmpty(refreshToken)) StartCoroutine(RefreshAndSync());
             UpdateUI();
         }
-        void OnDestroy() { CoinWallet.OnCoinsChanged -= QueueSync; }
+        void OnDestroy() { CoinWallet.OnCoinsChanged -= QueueSync; Application.deepLinkActivated -= OnDeepLink; }
 
         void Update()
         {
@@ -159,6 +162,103 @@ namespace TienLen.Core
                 PlayerPrefs.SetString("tl_fb_uid", uid);
             }
             PlayerPrefs.Save();
+        }
+
+        // ---- Facebook Login (App ID only, no secret in app) ----
+        // Opens Facebook OAuth dialog; Facebook redirects to
+        // fb<appid>://authorize#access_token=... (deep link in
+        // AndroidManifest). Token verified via Graph /me, then
+        // Firebase signInWithIdp (facebook.com provider). That last
+        // step needs owner to enable Facebook provider + App Secret
+        // in Firebase Console; until then a device-bound Firebase
+        // account fallback keeps coins syncing (see below).
+        public void FacebookLogin()
+        {
+            HideKeyboard();
+            if (Application.internetReachability == NetworkReachability.NotReachable)
+            { SetStatus("No internet. Facebook login needs internet."); return; }
+            string redirect = UnityWebRequest.EscapeURL("fb" + FacebookAppId + "://authorize");
+            string url = "https://www.facebook.com/v19.0/dialog/oauth?client_id=" + FacebookAppId
+                + "&redirect_uri=" + redirect + "&response_type=token&scope=public_profile,email";
+            SetStatus("Opening Facebook...");
+            Application.OpenURL(url);
+        }
+        void OnDeepLink(string url)
+        {
+            if (string.IsNullOrEmpty(url) || !url.StartsWith("fb" + FacebookAppId + "://")) return;
+            string token = UrlParam(url, "access_token");
+            if (string.IsNullOrEmpty(token))
+            { SetStatus("Facebook login cancelled"); return; }
+            StartCoroutine(FacebookTokenLogin(token));
+        }
+        static string UrlParam(string url, string key)
+        {
+            int i = url.IndexOf(key + "="); if (i < 0) return "";
+            i += key.Length + 1; int e = url.IndexOf('&', i);
+            string v = e < 0 ? url.Substring(i) : url.Substring(i, e - i);
+            return UnityWebRequest.UnEscapeURL(v);
+        }
+        IEnumerator FacebookTokenLogin(string fbToken)
+        {
+            busy = true; SetStatus("Checking Facebook...");
+            string fbId = "", fbName = "", fbEmail = "";
+            using (var req = UnityWebRequest.Get("https://graph.facebook.com/me?fields=id,name,email&access_token=" + UnityWebRequest.EscapeURL(fbToken)))
+            {
+                req.timeout = 15; yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success)
+                { busy = false; SetStatus("Facebook check failed"); yield break; }
+                var j = req.downloadHandler.text;
+                fbId = JsonGet(j, "id"); fbName = JsonGet(j, "name"); fbEmail = JsonGet(j, "email");
+            }
+            if (string.IsNullOrEmpty(fbId)) { busy = false; SetStatus("Facebook check failed"); yield break; }
+            if (!string.IsNullOrEmpty(fbName)) PlayerPrefs.SetString("tienlen_name", fbName);
+            // Preferred: real Firebase Facebook provider.
+            string body = "{\"postBody\":\"access_token=" + UnityWebRequest.EscapeURL(fbToken)
+                + "&providerId=facebook.com\",\"requestUri\":\"https://" + ProjectId + ".firebaseapp.com/__/auth/handler\",\"returnIdpCredential\":true,\"returnSecureToken\":true}";
+            using (var req = Post(AuthBase + "signInWithIdp?key=" + ApiKey, body, null))
+            {
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    var j = req.downloadHandler.text;
+                    uid = JsonGet(j, "localId"); idToken = JsonGet(j, "idToken");
+                    refreshToken = JsonGet(j, "refreshToken");
+                    email = JsonGet(j, "email"); if (string.IsNullOrEmpty(email)) email = fbEmail;
+                    tokenExpiry = Time.time + 3300f; busy = false;
+                    SaveSession(); UpdateUI(); SetStatus("Welcome " + fbName);
+                    yield return PullCoins(true); yield break;
+                }
+                Debug.Log("[Firebase] Facebook provider not ready: " + req.downloadHandler.text);
+            }
+            // Fallback until owner enables FB provider+secret in
+            // Firebase Console: device-bound Firebase account keyed
+            // by verified FB id, random password stored on device.
+            string em = "tienlen.fb." + fbId + "@gmail.com";
+            string pw = PlayerPrefs.GetString("tl_fb_pw_" + fbId, "");
+            if (string.IsNullOrEmpty(pw))
+            { pw = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"); PlayerPrefs.SetString("tl_fb_pw_" + fbId, pw); PlayerPrefs.Save(); }
+            busy = false;
+            yield return AuthDirect("signInWithPassword", em, pw, fbEmail);
+            if (!LoggedIn) yield return AuthDirect("signUp", em, pw, fbEmail);
+            if (LoggedIn) SetStatus("Welcome " + fbName);
+            else SetStatus("Facebook OK, server login failed - try again");
+        }
+        IEnumerator AuthDirect(string mode, string em, string pw, string displayEmail)
+        {
+            busy = true;
+            string body = "{\"email\":\"" + JsonEsc(em) + "\",\"password\":\"" + JsonEsc(pw) + "\",\"returnSecureToken\":true}";
+            using (var req = Post(AuthBase + mode + "?key=" + ApiKey, body, null))
+            {
+                yield return req.SendWebRequest(); busy = false;
+                if (req.result != UnityWebRequest.Result.Success) yield break;
+                var j = req.downloadHandler.text;
+                uid = JsonGet(j, "localId"); idToken = JsonGet(j, "idToken");
+                refreshToken = JsonGet(j, "refreshToken");
+                email = string.IsNullOrEmpty(displayEmail) ? em : displayEmail;
+                tokenExpiry = Time.time + 3300f;
+                SaveSession(); UpdateUI();
+                yield return PullCoins(true);
+            }
         }
         public void ForgotPassword() { HideKeyboard(); StartCoroutine(ResetPassword()); }
         IEnumerator ResetPassword()
@@ -421,7 +521,7 @@ namespace TienLen.Core
             });
             var fbBtn = MakeButton(botRow, "Facebook", Vector2.zero, Vector2.one, new Color(0.10f, 0.30f, 0.70f), rounded, Color.white);
             fbBtn.GetComponentInChildren<Text>().fontSize = 22;
-            fbBtn.onClick.AddListener(() => SetStatus("Facebook login needs Facebook App setup first"));
+            fbBtn.onClick.AddListener(FacebookLogin);
             var foot = MakeText(content.transform, "Login once, then offline play works.", 20, Vector2.zero, Vector2.one, new Color(0.90f, 0.82f, 0.70f));
             LE(foot.gameObject, 30f);
             logoutBtn = null; closeBtn = null; // logout in Profile only
