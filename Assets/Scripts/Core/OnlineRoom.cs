@@ -116,10 +116,16 @@ namespace TienLen.Core
             public string UpdateTime = ""; // Firestore doc updateTime (write precondition)
             public List<string> Uids = new List<string>();
             public List<string> Names = new List<string>();
+            // Seat profiles parallel to Uids: "avatar,wins,losses,CC"
+            // (avatar = Resources/Avatars name, CC = ISO country).
+            public string ProfilesRaw = "";
+            public List<string> Profiles = new List<string>();
             // Humans waiting to replace a bot seat next game.
             public string QueueRaw = "";
             public List<string> QueueUids = new List<string>();
             public List<string> QueueNames = new List<string>();
+            public string QueueProfilesRaw = "";
+            public List<string> QueueProfiles = new List<string>();
             // game state
             public List<List<Card>> Hands = new List<List<Card>>();
             public List<Card> Table = new List<Card>();
@@ -139,6 +145,27 @@ namespace TienLen.Core
                     Uids.Add(i < 0 ? part : part.Substring(0, i));
                     Names.Add(i < 0 ? "Player" : part.Substring(i + 1));
                 }
+            }
+            public void ParseProfiles()
+            {
+                Profiles = SplitProfiles(ProfilesRaw, Uids.Count);
+                QueueProfiles = SplitProfiles(QueueProfilesRaw, QueueUids.Count);
+            }
+            static List<string> SplitProfiles(string raw, int count)
+            {
+                var list = new List<string>();
+                if (!string.IsNullOrEmpty(raw))
+                    foreach (var part in raw.Split(';')) list.Add(part);
+                while (list.Count < count) list.Add("");
+                if (list.Count > count) list.RemoveRange(count, list.Count - count);
+                return list;
+            }
+            public void BuildProfilesRaw()
+            {
+                while (Profiles.Count < Uids.Count) Profiles.Add("");
+                ProfilesRaw = string.Join(";", Profiles.Take(Uids.Count).ToArray());
+                while (QueueProfiles.Count < QueueUids.Count) QueueProfiles.Add("");
+                QueueProfilesRaw = string.Join(";", QueueProfiles.Take(QueueUids.Count).ToArray());
             }
             public void BuildPlayersRaw()
             {
@@ -255,6 +282,10 @@ namespace TienLen.Core
 
         GameObject panel, handRow;
         Text titleText, statusText, playersText, tableText;
+        // Seat profile cards (avatar + flag + name + W-L), one per seat.
+        readonly GameObject[] seatCards = new GameObject[4];
+        readonly Image[] seatAvatar = new Image[4], seatFlag = new Image[4], seatBg = new Image[4];
+        readonly Text[] seatName = new Text[4], seatRecord = new Text[4];
         InputField codeInput;
         Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn, matchBtn;
         bool suppressAutoMatch = false; // after LEAVE, let user pick code/matchmake
@@ -290,6 +321,41 @@ namespace TienLen.Core
             string r = sb.ToString().Trim();
             if (r.Length > 16) r = r.Substring(0, 16);
             return r == "" ? "Player" : r;
+        }
+
+        // Seat profile shown on the table for every player:
+        // avatar picture, name, win/loss history, country flag.
+        static readonly string[] AvatarNames =
+            { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
+        string MyProfile()
+        {
+            int av = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_avatar", 0), 0, 8);
+            return AvatarNames[av] + "," + PlayerPrefs.GetInt("tienlen_wins", 0)
+                + "," + PlayerPrefs.GetInt("tienlen_losses", 0) + "," + MyCountry();
+        }
+        static string MyCountry()
+        {
+            string cc = PlayerPrefs.GetString("tienlen_country", "").Trim().ToUpperInvariant();
+            if (cc.Length == 2) return cc;
+            try
+            {
+                string culture = System.Globalization.CultureInfo.CurrentCulture.Name; // e.g. km-KH
+                int dash = culture.LastIndexOf('-');
+                if (dash >= 0 && culture.Length - dash - 1 == 2)
+                    return culture.Substring(dash + 1).ToUpperInvariant();
+            }
+            catch { }
+            string[] byLang = { "US", "KH", "VN", "TH", "LA" };
+            return byLang[Mathf.Clamp(Lang.Current, 0, byLang.Length - 1)];
+        }
+        // Bots get assigned countries + a fixed record so their
+        // profile card looks like a real player's.
+        static string BotProfile(int botNo)
+        {
+            string[] countries = { "KH", "VN", "TH", "LA", "ID", "MY", "SG", "PH" };
+            int n = Mathf.Abs(botNo);
+            return "bot" + (n % 3 + 1) + "," + (90 + n * 47 % 400)
+                + "," + (60 + n * 31 % 300) + "," + countries[n % countries.Length];
         }
 
         // ---------------- lifecycle / polling ----------------
@@ -371,7 +437,7 @@ namespace TienLen.Core
                 if (!ok) { SetMessage("Could not create room. Check internet and try again."); busy = false; RefreshUI(); yield break; }
                 if (existing != null) continue; // code taken, try another
                 var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
-                r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.BuildPlayersRaw();
+                r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.Profiles.Add(MyProfile()); r2.BuildPlayersRaw();
                 bool saved = false;
                 yield return Patch(r2, s => saved = s, true); // create only if code free
                 if (saved)
@@ -411,7 +477,7 @@ namespace TienLen.Core
                     {
                         // No room yet: create the next room, bots fill it.
                         var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
-                        r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.BuildPlayersRaw();
+                        r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.Profiles.Add(MyProfile()); r2.BuildPlayersRaw();
                         bool created = false;
                         yield return Patch(r2, s2 => created = s2, true);
                         if (!created) continue; // someone created it first: re-read
@@ -431,7 +497,7 @@ namespace TienLen.Core
                     if (hostGone) break; // abandoned room: roll to next
                     if (r.Status == "waiting" && r.Uids.Count < 4)
                     {
-                        r.Uids.Add(MyUid); r.Names.Add(MyName());
+                        r.Uids.Add(MyUid); r.Names.Add(MyName()); r.Profiles.Add(MyProfile());
                         r.BuildPlayersRaw(); r.Version++;
                         bool saved = false;
                         yield return Patch(r, s2 => saved = s2);
@@ -498,7 +564,7 @@ namespace TienLen.Core
                 {
                     if (r.QueueUids.Count >= r.BotSeats())
                     { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
-                    r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
+                    r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName()); r.QueueProfiles.Add(MyProfile());
                     r.BuildQueueRaw(); r.Version++;
                 }
                 bool qSaved = false;
@@ -514,7 +580,7 @@ namespace TienLen.Core
                 busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom(); yield break;
             }
             if (r.Uids.Count >= 4) { SetMessage("Room is full (4 players)."); busy = false; RefreshUI(); yield break; }
-            r.Uids.Add(MyUid); r.Names.Add(MyName()); r.BuildPlayersRaw(); r.Version++;
+            r.Uids.Add(MyUid); r.Names.Add(MyName()); r.Profiles.Add(MyProfile()); r.BuildPlayersRaw(); r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
             if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Waiting for real players..."); MaybeDriveRoom(); }
@@ -533,6 +599,8 @@ namespace TienLen.Core
             {
                 if (!r.IsBot(seat) || r.Finished.Contains(seat)) continue;
                 r.Uids[seat] = MyUid; r.Names[seat] = MyName();
+                while (r.Profiles.Count <= seat) r.Profiles.Add("");
+                r.Profiles[seat] = MyProfile();
                 r.BuildPlayersRaw(); r.Version++;
                 return seat;
             }
@@ -553,7 +621,7 @@ namespace TienLen.Core
             int botNo = 1;
             while (r.Uids.Count < 4)
             {
-                r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); botNo++;
+                r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); r.Profiles.Add(BotProfile(botNo)); botNo++;
             }
             r.BuildPlayersRaw();
             r.Hands = Deck.Deal(new System.Random());
@@ -585,6 +653,7 @@ namespace TienLen.Core
                 if (qSeat >= 0 && seat < 0)
                 {
                     r.QueueUids.RemoveAt(qSeat); r.QueueNames.RemoveAt(qSeat);
+                    if (qSeat < r.QueueProfiles.Count) r.QueueProfiles.RemoveAt(qSeat);
                     r.BuildQueueRaw(); r.Version++;
                     bool s0 = false; yield return Patch(r, s => s0 = s);
                 }
@@ -597,6 +666,7 @@ namespace TienLen.Core
                 else if (seat >= 0 && r.Status == "waiting")
                 {
                     r.Uids.RemoveAt(seat); r.Names.RemoveAt(seat);
+                    if (seat < r.Profiles.Count) r.Profiles.RemoveAt(seat);
                     r.BuildPlayersRaw(); r.Version++;
                     bool s2 = false; yield return Patch(r, s => s2 = s);
                 }
@@ -605,6 +675,8 @@ namespace TienLen.Core
                     // A bot takes over my seat so the game can continue.
                     r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1..3
                     r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
+                    while (r.Profiles.Count <= seat) r.Profiles.Add("");
+                    r.Profiles[seat] = BotProfile(seat + 4);
                     r.BuildPlayersRaw(); r.Version++;
                     bool s3 = false; yield return Patch(r, s => s3 = s);
                 }
@@ -805,13 +877,16 @@ namespace TienLen.Core
             {
                 if (!r.IsBot(s)) continue;
                 r.Uids[s] = r.QueueUids[0]; r.Names[s] = r.QueueNames[0];
+                while (r.Profiles.Count <= s) r.Profiles.Add("");
+                r.Profiles[s] = r.QueueProfiles.Count > 0 ? r.QueueProfiles[0] : "";
                 r.QueueUids.RemoveAt(0); r.QueueNames.RemoveAt(0);
+                if (r.QueueProfiles.Count > 0) r.QueueProfiles.RemoveAt(0);
                 replaced++;
             }
             // Any seat still empty (should not happen) gets a bot.
             int botNo = 1;
             while (r.Uids.Count < 4)
-            { r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); botNo++; }
+            { r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); r.Profiles.Add(BotProfile(botNo)); botNo++; }
             r.BuildPlayersRaw(); r.BuildQueueRaw();
             r.Hands = Deck.Deal(new System.Random());
             r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
@@ -987,6 +1062,8 @@ namespace TienLen.Core
                     Host = JsonStrField(j, "host"),
                     Status = JsonStrField(j, "status"),
                     PlayersRaw = JsonStrField(j, "players"),
+                    ProfilesRaw = JsonStrField(j, "profiles"),
+                    QueueProfilesRaw = JsonStrField(j, "qprofiles"),
                     QueueRaw = JsonStrField(j, "queue"),
                     Turn = (int)JsonIntField(j, "turn", 0),
                     Version = (int)JsonIntField(j, "version", 0),
@@ -994,7 +1071,7 @@ namespace TienLen.Core
                     UpdateTime = JsonGet(j, "updateTime")
                 };
                 if (r.Status == "") r.Status = "waiting";
-                r.ParsePlayers(); r.ParseQueue();
+                r.ParsePlayers(); r.ParseQueue(); r.ParseProfiles();
                 r.ParseState(JsonStrField(j, "state"));
                 done(r, true);
             }
@@ -1002,9 +1079,10 @@ namespace TienLen.Core
 
         IEnumerator Patch(Room r, Action<bool> done, bool createOnly = false)
         {
-            r.BuildPlayersRaw(); r.BuildQueueRaw();
+            r.BuildPlayersRaw(); r.BuildQueueRaw(); r.BuildProfilesRaw();
             string mask = "updateMask.fieldPaths=host&updateMask.fieldPaths=status" +
-                "&updateMask.fieldPaths=players&updateMask.fieldPaths=queue&updateMask.fieldPaths=turn" +
+                "&updateMask.fieldPaths=players&updateMask.fieldPaths=queue&updateMask.fieldPaths=profiles" +
+                "&updateMask.fieldPaths=qprofiles&updateMask.fieldPaths=turn" +
                 "&updateMask.fieldPaths=version&updateMask.fieldPaths=state" +
                 "&updateMask.fieldPaths=updatedAt";
             if (createOnly) mask += "&currentDocument.exists=false";
@@ -1015,6 +1093,8 @@ namespace TienLen.Core
                 "\"status\":{\"stringValue\":\"" + JsonEsc(r.Status) + "\"}," +
                 "\"players\":{\"stringValue\":\"" + JsonEsc(r.PlayersRaw) + "\"}," +
                 "\"queue\":{\"stringValue\":\"" + JsonEsc(r.QueueRaw) + "\"}," +
+                "\"profiles\":{\"stringValue\":\"" + JsonEsc(r.ProfilesRaw) + "\"}," +
+                "\"qprofiles\":{\"stringValue\":\"" + JsonEsc(r.QueueProfilesRaw) + "\"}," +
                 "\"turn\":{\"integerValue\":\"" + r.Turn + "\"}," +
                 "\"version\":{\"integerValue\":\"" + r.Version + "\"}," +
                 "\"state\":{\"stringValue\":\"" + JsonEsc(r.EncodeState()) + "\"}," +
@@ -1087,6 +1167,7 @@ namespace TienLen.Core
             playBtn.interactable = myTurn && !busy;
             passBtn.interactable = myTurn && !busy && room.Table.Count > 0;
 
+            RefreshSeatCards();
             if (!inRoom)
             {
                 playersText.text = "";
@@ -1095,22 +1176,11 @@ namespace TienLen.Core
             else
             {
                 var sb = new StringBuilder();
-                for (int s = 0; s < room.Uids.Count; s++)
-                {
-                    if (s > 0) sb.Append("    ");
-                    if (playing && room.Turn == s) sb.Append("> ");
-                    sb.Append(room.Names[s]);
-                    if (room.Uids[s] == room.Host) sb.Append(" (Host)");
-                    if (s == MySeat) sb.Append(" (You)");
-                    if (playing && s < room.Hands.Count)
-                        sb.Append("  [").Append(room.Hands[s].Count).Append(" cards]");
-                    if (room.Passed.Contains(s)) sb.Append("  PASS");
-                    if (room.Finished.Contains(s)) sb.Append("  WINNER");
-                }
                 if (room.QueueUids.Count > 0)
-                    sb.Append("\nNext game (replace bot): ").Append(string.Join(", ", room.QueueNames.ToArray()));
+                    sb.Append("Next game (replace bot): ").Append(string.Join(", ", room.QueueNames.ToArray()));
                 if (room.Status == "waiting")
-                    sb.Append("\nPlayers: ").Append(room.Uids.Count).Append(" / 4");
+                    sb.Append(sb.Length > 0 ? "   " : "").Append("Players: ")
+                      .Append(room.Uids.Count).Append(" / 4");
                 playersText.text = sb.ToString();
 
                 if (room.Status == "waiting") tableText.text = "Starting - bots fill the empty seats...";
@@ -1124,6 +1194,57 @@ namespace TienLen.Core
                         : "Table (" + room.Names[room.LastPlayer] + "): " + CardsText(room.Table);
             }
             RebuildHand();
+        }
+
+        static Sprite LoadSprite(string path)
+        {
+            var tex = Resources.Load<Texture2D>(path);
+            return tex == null ? null : Sprite.Create(tex,
+                new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        }
+        // Every seat shows its profile on the table: avatar picture,
+        // name, win/loss history and a small country flag.
+        void RefreshSeatCards()
+        {
+            for (int seat = 0; seat < 4; seat++)
+            {
+                if (seatCards[seat] == null) continue;
+                bool seated = room != null && seat < room.Uids.Count;
+                seatCards[seat].SetActive(room != null);
+                if (!seated)
+                {
+                    seatAvatar[seat].sprite = null; seatFlag[seat].sprite = null;
+                    seatName[seat].text = "Waiting..."; seatRecord[seat].text = "";
+                    seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.55f);
+                    continue;
+                }
+                string prof = seat < room.Profiles.Count ? room.Profiles[seat] : "";
+                if (string.IsNullOrEmpty(prof))
+                    prof = room.IsBot(seat) ? BotProfile(seat + 1)
+                        : (seat == MySeat ? MyProfile() : "you,0,0,KH");
+                var f = prof.Split(',');
+                string avatar = f.Length > 0 && f[0] != "" ? f[0] : "you";
+                string wins = f.Length > 1 ? f[1] : "0";
+                string losses = f.Length > 2 ? f[2] : "0";
+                string cc = f.Length > 3 && f[3].Length == 2 ? f[3].ToUpperInvariant() : "KH";
+                seatAvatar[seat].sprite = LoadSprite("Avatars/" + avatar);
+                seatFlag[seat].sprite = LoadSprite("Flags/flag_" + cc)
+                    ?? LoadSprite("Flags/flag_KH");
+                string nm = room.Names[seat];
+                if (room.Uids[seat] == room.Host) nm += " (Host)";
+                if (seat == MySeat) nm += " (You)";
+                seatName[seat].text = nm;
+                string rec = "W " + wins + " - L " + losses + "  " + cc;
+                if (room.Status == "playing" && seat < room.Hands.Count)
+                    rec += "  [" + room.Hands[seat].Count + "]";
+                if (room.Passed.Contains(seat)) rec += "  PASS";
+                if (room.Finished.Contains(seat)) rec += "  WINNER";
+                seatRecord[seat].text = rec;
+                bool turn = room.Status == "playing" && room.Turn == seat;
+                seatBg[seat].color = turn
+                    ? new Color(0.45f, 0.32f, 0.04f, 0.95f)   // gold: their turn
+                    : new Color(0.05f, 0.08f, 0.12f, 0.88f);
+            }
         }
 
         static string CardsText(List<Card> cards)
@@ -1226,14 +1347,41 @@ namespace TienLen.Core
                 new Color(0.32f, 0.34f, 0.42f), Color.white, 34);
             closeBtn.onClick.AddListener(OnClose);
 
-            statusText = MakeText(panel.transform, "", 34,
-                new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.87f),
+            statusText = MakeText(panel.transform, "", 32,
+                new Vector2(0.05f, 0.815f), new Vector2(0.95f, 0.875f),
                 new Color(1f, 0.85f, 0.4f));
-            playersText = MakeText(panel.transform, "", 34,
-                new Vector2(0.05f, 0.63f), new Vector2(0.95f, 0.76f),
+            // Seat profile cards row across the top of the table.
+            for (int seat = 0; seat < 4; seat++)
+            {
+                float x0 = 0.04f + seat * 0.235f;
+                var card = new GameObject("SeatCard" + seat);
+                card.transform.SetParent(panel.transform, false);
+                seatBg[seat] = card.AddComponent<Image>();
+                seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.88f);
+                seatBg[seat].raycastTarget = false;
+                Place(card.transform, new Vector2(x0, 0.665f), new Vector2(x0 + 0.225f, 0.81f));
+                var avGo = new GameObject("Avatar"); avGo.transform.SetParent(card.transform, false);
+                seatAvatar[seat] = avGo.AddComponent<Image>();
+                seatAvatar[seat].preserveAspect = true; seatAvatar[seat].raycastTarget = false;
+                Place(avGo.transform, new Vector2(0.02f, 0.06f), new Vector2(0.34f, 0.94f));
+                var flGo = new GameObject("Flag"); flGo.transform.SetParent(card.transform, false);
+                seatFlag[seat] = flGo.AddComponent<Image>();
+                seatFlag[seat].preserveAspect = true; seatFlag[seat].raycastTarget = false;
+                Place(flGo.transform, new Vector2(0.82f, 0.68f), new Vector2(0.98f, 0.95f));
+                seatName[seat] = MakeText(card.transform, "", 30,
+                    new Vector2(0.36f, 0.52f), new Vector2(0.82f, 0.97f),
+                    new Color(0.95f, 0.85f, 0.45f));
+                seatName[seat].alignment = TextAnchor.MiddleLeft;
+                seatRecord[seat] = MakeText(card.transform, "", 26,
+                    new Vector2(0.36f, 0.05f), new Vector2(0.98f, 0.52f), Color.white);
+                seatRecord[seat].alignment = TextAnchor.MiddleLeft;
+                seatCards[seat] = card;
+            }
+            playersText = MakeText(panel.transform, "", 28,
+                new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.665f),
                 new Color(0.90f, 0.93f, 1f));
-            tableText = MakeText(panel.transform, "", 40,
-                new Vector2(0.05f, 0.53f), new Vector2(0.95f, 0.63f), Color.white);
+            tableText = MakeText(panel.transform, "", 38,
+                new Vector2(0.05f, 0.53f), new Vector2(0.95f, 0.62f), Color.white);
 
             // Lobby rows: PLAY NOW (matchmake) over CREATE / code / JOIN
             matchBtn = MakeButton(panel.transform, "PLAY NOW",
