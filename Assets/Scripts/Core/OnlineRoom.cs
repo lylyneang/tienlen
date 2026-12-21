@@ -1801,6 +1801,8 @@ namespace TienLen.Core
             codeInput.gameObject.SetActive(!inRoom);
             startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost);
             leaveBtn.gameObject.SetActive(inRoom);
+            if (playing) Place(leaveBtn.transform, new Vector2(0.87f, 0.80f), new Vector2(0.98f, 0.87f));
+            else Place(leaveBtn.transform, new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f));
             playBtn.gameObject.SetActive(playing);
             passBtn.gameObject.SetActive(playing);
             playBtn.interactable = myTurn && !busy;
@@ -1934,7 +1936,7 @@ namespace TienLen.Core
                 var c = card;
                 bool sel = selected.Contains(c.Strength);
                 var btn = MakeButton(handRow.transform, c.RankText + "\n" + c.SuitText,
-                    new Vector2(x, sel ? 0.18f : 0f), new Vector2(x + w, sel ? 1.18f : 1f),
+                    new Vector2(x, sel ? 0.14f : 0f), new Vector2(x + w, sel ? 1.14f : 1f),
                     sel ? new Color(0.95f, 0.76f, 0.22f) : Color.white,
                     c.IsRed ? new Color(0.80f, 0.10f, 0.10f) : new Color(0.08f, 0.08f, 0.12f), 40);
                 btn.transform.localRotation = Quaternion.Euler(0, 0, (fanIdx - (hand.Count - 1) / 2f) * 2.2f); fanIdx++;
@@ -1981,8 +1983,8 @@ namespace TienLen.Core
             var feltImg = felt.AddComponent<Image>();
             feltImg.sprite = feltTex == null ? null : Sprite.Create(feltTex, new Rect(0,0,feltTex.width,feltTex.height), new Vector2(0.5f,0.5f), 100f);
             feltImg.type = Image.Type.Sliced;
-            feltImg.color = new Color(0.02f, 0.38f, 0.20f, 0.96f); feltImg.raycastTarget = false;
-            Place(felt.transform, new Vector2(0.06f, 0.34f), new Vector2(0.94f, 0.86f));
+            feltImg.color = new Color(0.02f, 0.20f, 0.12f, 0.55f); feltImg.raycastTarget = false;
+            Place(felt.transform, new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.64f));
             var trim = MakeImage(panel.transform, new Color(0.95f, 0.76f, 0.22f, 0.9f),
                 new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
             trim.raycastTarget = false;
@@ -2070,7 +2072,7 @@ namespace TienLen.Core
             // Hand row + PLAY / PASS
             handRow = new GameObject("HandRow");
             handRow.transform.SetParent(panel.transform, false);
-            Place(handRow.transform, new Vector2(0.02f, 0.16f), new Vector2(0.98f, 0.34f));
+            Place(handRow.transform, new Vector2(0.02f, 0.21f), new Vector2(0.98f, 0.39f));
             playBtn = MakeButton(panel.transform, "PLAY",
                 new Vector2(0.34f, 0.03f), new Vector2(0.52f, 0.14f),
                 new Color(0.04f, 0.65f, 0.55f), Color.white, 42);
