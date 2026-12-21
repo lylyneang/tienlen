@@ -444,7 +444,13 @@ namespace TienLen.Core
         static Sprite Art(string name)
         {
             var tex = Resources.Load<Texture2D>("Art/" + name);
-            return tex == null ? null : Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+            if (tex == null) return null;
+            // 9-slice border for the rounded panel/button art so
+            // corners keep their radius instead of stretching oval.
+            var border = name == "login_rounded"
+                ? new Vector4(48f, 48f, 48f, 48f) : Vector4.zero;
+            return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height),
+                new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
         }
         static Sprite CardArt(string name)
         {
@@ -531,11 +537,11 @@ namespace TienLen.Core
             // Heights+spacing ~588 of 600 inside: fits 640 card.
             // Every field/button is full content width (440).
             System.Func<string, Text> Label = (txt) => {
-                var l = MakeText(content.transform, txt, 24, Vector2.zero, Vector2.one, new Color(0.96f, 0.92f, 0.84f));
-                l.alignment = TextAnchor.MiddleLeft; LE(l.gameObject, 22f); return l;
+                var l = MakeText(content.transform, txt, 19, Vector2.zero, Vector2.one, new Color(0.96f, 0.92f, 0.84f));
+                l.alignment = TextAnchor.MiddleLeft; l.verticalOverflow = VerticalWrapMode.Overflow; LE(l.gameObject, 22f); return l;
             };
-            var loginTitle = MakeText(content.transform, "LOGIN", 44, Vector2.zero, Vector2.one, new Color(1f, 0.84f, 0.30f));
-            LE(loginTitle.gameObject, 44f);
+            var loginTitle = MakeText(content.transform, "LOGIN", 38, Vector2.zero, Vector2.one, new Color(1f, 0.84f, 0.30f));
+            loginTitle.verticalOverflow = VerticalWrapMode.Overflow; LE(loginTitle.gameObject, 44f);
             statusText = MakeText(content.transform, "", 20, Vector2.zero, Vector2.one, new Color(1f, 0.85f, 0.4f));
             statusText.resizeTextForBestFit = true; statusText.resizeTextMinSize = 14; statusText.resizeTextMaxSize = 20;
             LE(statusText.gameObject, 24f);
@@ -566,8 +572,8 @@ namespace TienLen.Core
             LE(registerBtn.gameObject, 36f);
             registerBtn.GetComponentInChildren<Text>().fontSize = 24;
             registerBtn.onClick.AddListener(Register);
-            var divider = MakeText(content.transform, "- OR CONTINUE WITH -", 20, Vector2.zero, Vector2.one, new Color(0.85f, 0.78f, 0.62f));
-            LE(divider.gameObject, 22f);
+            var divider = MakeText(content.transform, "- OR CONTINUE WITH -", 18, Vector2.zero, Vector2.one, new Color(0.85f, 0.78f, 0.62f));
+            divider.verticalOverflow = VerticalWrapMode.Overflow; LE(divider.gameObject, 22f);
             var fbBtn = MakeButton(content.transform, "Facebook", Vector2.zero, Vector2.one, new Color(0.094f, 0.467f, 0.949f), rounded, Color.white); // #1877F2
             LE(fbBtn.gameObject, 56f);
             fbBtn.GetComponentInChildren<Text>().fontSize = 27;
@@ -686,7 +692,7 @@ namespace TienLen.Core
         static Button MakeButton(Transform parent, string label, Vector2 min, Vector2 max, Color c, Sprite rounded, Color textColor)
         {
             var go = new GameObject("Btn_" + label); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.sprite = rounded; img.color = c;
+            var img = go.AddComponent<Image>(); img.sprite = rounded; img.type = Image.Type.Sliced; img.color = c;
             var b = go.AddComponent<Button>(); b.targetGraphic = img;
             Place(go.transform, min, max);
             MakeText(go.transform, label, 34, Vector2.zero, Vector2.one, textColor);
