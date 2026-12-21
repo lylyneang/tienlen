@@ -2088,40 +2088,24 @@ namespace TienLen.Core
             panel = new GameObject("OnlinePanel");
             panel.transform.SetParent(canvasGo.transform, false);
             Place(panel.transform, Vector2.zero, Vector2.one);
-            // Premium VIP table ONLY in this Online room. login_bg
-            // already IS the oval green/gold table in a casino room,
-            // so there is deliberately NO extra felt layer: the old
-            // translucent green rounded-rect ("PremiumTable") sat on
-            // top of the artwork as a big green box covering it.
-            // The artwork's felt sits in its lower half (y ~0.19-0.54),
-            // so shift the whole image up 0.14 to centre the oval on
-            // screen (felt y ~0.33-0.68, wood rim down to ~0.18) with
-            // the hand fan overlapping the rim, as in the reference.
-            // The panel behind is dark maroon carpet colour for the
-            // strip the shift uncovers at the bottom, and a soft
-            // shade over that strip hides the artwork's bottom edge.
+            // Online-room table background (Neang 2026-12-21,
+            // 1000002305): full-bleed oval green/gold table artwork,
+            // Online ONLY -- offline/lobby/login keep their own bg.
+            // No extra felt layer (the old translucent green
+            // rounded-rect sat on the artwork as a big green box).
+            // Artwork is 1344x756 = 16:9 like the 1920x1080 canvas,
+            // so full-screen place with no shift/shade; seats, hand
+            // fan and PLAY/PASS draw over it as before.
             var panelBg = panel.AddComponent<Image>();
-            panelBg.color = new Color(0.13f, 0.04f, 0.05f, 1f);
+            panelBg.color = new Color(0.08f, 0.05f, 0.03f, 1f);
             panelBg.raycastTarget = true;
             var bgGo = new GameObject("TableBg");
             bgGo.transform.SetParent(panel.transform, false);
             var bg = bgGo.AddComponent<RawImage>();
-            bg.texture = Resources.Load<Texture2D>("Art/login_bg");
+            bg.texture = Resources.Load<Texture2D>("Art/online_table_bg")
+                ?? Resources.Load<Texture2D>("Art/login_bg");
             bg.color = Color.white; bg.raycastTarget = false;
-            Place(bgGo.transform, new Vector2(0f, 0.14f), new Vector2(1f, 1.14f));
-            // Stepped shade (fake gradient) so neither the artwork's
-            // bottom edge at y 0.14 nor the shade's own top edge
-            // shows as a hard line across the wood rim.
-            foreach (var band in new[] {
-                new Vector3(0f, 0.14f, 0.45f),
-                new Vector3(0.14f, 0.17f, 0.25f),
-                new Vector3(0.17f, 0.20f, 0.12f) })
-            {
-                var shadeBand = MakeImage(panel.transform,
-                    new Color(0.05f, 0.02f, 0.03f, band.z),
-                    new Vector2(0f, band.x), new Vector2(1f, band.y));
-                shadeBand.raycastTarget = false;
-            }
+            Place(bgGo.transform, Vector2.zero, Vector2.one);
             var trim = MakeImage(panel.transform, new Color(0.95f, 0.76f, 0.22f, 0.9f),
                 new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
             trim.raycastTarget = false;
