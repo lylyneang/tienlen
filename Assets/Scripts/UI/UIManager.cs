@@ -823,10 +823,15 @@ namespace TienLen.UI
             Place(entryPill.transform, new Vector2(0.04f, 0.790f), new Vector2(0.96f, 0.875f));
             if (Kh)
             {
-                var el = MakeLabel(entryPill.transform, "entry", "Entry", 25, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.02f, 0.04f), new Vector2(0.42f, 0.96f));
-                var num = MakeText(entryPill.transform, entryText, 26, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; num.color = new Color(1f, 0.85f, 0.4f); Place(num.transform, new Vector2(0.44f, 0f), new Vector2(0.98f, 1f));
+                var el = MakeLabel(entryPill.transform, "entry", "Entry", 25, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.02f, 0.04f), new Vector2(0.36f, 0.96f));
+                // LEGEND entry "1,000,000" must fit whole on the card:
+                // wider number slot + best-fit shrink instead of clipping.
+                var num = MakeText(entryPill.transform, entryText, 26, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; num.color = new Color(1f, 0.85f, 0.4f);
+                num.resizeTextForBestFit = true; num.resizeTextMinSize = 14; num.resizeTextMaxSize = 26;
+                num.horizontalOverflow = HorizontalWrapMode.Overflow; num.verticalOverflow = VerticalWrapMode.Overflow;
+                Place(num.transform, new Vector2(0.38f, 0f), new Vector2(0.99f, 1f));
             }
-            else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 25, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
+            else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 25, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); en.resizeTextForBestFit = true; en.resizeTextMinSize = 13; en.resizeTextMaxSize = 25; en.horizontalOverflow = HorizontalWrapMode.Overflow; Place(en.transform, new Vector2(0.01f, 0f), new Vector2(0.99f, 1f)); }
             var wlPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); wlPill.raycastTarget = false;
             Place(wlPill.transform, new Vector2(0.04f, 0.690f), new Vector2(0.96f, 0.765f));
             var win = MakeText(wlPill.transform, winText, 20, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
