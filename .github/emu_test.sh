@@ -36,30 +36,19 @@ tap_frac() {
   adb shell input tap $X $Y
   sleep 2
 }
-# 18+ consent teal button
+# 18+ consent, then ads consent (teal buttons)
+tap_frac 0.50 0.62
+sleep 4
+shot 03_consent2
 tap_frac 0.50 0.62
 sleep 5
-shot 03_after_consent
-if [ -n "$TEST_EMAIL" ]; then
-  tap_frac 0.50 0.335
-  shot 04_email_tap
-  adb shell input text "$TEST_EMAIL"
-  sleep 1
-  shot 05_email_typed
-  adb shell input keyevent 111
-  sleep 1
-  tap_frac 0.50 0.435
-  adb shell input text "$TEST_PASSWORD"
-  sleep 1
-  shot 06_password_typed
-  adb shell input keyevent 111
-  sleep 1
-  tap_frac 0.50 0.62
-  sleep 10
-  shot 07_after_login_tap
-  sleep 15
-  shot 08_lobby
-fi
+shot 04_lobby
+# Online 10K card is 5th card; tap its PLAY button
+tap_frac 0.642 0.71
+sleep 8
+shot 05_online
+sleep 10
+shot 06_online_wait
 adb logcat -d > shots/logcat.txt
 grep -i -E "unity|tienlen|fatal|exception" shots/logcat.txt | tail -50
 echo "=== done ==="
