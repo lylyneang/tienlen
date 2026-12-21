@@ -349,6 +349,7 @@ namespace TienLen.Core
         Text titleText, statusText, playersText, tableText;
         // Seat profile cards (avatar + flag + name + W-L), one per seat.
         readonly GameObject[] seatCards = new GameObject[4];
+        readonly GameObject[] seatTrims = new GameObject[4];
         readonly Image[] seatAvatar = new Image[4], seatFlag = new Image[4], seatBg = new Image[4];
         readonly Text[] seatName = new Text[4], seatRecord = new Text[4];
         InputField codeInput;
@@ -1855,6 +1856,16 @@ namespace TienLen.Core
             {
                 if (seatCards[seat] == null) continue;
                 bool seated = room != null && seat < room.Uids.Count;
+                // Reference layout: me bottom-left, opponents left/top/right.
+                int rel = MySeat >= 0 ? (seat - MySeat + 4) % 4 : seat;
+                Vector2 sMin, sMax;
+                if (rel == 0) { sMin = new Vector2(0.015f, 0.02f); sMax = new Vector2(0.175f, 0.17f); }
+                else if (rel == 1) { sMin = new Vector2(0.015f, 0.42f); sMax = new Vector2(0.145f, 0.68f); }
+                else if (rel == 2) { sMin = new Vector2(0.425f, 0.72f); sMax = new Vector2(0.575f, 0.90f); }
+                else { sMin = new Vector2(0.855f, 0.42f); sMax = new Vector2(0.985f, 0.68f); }
+                Place(seatCards[seat].transform, sMin, sMax);
+                if (seatTrims[seat] != null) Place(seatTrims[seat].transform,
+                    sMin - new Vector2(0.003f, 0.004f), sMax + new Vector2(0.003f, 0.004f));
                 seatCards[seat].SetActive(room != null);
                 if (!seated)
                 {
@@ -2011,6 +2022,7 @@ namespace TienLen.Core
                 var trimImg = trimGo.AddComponent<Image>();
                 trimImg.color = new Color(0.95f, 0.76f, 0.22f, 0.95f);
                 trimImg.raycastTarget = false;
+                seatTrims[seat] = trimGo;
                 Place(trimGo.transform, new Vector2(x0 - 0.003f, 0.661f),
                     new Vector2(x0 + 0.228f, 0.814f));
                 var card = new GameObject("SeatCard" + seat);
@@ -2040,7 +2052,7 @@ namespace TienLen.Core
                 new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.665f),
                 new Color(0.90f, 0.93f, 1f));
             tableText = MakeText(panel.transform, "", 38,
-                new Vector2(0.05f, 0.53f), new Vector2(0.95f, 0.62f), Color.white);
+                new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.64f), Color.white);
 
             // Lobby rows: PLAY NOW (matchmake) over CREATE / code / JOIN
             matchBtn = MakeButton(panel.transform, "PLAY NOW",
@@ -2072,20 +2084,29 @@ namespace TienLen.Core
             // Hand row + PLAY / PASS
             handRow = new GameObject("HandRow");
             handRow.transform.SetParent(panel.transform, false);
-            Place(handRow.transform, new Vector2(0.02f, 0.21f), new Vector2(0.98f, 0.39f));
-            playBtn = MakeButton(panel.transform, "PLAY",
-                new Vector2(0.34f, 0.03f), new Vector2(0.52f, 0.14f),
-                new Color(0.04f, 0.65f, 0.55f), Color.white, 42);
+            Place(handRow.transform, new Vector2(0.19f, 0.015f), new Vector2(0.83f, 0.26f));
+            playBtn = MakeButton(panel.transform, "",
+                new Vector2(0.845f, 0.135f), new Vector2(0.985f, 0.25f),
+                new Color(0.95f, 0.72f, 0.15f), Color.white, 42);
+            AddBtnLabel(playBtn, "Art/btn_play_kh");
             playBtn.onClick.AddListener(OnPlay);
-            passBtn = MakeButton(panel.transform, "PASS",
-                new Vector2(0.56f, 0.03f), new Vector2(0.74f, 0.14f),
-                new Color(0.55f, 0.30f, 0.85f), Color.white, 42);
+            passBtn = MakeButton(panel.transform, "",
+                new Vector2(0.845f, 0.02f), new Vector2(0.985f, 0.125f),
+                new Color(0.10f, 0.16f, 0.24f), Color.white, 42);
+            AddBtnLabel(passBtn, "Art/btn_pass_kh");
             passBtn.onClick.AddListener(OnPass);
 
             panel.SetActive(false);
             RefreshUI();
         }
 
+        static void AddBtnLabel(Button btn, string art)
+        {
+            var tex = Resources.Load<Texture2D>(art); if (tex == null) return;
+            var go = new GameObject("KhLabel"); go.transform.SetParent(btn.transform, false);
+            var img = go.AddComponent<RawImage>(); img.texture = tex; img.raycastTarget = false;
+            Place(go.transform, new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+        }
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
             // A fresh GameObject has a plain Transform until a Graphic
