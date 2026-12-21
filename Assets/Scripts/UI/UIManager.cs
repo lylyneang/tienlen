@@ -660,7 +660,7 @@ namespace TienLen.UI
             float setX1 = exitX0 - 0.008f, setX0 = setX1 - 0.105f;
             float chkX1 = setX0 - 0.008f, chkX0 = chkX1 - 0.115f;
             float coinX1 = chkX0 - 0.008f, coinX0 = coinX1 - 0.12f;
-            float titleX0 = 0.428f, titleX1 = coinX0 - 0.008f;
+            float titleX0 = 0.298f, titleX1 = coinX0 - 0.008f; // ACCOUNT button removed: title takes its slot
 
             // Dark name plate behind the avatar + name + level, fully
             // inside the top bar (it used to hang below it over the cards).
@@ -806,19 +806,20 @@ namespace TienLen.UI
 
         // One lobby card's shared skeleton, identical on all 6 cards so
         // the row reads as one set (same slots, same PLAY position):
-        //   name 0.930-0.992 | entry pill 0.800-0.890 (big entry
-        //   text; 0.04 card-height clear gap under the title so the
-        //   pill never covers it, Neang 2026-12-21) |
-        //   win/lose pill 0.700-0.785 (+win green / -lose pink) |
-        //   art 0.36-0.685 | PLAY 0.055-0.215.
+        //   name 0.915-0.995 (tall band, big title) | entry pill
+        //   0.790-0.875 (big entry text; clear gap under the title
+        //   so the pill never covers it, Neang 2026-12-21) |
+        //   win/lose pill 0.690-0.765 (+win green / -lose pink) |
+        //   art 0.36-0.675 | PLAY 0.055-0.215.
         // Returns the PLAY button; the caller wires its click. Khmer
         // labels stay label pictures (entry / play) with preserveAspect,
         // so they are never stretched.
         Button BuildLobbyCardShell(Image card, GameObject nameLabel, string entryText, string winText, string loseText)
         {
-            Place(nameLabel.transform, new Vector2(0.04f, 0.930f), new Vector2(0.96f, 0.992f));
+            Place(nameLabel.transform, new Vector2(0.02f, 0.915f), new Vector2(0.98f, 0.995f));
+            nameLabel.transform.SetAsLastSibling(); // title always on top
             var entryPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); entryPill.raycastTarget = false;
-            Place(entryPill.transform, new Vector2(0.04f, 0.800f), new Vector2(0.96f, 0.890f));
+            Place(entryPill.transform, new Vector2(0.04f, 0.790f), new Vector2(0.96f, 0.875f));
             if (Kh)
             {
                 var el = MakeLabel(entryPill.transform, "entry", "Entry", 25, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.02f, 0.04f), new Vector2(0.42f, 0.96f));
@@ -826,11 +827,12 @@ namespace TienLen.UI
             }
             else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 25, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
             var wlPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); wlPill.raycastTarget = false;
-            Place(wlPill.transform, new Vector2(0.04f, 0.700f), new Vector2(0.96f, 0.785f));
+            Place(wlPill.transform, new Vector2(0.04f, 0.690f), new Vector2(0.96f, 0.765f));
             var win = MakeText(wlPill.transform, winText, 20, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
             var lose = MakeText(wlPill.transform, loseText, 20, TextAnchor.MiddleCenter); lose.fontStyle = FontStyle.Bold; lose.color = new Color(1f, 0.62f, 0.58f); Place(lose.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 0.5f));
             var play = MakeButton(card.transform, "play", "PLAY", 190, 64, 24, new Color(0.95f, 0.65f, 0.05f));
             Place(play.transform, new Vector2(0.09f, 0.055f), new Vector2(0.91f, 0.215f));
+            nameLabel.transform.SetAsLastSibling(); // title never buried
             return play;
         }
 
@@ -862,7 +864,17 @@ namespace TienLen.UI
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; SelectRoom(idx); });
                 roomButtons[i] = btn;
 
-                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 26, TextAnchor.MiddleCenter);
+                var nm = MakeText(cardImg.transform, RoomNames[i].ToUpperInvariant(), 30, TextAnchor.MiddleCenter);
+                // Room names are Latin in every language (FUN/PRO/VIP/
+                // LEGEND). They vanished in Khmer mode (Neang screenshot
+                // 2026-12-21): no label picture exists for them outside
+                // English and the Khmer font path hid them. Render as
+                // plain Latin text, no label overlay, always visible.
+                var lo = nm.GetComponent<LabelOverlay>(); if (lo != null) Destroy(lo);
+                nm.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                nm.text = RoomNames[i].ToUpperInvariant();
+                nm.horizontalOverflow = HorizontalWrapMode.Overflow;
+                nm.verticalOverflow = VerticalWrapMode.Overflow;
                 nm.fontStyle = FontStyle.Bold; nm.color = ThemeBadgeText[i]; AddTextShadow(nm.gameObject);
                 var play = BuildLobbyCardShell(cardImg, nm.gameObject, FmtCoins(RoomEntries[i]),
                     "+" + FmtCoins(RoomWins[i]), "-" + FmtCoins(RoomEntries[i]));
@@ -875,7 +887,7 @@ namespace TienLen.UI
                     if (fsp != null)
                     {
                         var fim = MakePanel(cardImg.transform, Color.white, fsp); fim.preserveAspect = true; fim.raycastTarget = false;
-                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.36f) : new Vector2(0.51f, 0.36f), f == 0 ? new Vector2(0.49f, 0.685f) : new Vector2(0.95f, 0.685f));
+                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.36f) : new Vector2(0.51f, 0.36f), f == 0 ? new Vector2(0.49f, 0.675f) : new Vector2(0.95f, 0.675f));
                     }
                 }
                 if (chipSp != null)
@@ -926,7 +938,7 @@ namespace TienLen.UI
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
                 var card = MakePanel(parent, faces[i], Rounded);
                 Place(card.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
-                var nm = MakeLabel(card.transform, keys[i], en[i], 24, TextAnchor.MiddleCenter);
+                var nm = MakeLabel(card.transform, keys[i], en[i], 28, TextAnchor.MiddleCenter);
                 SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
                 var play = BuildLobbyCardShell(card, nm, "0", "+5,000", "-5,000");
                 int idx = i;
@@ -934,7 +946,7 @@ namespace TienLen.UI
                 miniPlayButtons[i] = play;
                 string icon = i == 0 ? "icon_ouk" : "icon_snooker";
                 var sp = LoadSprite("MiniGames", icon);
-                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.685f)); }
+                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.675f)); }
                 var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
                 miniButtons[i] = btn;
@@ -2108,7 +2120,10 @@ namespace TienLen.UI
             var nameImg = nameGo.AddComponent<Image>(); nameImg.sprite = Rounded; nameImg.type = Image.Type.Sliced; nameImg.color = Color.white;
             Place(nameGo.transform, new Vector2(0.04f, 0.095f), new Vector2(0.25f, 0.155f));
             var nameText = MakeText(nameGo.transform, "", 17, TextAnchor.MiddleCenter); nameText.color = brown; nameText.raycastTarget = false; Place(nameText.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
-            var namePh = MakeText(nameGo.transform, Lang.Tr("Your name...", "ឈ្មោះរបស់អ្នក..."), 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            var namePh = MakeText(nameGo.transform, "Your name...", 17, TextAnchor.MiddleCenter); namePh.color = new Color(0.55f, 0.5f, 0.45f); namePh.raycastTarget = false; Place(namePh.transform, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            // Single clear placeholder: no label-image overlay on the
+            // input texts (it stacked repeated labels over the field).
+            foreach (var t in new[] { nameText, namePh }) { var lo2 = t.GetComponent<LabelOverlay>(); if (lo2 != null) Destroy(lo2); t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow; }
             profileNameInput = nameGo.AddComponent<InputField>();
             profileNameInput.targetGraphic = nameImg; profileNameInput.textComponent = nameText; profileNameInput.placeholder = namePh;
             profileNameInput.characterLimit = 14; profileNameInput.text = PlayerNamePref();
@@ -2117,16 +2132,29 @@ namespace TienLen.UI
             // Profile panel while typing the name, restore after.
             // (lift handled in Update via isFocused; legacy InputField
             // has no onSelect event)
-            // Account info: email + login status + logout (gate returns).
-            profileEmailText = MakeText(profilePanel.transform, "-", 14, TextAnchor.MiddleCenter);
+            // Account info box in the empty top-right area of Profile
+            // (Neang circled it 2026-12-21): ACCOUNT + email + status +
+            // LOGOUT, only here (no ACCOUNT button in the lobby).
+            var acctBox = MakePanel(profilePanel.transform, Color.white, Rounded); acctBox.raycastTarget = false;
+            Place(acctBox.transform, new Vector2(0.695f, 0.855f), new Vector2(0.925f, 0.955f));
+            var acctTitle = MakeText(acctBox.transform, "ACCOUNT", 18, TextAnchor.MiddleCenter);
+            acctTitle.fontStyle = FontStyle.Bold; acctTitle.color = brown; acctTitle.raycastTarget = false;
+            acctTitle.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var loA = acctTitle.GetComponent<LabelOverlay>(); if (loA != null) Destroy(loA);
+            Place(acctTitle.transform, new Vector2(0.03f, 0.74f), new Vector2(0.97f, 0.98f));
+            profileEmailText = MakeText(acctBox.transform, "-", 15, TextAnchor.MiddleCenter);
             profileEmailText.color = brown; profileEmailText.raycastTarget = false;
-            profileEmailText.resizeTextForBestFit = true; profileEmailText.resizeTextMinSize = 10; profileEmailText.resizeTextMaxSize = 14;
-            Place(profileEmailText.transform, new Vector2(0.035f, 0.215f), new Vector2(0.26f, 0.265f));
-            profileAccountText = MakeText(profilePanel.transform, "", 16, TextAnchor.MiddleCenter);
+            profileEmailText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var loE = profileEmailText.GetComponent<LabelOverlay>(); if (loE != null) Destroy(loE);
+            profileEmailText.resizeTextForBestFit = true; profileEmailText.resizeTextMinSize = 10; profileEmailText.resizeTextMaxSize = 15;
+            Place(profileEmailText.transform, new Vector2(0.03f, 0.50f), new Vector2(0.97f, 0.74f));
+            profileAccountText = MakeText(acctBox.transform, "", 16, TextAnchor.MiddleCenter);
             profileAccountText.fontStyle = FontStyle.Bold; profileAccountText.raycastTarget = false;
-            Place(profileAccountText.transform, new Vector2(0.035f, 0.165f), new Vector2(0.26f, 0.21f));
-            profileLogoutButton = MakeButton(profilePanel.transform, "LOGOUT", 200, 54, 18, new Color(0.85f, 0.25f, 0.2f));
-            Place(profileLogoutButton.transform, new Vector2(0.04f, 0.02f), new Vector2(0.25f, 0.085f));
+            profileAccountText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var loS = profileAccountText.GetComponent<LabelOverlay>(); if (loS != null) Destroy(loS);
+            Place(profileAccountText.transform, new Vector2(0.03f, 0.08f), new Vector2(0.55f, 0.48f));
+            profileLogoutButton = MakeButton(acctBox.transform, "LOGOUT", 200, 54, 16, new Color(0.85f, 0.25f, 0.2f));
+            Place(profileLogoutButton.transform, new Vector2(0.58f, 0.08f), new Vector2(0.97f, 0.48f));
             profileLogoutButton.onClick.AddListener(() => {
                 if (FirebaseServer.Instance != null) FirebaseServer.Instance.Logout();
                 profilePanel.SetActive(false); // account gate shows again
@@ -2135,7 +2163,7 @@ namespace TienLen.UI
             // right: avatar picker grid (9 pictures)
             var avTitle = MakeLabel(profilePanel.transform, "avatar", "Avatar", 24, TextAnchor.MiddleLeft); SetLabelColor(avTitle, brown); Place(avTitle.transform, new Vector2(0.295f, 0.85f), new Vector2(0.50f, 0.905f));
             // Lifetime W-L per game, on the same row as the Avatar title.
-            profileRecordText = MakeText(profilePanel.transform, "", 17, TextAnchor.MiddleRight); profileRecordText.fontStyle = FontStyle.Bold; profileRecordText.color = brown; Place(profileRecordText.transform, new Vector2(0.50f, 0.85f), new Vector2(0.93f, 0.905f));
+            profileRecordText = MakeText(profilePanel.transform, "", 17, TextAnchor.MiddleRight); profileRecordText.fontStyle = FontStyle.Bold; profileRecordText.color = brown; Place(profileRecordText.transform, new Vector2(0.50f, 0.85f), new Vector2(0.685f, 0.905f));
             for (int i = 0; i < 9; i++)
             {
                 int idx = i; int c = i % 5, r = i / 5;
