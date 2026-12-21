@@ -11,7 +11,9 @@ namespace TienLen.Core
     //
     // Storage: new key tienlen_lang2. Migration from the old boolean
     // tienlen_lang (0 = English, 1 = Khmer): existing players keep their
-    // language; a truly new install (neither key) defaults to Khmer.
+    // language. A new install defaults by IP country (KH Khmer, VN
+    // Vietnamese, TH Thai, LA Lao, unsupported English first); a manual
+    // choice (Set) overrides the country default forever after.
     public static class Lang
     {
         public const int En = 0, Kh = 1, Vi = 2, Th = 3, Lo = 4;
@@ -30,7 +32,9 @@ namespace TienLen.Core
                     else if (PlayerPrefs.HasKey("tienlen_lang"))
                         current = PlayerPrefs.GetInt("tienlen_lang", 0) == 1 ? Kh : En;
                     else
-                        current = Kh; // new install: Khmer first
+                        // New install: cached IP country if known,
+                        // else English until Bootstrap resolves the IP.
+                        current = ForCountry(PlayerPrefs.GetString("tienlen_country", ""));
                 }
                 return current;
             }
@@ -38,9 +42,35 @@ namespace TienLen.Core
 
         public static bool IsKh { get { return Current == Kh; } }
 
+        public static int ForCountry(string cc)
+        {
+            switch ((cc ?? "").Trim().ToUpperInvariant())
+            {
+                case "KH": return Kh;
+                case "VN": return Vi;
+                case "TH": return Th;
+                case "LA": return Lo;
+                default: return En; // unsupported country: English first
+            }
+        }
+        // True once the user picked a language themselves (or an old
+        // install already stored one): country default must not win.
+        public static bool HasManualChoice
+        {
+            get { return PlayerPrefs.GetInt("tienlen_lang_manual", 0) == 1
+                || PlayerPrefs.HasKey("tienlen_lang2") || PlayerPrefs.HasKey("tienlen_lang"); }
+        }
+        // Apply the IP-country default (no manual flag is set).
+        public static void ApplyCountryDefault(string cc)
+        {
+            if (HasManualChoice) return;
+            current = ForCountry(cc);
+        }
+
         public static void Set(int id)
         {
             current = Mathf.Clamp(id, 0, Count - 1);
+            PlayerPrefs.SetInt("tienlen_lang_manual", 1);
             PlayerPrefs.SetInt("tienlen_lang2", current);
             // Keep the legacy key in sync for any old reader.
             PlayerPrefs.SetInt("tienlen_lang", current == Kh ? 1 : 0);
