@@ -2061,7 +2061,12 @@ namespace TienLen.UI
                 if (!FirebaseServer.LoggedIn) { profileAccountText.text = "Not logged in"; profileAccountText.color = new Color(0.85f, 0.25f, 0.2f); }
                 else { profileAccountText.text = "Logged in"; profileAccountText.color = new Color(0.08f, 0.55f, 0.35f); }
             }
-            if (profileLogoutButton != null) profileLogoutButton.interactable = FirebaseServer.LoggedIn;
+            if (profileLogoutButton != null)
+            {
+                profileLogoutButton.interactable = true;
+                var lt = profileLogoutButton.GetComponentInChildren<Text>();
+                if (lt != null) lt.text = FirebaseServer.LoggedIn ? "LOGOUT" : "LOGIN";
+            }
         }
         // Lifetime W-L per game. One compact line on the Avatar-title row
         // (x 0.50-0.93, y 0.85-0.905 was free: the "Avatar" title only
@@ -2174,8 +2179,12 @@ namespace TienLen.UI
             profileLogoutButton = MakeButton(acctBox.transform, "LOGOUT", 200, 54, 16, new Color(0.85f, 0.25f, 0.2f));
             Place(profileLogoutButton.transform, new Vector2(0.58f, 0.08f), new Vector2(0.97f, 0.48f));
             profileLogoutButton.onClick.AddListener(() => {
-                if (FirebaseServer.Instance != null) FirebaseServer.Instance.Logout();
                 profilePanel.SetActive(false); // account gate shows again
+                if (FirebaseServer.Instance != null)
+                {
+                    if (FirebaseServer.LoggedIn) FirebaseServer.Instance.Logout();
+                    else FirebaseServer.Instance.ShowGate(); // not logged in: Login screen first
+                }
             });
             var vdiv = MakePanel(profilePanel.transform, new Color(0.75f, 0.67f, 0.55f), Rounded); Place(vdiv.transform, new Vector2(0.268f, 0.06f), new Vector2(0.272f, 0.82f));
             // right: avatar picker grid (9 pictures)
