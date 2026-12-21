@@ -2202,7 +2202,7 @@ namespace TienLen.Core
             exitTrim.sprite = rounded; exitTrim.type = Image.Type.Sliced;
             exitTrim.color = new Color(0.72f, 0.55f, 0.18f, 0.98f);
             exitTrim.raycastTarget = false;
-            Place(exitPanel.transform, new Vector2(0.355f, 0.685f), new Vector2(0.645f, 0.772f));
+            Place(exitPanel.transform, new Vector2(0.030f, 0.785f), new Vector2(0.330f, 0.872f));
             var exitInner = new GameObject("Inner");
             exitInner.transform.SetParent(exitPanel.transform, false);
             var exitBg = exitInner.AddComponent<Image>();
