@@ -378,12 +378,11 @@ namespace TienLen.Core
             MakeText(panel.transform, "Login once, then offline play works.", 24,
                 new Vector2(0.05f, 0.015f), new Vector2(0.95f, 0.095f), new Color(0.75f, 0.80f, 0.92f));
 
-            // ACCOUNT button for the landscape lobby (hidden at the gate).
-            var btn = MakeButton(canvasGo.transform, "ACCOUNT", new Vector2(0.298f, 0.905f), new Vector2(0.42f, 0.98f),
-                new Color(0.10f, 0.35f, 0.55f), rounded, Color.white);
-            accountBtnGo = btn.gameObject;
-            accountBtnText = btn.GetComponentInChildren<Text>();
-            btn.onClick.AddListener(() => { panel.SetActive(!panel.activeSelf); UpdateUI(); });
+            // No ACCOUNT button in the lobby/top bar (Neang 2026-12-21):
+            // account info + logout live only inside Profile. The login
+            // gate panel above still shows on first launch / logged out.
+            accountBtnGo = null;
+            accountBtnText = null;
             panel.SetActive(false);
         }
         void SetStatus(string s) { if (statusText != null) statusText.text = s; Debug.Log("[Firebase] " + s); }
