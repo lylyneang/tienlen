@@ -27,7 +27,7 @@ adb shell dumpsys window windows | grep -i -A2 -B2 tienlen | head -40
 # Tap email field (center, upper third) and type test account if provided
 SIZE=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
 echo "wm size: $SIZE"
-W=$(echo $SIZE | cut -dx -f1); H=$(echo $SIZE | cut -dx -f2)
+W=2560; H=1440  # landscape surface after rotation
 # Landscape: width is the long side after rotation; use fractions of reported size
 tap_frac() {
   X=$(awk "BEGIN{printf \"%d\", $W*$1}")
@@ -36,25 +36,29 @@ tap_frac() {
   adb shell input tap $X $Y
   sleep 2
 }
+# 18+ consent teal button
+tap_frac 0.50 0.62
+sleep 5
+shot 03_after_consent
 if [ -n "$TEST_EMAIL" ]; then
   tap_frac 0.50 0.335
-  shot 03_email_tap
+  shot 04_email_tap
   adb shell input text "$TEST_EMAIL"
   sleep 1
-  shot 04_email_typed
+  shot 05_email_typed
   adb shell input keyevent 111
   sleep 1
   tap_frac 0.50 0.435
   adb shell input text "$TEST_PASSWORD"
   sleep 1
-  shot 05_password_typed
+  shot 06_password_typed
   adb shell input keyevent 111
   sleep 1
   tap_frac 0.50 0.62
   sleep 10
-  shot 06_after_login_tap
+  shot 07_after_login_tap
   sleep 15
-  shot 07_lobby
+  shot 08_lobby
 fi
 adb logcat -d > shots/logcat.txt
 grep -i -E "unity|tienlen|fatal|exception" shots/logcat.txt | tail -50
