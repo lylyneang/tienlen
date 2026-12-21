@@ -102,8 +102,8 @@ namespace TienLen.UI
         // at LobbyRowX0 + i * LobbySlotStep; every card is LobbyCardW wide
         // and spans LobbyRowY0..LobbyRowY1 (canvas fractions), so all 6
         // cards are exactly the same height and their PLAY buttons align.
-        private const float LobbyCardW = 0.135f;
-        private const float LobbySlotStep = 0.145f; // card width + gap
+        private const float LobbyCardW = 0.115f; // 7 cards incl. Online
+        private const float LobbySlotStep = 0.124f; // card width + gap
         private const float LobbyRowX0 = 0.07f; // centres 6 cards: (1 - (5*step + cardW)) / 2
         private const float LobbyRowY0 = 0.305f;
         private const float LobbyRowY1 = 0.765f;
@@ -743,6 +743,7 @@ namespace TienLen.UI
             menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.24f, 0.772f - topPad), new Vector2(0.76f, 0.808f - topPad));
 
             BuildRoomCards(menuPanel.transform);
+            BuildOnlineCard(menuPanel.transform);
             BuildMiniGames(menuPanel.transform);
             // Selected-room line between the cards (bottom 0.305) and the
             // bottom bar (top 0.25): clear of both and of the banner band.
@@ -925,6 +926,23 @@ namespace TienLen.UI
         // Tien Len room cards, same size and same skeleton (name, entry
         // 0, +5,000 / -5,000, icon, PLAY). PLAY opens that module's own
         // info panel first (how-to + PLAY); PLAY there starts the game.
+        // Online real-people room card (slot 4): entry 10K, premium
+        // red/gold. PLAY opens existing Firebase OnlineRoom.
+        void BuildOnlineCard(Transform parent)
+        {
+            float x0 = LobbyRowX0 + RoomNames.Length * LobbySlotStep;
+            var rim = MakePanel(parent, new Color(0.95f, 0.76f, 0.22f), Rounded); rim.raycastTarget = false;
+            Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
+            var card = MakePanel(parent, new Color(0.35f, 0.05f, 0.08f), Rounded);
+            Place(card.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
+            var nm = MakeLabel(card.transform, "online", "ONLINE", 28, TextAnchor.MiddleCenter);
+            SetLabelColor(nm, new Color(1f, 0.84f, 0.30f));
+            var play = BuildLobbyCardShell(card, nm, "10,000", "+30,000", "-10,000");
+            play.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OnlineRoom.Open(); });
+            var sp = ArtSprite("login_bg");
+            if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.04f, 0.30f), new Vector2(0.96f, 0.675f)); }
+            AddGoldCorners(card.transform, 38f);
+        }
         void BuildMiniGames(Transform parent)
         {
             miniButtons = new Button[2]; miniPlayButtons = new Button[2];
@@ -933,7 +951,7 @@ namespace TienLen.UI
             Color[] faces = { new Color(0.38f, 0.10f, 0.12f), new Color(0.04f, 0.34f, 0.18f) }; // Ouk maroon / Snooker felt green
             for (int i = 0; i < 2; i++)
             {
-                float x0 = LobbyRowX0 + (RoomNames.Length + i) * LobbySlotStep;
+                float x0 = LobbyRowX0 + (RoomNames.Length + 1 + i) * LobbySlotStep; // +1 Online card
                 var rim = MakePanel(parent, new Color(0.95f, 0.75f, 0.2f), Rounded); rim.raycastTarget = false;
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
                 var card = MakePanel(parent, faces[i], Rounded);
