@@ -21,7 +21,11 @@ namespace TienLen.Core
     //   state   string  hands/table/passes/finished, see EncodeState
     //   updatedAt timestamp
     // Clients poll the room every 2 seconds. The host client also plays
-    // the bot seats (bots fill empty seats at START). Winner (first
+    // the bot seats. Bots fill empty seats IMMEDIATELY when a room is
+    // created (no waiting for humans); a human who joins mid-game is
+    // queued and replaces a bot seat at the next game, which the host
+    // starts automatically a few seconds after the previous one ends.
+    // Winner (first
     // empty hand) gets +3,000 coins locally via CoinWallet (which then
     // syncs through FirebaseServer as usual). A finished online game
     // also counts once for rank / daily missions / weekly tournament
@@ -59,6 +63,10 @@ namespace TienLen.Core
             public string UpdateTime = ""; // Firestore doc updateTime (write precondition)
             public List<string> Uids = new List<string>();
             public List<string> Names = new List<string>();
+            // Humans waiting to replace a bot seat next game.
+            public string QueueRaw = "";
+            public List<string> QueueUids = new List<string>();
+            public List<string> QueueNames = new List<string>();
             // game state
             public List<List<Card>> Hands = new List<List<Card>>();
             public List<Card> Table = new List<Card>();
@@ -88,6 +96,34 @@ namespace TienLen.Core
                     sb.Append(Uids[i]).Append(':').Append(Names[i]);
                 }
                 PlayersRaw = sb.ToString();
+            }
+            public void ParseQueue()
+            {
+                QueueUids.Clear(); QueueNames.Clear();
+                if (string.IsNullOrEmpty(QueueRaw)) return;
+                foreach (var part in QueueRaw.Split(';'))
+                {
+                    if (part.Length == 0) continue;
+                    int i = part.IndexOf(':');
+                    QueueUids.Add(i < 0 ? part : part.Substring(0, i));
+                    QueueNames.Add(i < 0 ? "Player" : part.Substring(i + 1));
+                }
+            }
+            public void BuildQueueRaw()
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < QueueUids.Count; i++)
+                {
+                    if (i > 0) sb.Append(';');
+                    sb.Append(QueueUids[i]).Append(':').Append(QueueNames[i]);
+                }
+                QueueRaw = sb.ToString();
+            }
+            public int BotSeats()
+            {
+                int n = 0;
+                for (int i = 0; i < Uids.Count; i++) if (IsBot(i)) n++;
+                return n;
             }
             public bool IsBot(int seat)
             {
@@ -160,6 +196,7 @@ namespace TienLen.Core
         readonly HashSet<int> selected = new HashSet<int>(); // card ids in my hand
         bool busy = false;         // a request is in flight
         bool botScheduled = false;
+        bool driveScheduled = false; // auto-start / next-game restart pending
         string handSig = "";
         string message = "";
 
@@ -208,7 +245,7 @@ namespace TienLen.Core
             FirebaseServer.ApplyOrientation(false); // landscape, like the game
             panel.SetActive(true);
             if (room != null && room.Status == "finished")
-                ApplyRoom(room); // award/record once if not done yet
+            { ApplyRoom(room); MaybeDriveRoom(); } // award once + host restarts
             else if (room != null)
                 StartCoroutine(FetchAndApply(room.Code, false)); // poll was stopped while closed
             if (room == null)
@@ -218,16 +255,16 @@ namespace TienLen.Core
             RefreshUI();
         }
         void Start() { StartCoroutine(PollLoop()); }
-        // Poll only while the panel is open and the game is not
-        // finished. Note: the host client plays the bots, so a host
+        // Poll only while the panel is open (finished too, so queued
+        // humans and the host's next game are picked up). Note: the
+        // host client plays the bots, so a host
         // closing the panel pauses bot turns until it is reopened.
         IEnumerator PollLoop()
         {
             while (true)
             {
                 yield return new WaitForSeconds(2f);
-                if (panel != null && panel.activeSelf && room != null
-                    && room.Status != "finished" && !busy)
+                if (panel != null && panel.activeSelf && room != null && !busy)
                 {
                     yield return FirebaseServer.EnsureFreshToken();
                     if (room != null && !busy)
@@ -279,7 +316,10 @@ namespace TienLen.Core
                 if (saved)
                 {
                     room = r2; selected.Clear();
-                    SetMessage("Room " + code + " created. Share the code, then tap START.");
+                    SetMessage("Room " + code + " created. Bots fill the empty seats - game starting now. Share the code: a friend who joins replaces a bot next game.");
+                    busy = false; RefreshUI();
+                    yield return StartCo(); // bots in, play immediately - no waiting
+                    yield break;
                 }
                 else SetMessage("Could not create room. Check internet and try again.");
                 busy = false; RefreshUI(); yield break;
@@ -299,6 +339,12 @@ namespace TienLen.Core
             yield return Fetch(code, (x, success) => { r = x; ok = success; });
             if (!ok) { SetMessage("Could not join. Check internet and try again."); busy = false; RefreshUI(); yield break; }
             if (r == null) { SetMessage("Room " + code + " not found."); busy = false; RefreshUI(); yield break; }
+            if (r.QueueUids.Contains(MyUid))
+            {
+                room = r; selected.Clear();
+                SetMessage("You are in the queue for room " + code + " - you replace a bot at the next game.");
+                busy = false; RefreshUI(); yield break;
+            }
             if (r.Uids.Contains(MyUid))
             {
                 room = r; selected.Clear();
@@ -308,12 +354,31 @@ namespace TienLen.Core
                 if (r.Status != "finished") SetMessage("Back in room " + code + ".");
                 busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
             }
-            if (r.Status != "waiting") { SetMessage("That game already started."); busy = false; RefreshUI(); yield break; }
+            if (r.Status != "waiting")
+            {
+                // Game already running with bots: queue up, replace a
+                // bot seat at the next game (host auto-restarts).
+                if (r.BotSeats() == 0 || r.QueueUids.Count >= r.BotSeats())
+                { SetMessage("Room is full of human players."); busy = false; RefreshUI(); yield break; }
+                r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
+                r.BuildQueueRaw(); r.Version++;
+                bool qSaved = false;
+                yield return Patch(r, s => qSaved = s);
+                if (qSaved)
+                {
+                    room = r; selected.Clear();
+                    SetMessage(r.Status == "finished"
+                        ? "Joined room " + code + " - next game starts in a few seconds, you replace a bot."
+                        : "Joined room " + code + " - bots are playing now, you replace a bot at the next game.");
+                }
+                else SetMessage("Could not join. Try again.");
+                busy = false; RefreshUI(); yield break;
+            }
             if (r.Uids.Count >= 4) { SetMessage("Room is full (4 players)."); busy = false; RefreshUI(); yield break; }
             r.Uids.Add(MyUid); r.Names.Add(MyName()); r.BuildPlayersRaw(); r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
-            if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Wait for the host to START."); }
+            if (saved) { room = r; selected.Clear(); SetMessage("Joined room " + code + ". Game starts now - bots fill the rest."); MaybeDriveRoom(); }
             else SetMessage("Could not join. Try again.");
             busy = false; RefreshUI();
         }
@@ -344,7 +409,7 @@ namespace TienLen.Core
             r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
-            if (saved) { ApplyRoom(r); SetMessage("Game started. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
+            if (saved) { ApplyRoom(r); SetMessage("Game started - bots fill the empty seats. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
             else SetMessage("Could not start. Try again.");
             busy = false; RefreshUI(); MaybeScheduleBot();
         }
@@ -360,7 +425,14 @@ namespace TienLen.Core
             if (ok && r != null)
             {
                 int seat = r.Uids.IndexOf(MyUid);
-                if (r.Host == MyUid)
+                int qSeat = r.QueueUids.IndexOf(MyUid);
+                if (qSeat >= 0 && seat < 0)
+                {
+                    r.QueueUids.RemoveAt(qSeat); r.QueueNames.RemoveAt(qSeat);
+                    r.BuildQueueRaw(); r.Version++;
+                    bool s0 = false; yield return Patch(r, s => s0 = s);
+                }
+                else if (r.Host == MyUid)
                 {
                     // Host leaving ends the room for everyone.
                     r.Status = "finished"; r.Version++;
@@ -524,6 +596,69 @@ namespace TienLen.Core
             return -1;
         }
 
+        // Host drives the room so nobody ever waits on an empty table:
+        // waiting -> start now (bots fill), finished -> next game in a
+        // few seconds with queued humans replacing bot seats.
+        void MaybeDriveRoom()
+        {
+            if (driveScheduled || busy || room == null || !IsHost) return;
+            if (room.Status != "waiting" && room.Status != "finished") return;
+            if (room.Status == "finished" && room.Finished.Count == 0) return; // host-closed room
+            driveScheduled = true;
+            StartCoroutine(DriveCo(room.Status == "finished" ? 4f : 0.5f));
+        }
+        IEnumerator DriveCo(float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            driveScheduled = false;
+            if (room == null || busy || !IsHost) yield break;
+            if (panel == null || !panel.activeSelf) yield break;
+            if (room.Status == "waiting") yield return StartCo();
+            else if (room.Status == "finished" && room.Finished.Count > 0)
+                yield return RestartCo();
+        }
+        IEnumerator RestartCo()
+        {
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            if (!ok || r == null || r.Status != "finished" || r.Finished.Count == 0)
+            { busy = false; if (r != null) { ApplyRoom(r); RefreshUI(); MaybeScheduleBot(); } yield break; }
+            ApplyRoom(r); // record/award the finished game before redeal
+            // Queued humans replace bot seats, in queue order.
+            int replaced = 0;
+            for (int s = 0; s < r.Uids.Count && r.QueueUids.Count > 0; s++)
+            {
+                if (!r.IsBot(s)) continue;
+                r.Uids[s] = r.QueueUids[0]; r.Names[s] = r.QueueNames[0];
+                r.QueueUids.RemoveAt(0); r.QueueNames.RemoveAt(0);
+                replaced++;
+            }
+            // Any seat still empty (should not happen) gets a bot.
+            int botNo = 1;
+            while (r.Uids.Count < 4)
+            { r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); botNo++; }
+            r.BuildPlayersRaw(); r.BuildQueueRaw();
+            r.Hands = Deck.Deal(new System.Random());
+            r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
+            r.FirstTurn = true; r.Status = "playing";
+            r.Turn = r.Hands.FindIndex(h => h.Any(c => c.IsThreeOfSpades));
+            if (r.Turn < 0) r.Turn = 0;
+            r.LastPlayer = r.Turn;
+            r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s);
+            if (saved)
+            {
+                selected.Clear(); ApplyRoom(r);
+                SetMessage(replaced > 0
+                    ? "Next game - " + replaced + " human(s) replaced bot seat(s). " + r.Names[r.Turn] + " starts."
+                    : "Next game - bots keep playing until a human joins. " + r.Names[r.Turn] + " starts.");
+            }
+            busy = false; RefreshUI(); MaybeScheduleBot();
+        }
+
         // ---------------- bots (host client only) ----------------
         void MaybeScheduleBot()
         {
@@ -572,7 +707,7 @@ namespace TienLen.Core
             }
             if (room == null || r.Version != room.Version) ApplyRoom(r);
             RefreshUI();
-            MaybeScheduleBot();
+            MaybeScheduleBot(); MaybeDriveRoom();
         }
 
         void ApplyRoom(Room r)
@@ -593,7 +728,10 @@ namespace TienLen.Core
                 {
                     int winner = r.Finished[0];
                     SetMessage(r.Names[winner] + " wins the game!" +
-                               (winner == seat ? "  +3,000 coins" : ""));
+                               (winner == seat ? "  +3,000 coins" : "") +
+                               (r.QueueUids.Count > 0
+                                   ? "  Next game in a few seconds - queued human(s) replace bot(s)."
+                                   : "  Next game in a few seconds - bots keep playing."));
                     if (seat >= 0) RecordOnce(r, winner == seat);
                     if (winner == seat) AwardOnce(r);
                 }
@@ -607,11 +745,15 @@ namespace TienLen.Core
                         : "Your turn - beat the table cards or PASS.");
                 else SetMessage("Waiting for " + r.Names[r.Turn] + "...");
             }
+            else if (seat < 0 && r.QueueUids.Contains(MyUid))
+            {
+                SetMessage("Bots are playing - you replace a bot at the next game. Please wait for this game to finish.");
+            }
             else if (r.Status == "waiting")
             {
                 SetMessage(IsHost
-                    ? "Room " + r.Code + " - share the code. START when ready (bots fill empty seats)."
-                    : "Room " + r.Code + " - waiting for the host to START.");
+                    ? "Room " + r.Code + " - starting now, bots fill empty seats. Share the code."
+                    : "Room " + r.Code + " - game starting, bots fill empty seats.");
             }
             if (IsStale(r) && r.Status != "finished")
                 message += "\nRoom looks stale (no move for 10+ min). Host may be offline - LEAVE and make a new room if stuck.";
@@ -672,13 +814,14 @@ namespace TienLen.Core
                     Host = JsonStrField(j, "host"),
                     Status = JsonStrField(j, "status"),
                     PlayersRaw = JsonStrField(j, "players"),
+                    QueueRaw = JsonStrField(j, "queue"),
                     Turn = (int)JsonIntField(j, "turn", 0),
                     Version = (int)JsonIntField(j, "version", 0),
                     UpdatedAt = JsonTsField(j, "updatedAt"),
                     UpdateTime = JsonGet(j, "updateTime")
                 };
                 if (r.Status == "") r.Status = "waiting";
-                r.ParsePlayers();
+                r.ParsePlayers(); r.ParseQueue();
                 r.ParseState(JsonStrField(j, "state"));
                 done(r, true);
             }
@@ -686,9 +829,9 @@ namespace TienLen.Core
 
         IEnumerator Patch(Room r, Action<bool> done, bool createOnly = false)
         {
-            r.BuildPlayersRaw();
+            r.BuildPlayersRaw(); r.BuildQueueRaw();
             string mask = "updateMask.fieldPaths=host&updateMask.fieldPaths=status" +
-                "&updateMask.fieldPaths=players&updateMask.fieldPaths=turn" +
+                "&updateMask.fieldPaths=players&updateMask.fieldPaths=queue&updateMask.fieldPaths=turn" +
                 "&updateMask.fieldPaths=version&updateMask.fieldPaths=state" +
                 "&updateMask.fieldPaths=updatedAt";
             if (createOnly) mask += "&currentDocument.exists=false";
@@ -698,6 +841,7 @@ namespace TienLen.Core
                 "\"host\":{\"stringValue\":\"" + JsonEsc(r.Host) + "\"}," +
                 "\"status\":{\"stringValue\":\"" + JsonEsc(r.Status) + "\"}," +
                 "\"players\":{\"stringValue\":\"" + JsonEsc(r.PlayersRaw) + "\"}," +
+                "\"queue\":{\"stringValue\":\"" + JsonEsc(r.QueueRaw) + "\"}," +
                 "\"turn\":{\"integerValue\":\"" + r.Turn + "\"}," +
                 "\"version\":{\"integerValue\":\"" + r.Version + "\"}," +
                 "\"state\":{\"stringValue\":\"" + JsonEsc(r.EncodeState()) + "\"}," +
@@ -772,7 +916,7 @@ namespace TienLen.Core
             if (!inRoom)
             {
                 playersText.text = "";
-                tableText.text = "Win a game: +3,000 coins. Bots fill empty seats.";
+                tableText.text = "Win a game: +3,000 coins. Bots fill empty seats and play immediately - no waiting.";
             }
             else
             {
@@ -789,14 +933,16 @@ namespace TienLen.Core
                     if (room.Passed.Contains(s)) sb.Append("  PASS");
                     if (room.Finished.Contains(s)) sb.Append("  WINNER");
                 }
+                if (room.QueueUids.Count > 0)
+                    sb.Append("\nNext game (replace bot): ").Append(string.Join(", ", room.QueueNames.ToArray()));
                 if (room.Status == "waiting")
                     sb.Append("\nPlayers: ").Append(room.Uids.Count).Append(" / 4");
                 playersText.text = sb.ToString();
 
-                if (room.Status == "waiting") tableText.text = "Waiting to start...";
+                if (room.Status == "waiting") tableText.text = "Starting - bots fill the empty seats...";
                 else if (room.Status == "finished")
                     tableText.text = room.Finished.Count > 0
-                        ? room.Names[room.Finished[0]] + " wins!  Tap LEAVE, then create or join a new room."
+                        ? room.Names[room.Finished[0]] + " wins!  Next game starts automatically."
                         : "Room closed.";
                 else
                     tableText.text = room.Table.Count == 0
