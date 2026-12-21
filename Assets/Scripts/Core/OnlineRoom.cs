@@ -351,6 +351,7 @@ namespace TienLen.Core
         readonly GameObject[] seatCards = new GameObject[4];
         readonly GameObject[] seatTrims = new GameObject[4];
         readonly Image[] seatAvatar = new Image[4], seatFlag = new Image[4], seatBg = new Image[4];
+        readonly Image[] seatTrimImg = new Image[4];
         readonly Text[] seatName = new Text[4], seatRecord = new Text[4];
         InputField codeInput;
         Button createBtn, joinBtn, startBtn, leaveBtn, playBtn, passBtn, matchBtn;
@@ -1802,7 +1803,9 @@ namespace TienLen.Core
             codeInput.gameObject.SetActive(!inRoom);
             startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost);
             leaveBtn.gameObject.SetActive(inRoom);
-            if (playing) Place(leaveBtn.transform, new Vector2(0.87f, 0.80f), new Vector2(0.98f, 0.87f));
+            // LEAVE while playing: top-right exit, aligned under CLOSE
+            // (0.87..0.98 x 0.88..0.96), clear of the right seat card.
+            if (playing) Place(leaveBtn.transform, new Vector2(0.87f, 0.795f), new Vector2(0.98f, 0.865f));
             else Place(leaveBtn.transform, new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f));
             playBtn.gameObject.SetActive(playing);
             passBtn.gameObject.SetActive(playing);
@@ -1856,22 +1859,30 @@ namespace TienLen.Core
             {
                 if (seatCards[seat] == null) continue;
                 bool seated = room != null && seat < room.Uids.Count;
-                // Reference layout: me bottom-left, opponents left/top/right.
+                // Reference layout (1000002285): me bottom-left,
+                // opponents left / top / right around the oval table.
                 int rel = MySeat >= 0 ? (seat - MySeat + 4) % 4 : seat;
                 Vector2 sMin, sMax;
-                if (rel == 0) { sMin = new Vector2(0.015f, 0.02f); sMax = new Vector2(0.175f, 0.17f); }
-                else if (rel == 1) { sMin = new Vector2(0.015f, 0.42f); sMax = new Vector2(0.145f, 0.68f); }
-                else if (rel == 2) { sMin = new Vector2(0.425f, 0.72f); sMax = new Vector2(0.575f, 0.90f); }
-                else { sMin = new Vector2(0.855f, 0.42f); sMax = new Vector2(0.985f, 0.68f); }
+                SeatRect(rel, out sMin, out sMax);
                 Place(seatCards[seat].transform, sMin, sMax);
-                if (seatTrims[seat] != null) Place(seatTrims[seat].transform,
-                    sMin - new Vector2(0.003f, 0.004f), sMax + new Vector2(0.003f, 0.004f));
+                if (seatTrims[seat] != null)
+                {
+                    Place(seatTrims[seat].transform,
+                        sMin - new Vector2(0.0025f, 0.004f),
+                        sMax + new Vector2(0.0025f, 0.004f));
+                    // Trim must hide with its card (it used to stay
+                    // behind as a gold row when no room was open).
+                    seatTrims[seat].SetActive(room != null);
+                }
+                LayoutSeatCard(seat, rel);
                 seatCards[seat].SetActive(room != null);
                 if (!seated)
                 {
                     seatAvatar[seat].sprite = null; seatFlag[seat].sprite = null;
                     seatName[seat].text = "Waiting..."; seatRecord[seat].text = "";
                     seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.55f);
+                    if (seatTrimImg[seat] != null)
+                        seatTrimImg[seat].color = new Color(0.72f, 0.55f, 0.18f, 0.35f);
                     continue;
                 }
                 string prof = seat < room.Profiles.Count ? room.Profiles[seat] : "";
@@ -1895,17 +1906,72 @@ namespace TienLen.Core
                 if (seat == MySeat) nm += " (You)";
                 seatName[seat].text = nm;
                 int seatCoins = ProfileCoins(prof, room.IsBot(seat));
-                string rec = "W " + wins + " - L " + losses + "  " + cc
-                    + (seatCoins >= 0 ? "  " + seatCoins.ToString("N0") : "");
-                if (room.Status == "playing" && seat < room.Hands.Count)
-                    rec += "  [" + room.Hands[seat].Count + "]";
-                if (room.Passed.Contains(seat)) rec += "  PASS";
-                if (room.Finished.Contains(seat)) rec += "  WINNER";
+                string coins = seatCoins >= 0 ? seatCoins.ToString("N0") : "-";
+                string cards = room.Status == "playing" && seat < room.Hands.Count
+                    ? room.Hands[seat].Count.ToString() : "-";
+                string extra = room.Finished.Contains(seat) ? "WINNER"
+                    : room.Passed.Contains(seat) ? "PASS" : "";
+                // Premium card lines (reference): coins, card count,
+                // then W-L + country. Rebuilt on every RefreshUI, so
+                // boom/instant-win coin moves show immediately.
+                string rec = rel == 0
+                    ? coins + " coins  Cards " + cards
+                      + "\nW " + wins + " - L " + losses + "  " + cc
+                      + (extra != "" ? "  " + extra : "")
+                    : coins + " coins\nCards " + cards
+                      + "\nW " + wins + " - L " + losses + "  " + cc
+                      + (extra != "" ? "\n" + extra : "");
                 seatRecord[seat].text = rec;
                 bool turn = room.Status == "playing" && room.Turn == seat;
                 seatBg[seat].color = turn
                     ? new Color(0.45f, 0.32f, 0.04f, 0.95f)   // gold: their turn
-                    : new Color(0.05f, 0.08f, 0.12f, 0.88f);
+                    : new Color(0.05f, 0.08f, 0.12f, 0.92f);
+                if (seatTrimImg[seat] != null)
+                    seatTrimImg[seat].color = turn
+                        ? new Color(1f, 0.85f, 0.30f, 1f)
+                        : new Color(0.72f, 0.55f, 0.18f, 0.95f);
+            }
+        }
+
+        // Seat positions around the centred oval table (the table
+        // felt in login_bg, shifted up in BuildUI, spans roughly
+        // x 0.09-0.91, y 0.33-0.68): opponents straddle the left,
+        // top and right rim; the local player sits bottom-left,
+        // clear of the hand fan and the PLAY/PASS corner.
+        static void SeatRect(int rel, out Vector2 min, out Vector2 max)
+        {
+            if (rel == 0)      { min = new Vector2(0.012f, 0.020f); max = new Vector2(0.182f, 0.170f); }
+            else if (rel == 1) { min = new Vector2(0.012f, 0.380f); max = new Vector2(0.142f, 0.640f); }
+            else if (rel == 2) { min = new Vector2(0.435f, 0.660f); max = new Vector2(0.565f, 0.880f); }
+            else               { min = new Vector2(0.858f, 0.380f); max = new Vector2(0.988f, 0.640f); }
+        }
+        // Inside of a seat card. Opponents get the tall premium
+        // card from the reference (big avatar on top, flag at its
+        // corner, name, then coins/cards/W-L centred below); the
+        // local player gets a wide, short card (avatar left,
+        // name + record right). The old layout was built for a
+        // wide top-row card and squeezed badly in a tall seat.
+        void LayoutSeatCard(int seat, int rel)
+        {
+            if (rel == 0)
+            {
+                Place(seatAvatar[seat].transform, new Vector2(0.02f, 0.05f), new Vector2(0.32f, 0.95f));
+                Place(seatFlag[seat].transform, new Vector2(0.85f, 0.62f), new Vector2(0.98f, 0.95f));
+                Place(seatName[seat].transform, new Vector2(0.34f, 0.52f), new Vector2(0.84f, 0.97f));
+                Place(seatRecord[seat].transform, new Vector2(0.34f, 0.04f), new Vector2(0.98f, 0.52f));
+                seatName[seat].alignment = TextAnchor.MiddleLeft;
+                seatRecord[seat].alignment = TextAnchor.MiddleLeft;
+                seatName[seat].fontSize = 30; seatRecord[seat].fontSize = 26;
+            }
+            else
+            {
+                Place(seatAvatar[seat].transform, new Vector2(0.08f, 0.58f), new Vector2(0.92f, 0.98f));
+                Place(seatFlag[seat].transform, new Vector2(0.72f, 0.84f), new Vector2(0.97f, 0.98f));
+                Place(seatName[seat].transform, new Vector2(0.04f, 0.40f), new Vector2(0.96f, 0.58f));
+                Place(seatRecord[seat].transform, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.40f));
+                seatName[seat].alignment = TextAnchor.MiddleCenter;
+                seatRecord[seat].alignment = TextAnchor.MiddleCenter;
+                seatName[seat].fontSize = 27; seatRecord[seat].fontSize = 24;
             }
         }
 
@@ -1938,19 +2004,57 @@ namespace TienLen.Core
                 Destroy(handRow.transform.GetChild(i).gameObject);
             var hand = room.Hands[seat].OrderBy(c => c.Strength).ToList();
             bool myTurn = room.Turn == seat;
-            float w = 0.068f, gap = 0.004f;
-            float total = hand.Count * w + (hand.Count - 1) * gap;
-            float x = 0.5f - total / 2f;
-            int fanIdx = 0;
-            foreach (var card in hand)
+            // Reference fan: large cards bottom-centre, overlapping.
+            // Reserved zones it must never enter: my seat card at
+            // x ..0.175 and the PLAY/PASS column at x 0.845..0.985,
+            // so the fan is hard-clamped to x 0.200..0.825. Even the
+            // rotated outer corners reach only ~0.192 / ~0.833, so
+            // no card can slide under a button or the seat card.
+            // handRow spans (0,0)-(1,0.27): local x = screen x and
+            // local y = screen y / 0.27 (1920x1080 reference).
+            const float zoneMinX = 0.200f, zoneMaxX = 0.825f;
+            const float cardW = 0.082f;         // 157 px; face art is 280x392
+            const float cardH = 0.205f / 0.27f; // 221 px tall on screen
+            const float baseY = 0.008f / 0.27f;
+            int n = hand.Count;
+            if (n == 0) return;
+            // 13 cards: step 0.0453 (87 px visible strip per card,
+            // rank corner + tap target). Fewer cards spread out to
+            // a small gap, always centred in the zone.
+            float step = n > 1
+                ? Mathf.Min(cardW + 0.004f, (zoneMaxX - zoneMinX - cardW) / (n - 1))
+                : 0f;
+            float x = (zoneMinX + zoneMaxX - (cardW + (n - 1) * step)) / 2f;
+            float mid = (n - 1) / 2f;
+            float maxAngle = Mathf.Min(9f, (n - 1) * 0.75f);
+            for (int i = 0; i < n; i++)
             {
-                var c = card;
+                var c = hand[i];
                 bool sel = selected.Contains(c.Strength);
-                var btn = MakeButton(handRow.transform, c.RankText + "\n" + c.SuitText,
-                    new Vector2(x, sel ? 0.14f : 0f), new Vector2(x + w, sel ? 1.14f : 1f),
-                    sel ? new Color(0.95f, 0.76f, 0.22f) : Color.white,
-                    c.IsRed ? new Color(0.80f, 0.10f, 0.10f) : new Color(0.08f, 0.08f, 0.12f), 40);
-                btn.transform.localRotation = Quaternion.Euler(0, 0, (fanIdx - (hand.Count - 1) / 2f) * 2.2f); fanIdx++;
+                float t = mid > 0f ? (i - mid) / mid : 0f; // -1 left .. +1 right
+                float arcY = (1f - t * t) * 0.010f / 0.27f; // centre rides higher
+                float liftY = sel ? 0.038f / 0.27f : 0f;    // selected pops up 41 px
+                float y = baseY + arcY + liftY;
+                // Real card face (same deck art as offline); rank text
+                // only as a fallback if the sprite is ever missing.
+                var face = TienLen.UI.CardView.FaceSprite(c);
+                var btn = MakeButton(handRow.transform,
+                    face == null ? c.RankText : "",
+                    new Vector2(x, y), new Vector2(x + cardW, y + cardH),
+                    Color.white,
+                    c.IsRed ? new Color(0.80f, 0.10f, 0.10f) : new Color(0.08f, 0.08f, 0.12f), 44);
+                var img = btn.GetComponent<Image>();
+                if (face != null) { img.sprite = face; img.preserveAspect = true; }
+                // State tint: gold wash when selected; only slightly
+                // dim when it is not my turn, face stays readable.
+                var cols = btn.colors;
+                cols.normalColor = sel ? new Color(1f, 0.82f, 0.38f) : Color.white;
+                cols.highlightedColor = sel ? new Color(1f, 0.88f, 0.50f) : new Color(1f, 0.97f, 0.88f);
+                cols.pressedColor = new Color(0.92f, 0.78f, 0.45f);
+                cols.disabledColor = sel ? new Color(0.92f, 0.74f, 0.36f) : new Color(0.86f, 0.86f, 0.86f);
+                cols.fadeDuration = 0.05f;
+                btn.colors = cols;
+                btn.transform.localRotation = Quaternion.Euler(0, 0, -t * maxAngle);
                 btn.interactable = myTurn && !busy;
                 btn.onClick.AddListener(() =>
                 {
@@ -1958,7 +2062,7 @@ namespace TienLen.Core
                     else selected.Add(c.Strength);
                     RefreshUI();
                 });
-                x += w + gap;
+                x += step;
             }
         }
 
@@ -1984,24 +2088,46 @@ namespace TienLen.Core
             panel = new GameObject("OnlinePanel");
             panel.transform.SetParent(canvasGo.transform, false);
             Place(panel.transform, Vector2.zero, Vector2.one);
-            // Premium VIP layers ONLY in this Online room: background
-            // RawImage (casino room), green felt table, gold trim, HUD.
-            var bg = panel.AddComponent<RawImage>();
+            // Premium VIP table ONLY in this Online room. login_bg
+            // already IS the oval green/gold table in a casino room,
+            // so there is deliberately NO extra felt layer: the old
+            // translucent green rounded-rect ("PremiumTable") sat on
+            // top of the artwork as a big green box covering it.
+            // The artwork's felt sits in its lower half (y ~0.19-0.54),
+            // so shift the whole image up 0.14 to centre the oval on
+            // screen (felt y ~0.33-0.68, wood rim down to ~0.18) with
+            // the hand fan overlapping the rim, as in the reference.
+            // The panel behind is dark maroon carpet colour for the
+            // strip the shift uncovers at the bottom, and a soft
+            // shade over that strip hides the artwork's bottom edge.
+            var panelBg = panel.AddComponent<Image>();
+            panelBg.color = new Color(0.13f, 0.04f, 0.05f, 1f);
+            panelBg.raycastTarget = true;
+            var bgGo = new GameObject("TableBg");
+            bgGo.transform.SetParent(panel.transform, false);
+            var bg = bgGo.AddComponent<RawImage>();
             bg.texture = Resources.Load<Texture2D>("Art/login_bg");
-            bg.color = Color.white; bg.raycastTarget = true;
-            var feltTex = Resources.Load<Texture2D>("Art/login_rounded");
-            var felt = new GameObject("PremiumTable"); felt.transform.SetParent(panel.transform, false);
-            var feltImg = felt.AddComponent<Image>();
-            feltImg.sprite = feltTex == null ? null : Sprite.Create(feltTex, new Rect(0,0,feltTex.width,feltTex.height), new Vector2(0.5f,0.5f), 100f);
-            feltImg.type = Image.Type.Sliced;
-            feltImg.color = new Color(0.02f, 0.20f, 0.12f, 0.55f); feltImg.raycastTarget = false;
-            Place(felt.transform, new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.64f));
+            bg.color = Color.white; bg.raycastTarget = false;
+            Place(bgGo.transform, new Vector2(0f, 0.14f), new Vector2(1f, 1.14f));
+            // Stepped shade (fake gradient) so neither the artwork's
+            // bottom edge at y 0.14 nor the shade's own top edge
+            // shows as a hard line across the wood rim.
+            foreach (var band in new[] {
+                new Vector3(0f, 0.14f, 0.45f),
+                new Vector3(0.14f, 0.17f, 0.25f),
+                new Vector3(0.17f, 0.20f, 0.12f) })
+            {
+                var shadeBand = MakeImage(panel.transform,
+                    new Color(0.05f, 0.02f, 0.03f, band.z),
+                    new Vector2(0f, band.x), new Vector2(1f, band.y));
+                shadeBand.raycastTarget = false;
+            }
             var trim = MakeImage(panel.transform, new Color(0.95f, 0.76f, 0.22f, 0.9f),
                 new Vector2(0.02f, 0.965f), new Vector2(0.98f, 0.982f));
             trim.raycastTarget = false;
 
             titleText = MakeText(panel.transform, "ONLINE PLAY", 54,
-                new Vector2(0.05f, 0.875f), new Vector2(0.85f, 0.96f),
+                new Vector2(0.03f, 0.89f), new Vector2(0.43f, 0.965f),
                 new Color(0.95f, 0.76f, 0.22f));
             titleText.alignment = TextAnchor.MiddleLeft;
             var closeBtn = MakeButton(panel.transform, "CLOSE",
@@ -2009,50 +2135,62 @@ namespace TienLen.Core
                 new Color(0.32f, 0.34f, 0.42f), Color.white, 34);
             closeBtn.onClick.AddListener(OnClose);
 
+            // Status sits inside the top of the felt, below the top
+            // seat card, instead of across the whole top of screen.
             statusText = MakeText(panel.transform, "", 32,
-                new Vector2(0.05f, 0.815f), new Vector2(0.95f, 0.875f),
+                new Vector2(0.24f, 0.605f), new Vector2(0.76f, 0.655f),
                 new Color(1f, 0.85f, 0.4f));
-            // Seat profile cards row across the top of the table.
+            // Seat profile cards around the oval table (left / top /
+            // right opponents, local player bottom-left). Created at
+            // their seat positions; RefreshSeatCards re-seats them
+            // relative to the local player on every refresh.
+            var roundedTex = Resources.Load<Texture2D>("Art/login_rounded");
+            var rounded = roundedTex == null ? null : Sprite.Create(roundedTex,
+                new Rect(0, 0, roundedTex.width, roundedTex.height),
+                new Vector2(0.5f, 0.5f), 100f);
             for (int seat = 0; seat < 4; seat++)
             {
-                float x0 = 0.04f + seat * 0.235f;
+                Vector2 sMin, sMax;
+                SeatRect(seat, out sMin, out sMax);
                 // Premium gold trim behind the seat profile card.
                 var trimGo = new GameObject("SeatTrim" + seat);
                 trimGo.transform.SetParent(panel.transform, false);
-                var trimImg = trimGo.AddComponent<Image>();
-                trimImg.color = new Color(0.95f, 0.76f, 0.22f, 0.95f);
-                trimImg.raycastTarget = false;
+                seatTrimImg[seat] = trimGo.AddComponent<Image>();
+                seatTrimImg[seat].sprite = rounded;
+                seatTrimImg[seat].type = Image.Type.Sliced;
+                seatTrimImg[seat].color = new Color(0.72f, 0.55f, 0.18f, 0.95f);
+                seatTrimImg[seat].raycastTarget = false;
                 seatTrims[seat] = trimGo;
-                Place(trimGo.transform, new Vector2(x0 - 0.003f, 0.661f),
-                    new Vector2(x0 + 0.228f, 0.814f));
+                Place(trimGo.transform, sMin - new Vector2(0.0025f, 0.004f),
+                    sMax + new Vector2(0.0025f, 0.004f));
                 var card = new GameObject("SeatCard" + seat);
                 card.transform.SetParent(panel.transform, false);
                 seatBg[seat] = card.AddComponent<Image>();
-                seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.88f);
+                seatBg[seat].sprite = rounded;
+                seatBg[seat].type = Image.Type.Sliced;
+                seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.92f);
                 seatBg[seat].raycastTarget = false;
-                Place(card.transform, new Vector2(x0, 0.665f), new Vector2(x0 + 0.225f, 0.81f));
+                Place(card.transform, sMin, sMax);
                 var avGo = new GameObject("Avatar"); avGo.transform.SetParent(card.transform, false);
                 seatAvatar[seat] = avGo.AddComponent<Image>();
                 seatAvatar[seat].preserveAspect = true; seatAvatar[seat].raycastTarget = false;
-                Place(avGo.transform, new Vector2(0.02f, 0.06f), new Vector2(0.34f, 0.94f));
                 var flGo = new GameObject("Flag"); flGo.transform.SetParent(card.transform, false);
                 seatFlag[seat] = flGo.AddComponent<Image>();
                 seatFlag[seat].preserveAspect = true; seatFlag[seat].raycastTarget = false;
-                Place(flGo.transform, new Vector2(0.82f, 0.68f), new Vector2(0.98f, 0.95f));
-                seatName[seat] = MakeText(card.transform, "", 30,
-                    new Vector2(0.36f, 0.52f), new Vector2(0.82f, 0.97f),
-                    new Color(0.95f, 0.85f, 0.45f));
-                seatName[seat].alignment = TextAnchor.MiddleLeft;
-                seatRecord[seat] = MakeText(card.transform, "", 26,
-                    new Vector2(0.36f, 0.05f), new Vector2(0.98f, 0.52f), Color.white);
-                seatRecord[seat].alignment = TextAnchor.MiddleLeft;
+                seatName[seat] = MakeText(card.transform, "", 27,
+                    Vector2.zero, Vector2.one, new Color(0.95f, 0.85f, 0.45f));
+                seatRecord[seat] = MakeText(card.transform, "", 24,
+                    Vector2.zero, Vector2.one, Color.white);
                 seatCards[seat] = card;
+                LayoutSeatCard(seat, seat);
+                card.SetActive(false); trimGo.SetActive(false);
             }
             playersText = MakeText(panel.transform, "", 28,
-                new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.665f),
+                new Vector2(0.20f, 0.560f), new Vector2(0.80f, 0.605f),
                 new Color(0.90f, 0.93f, 1f));
+            // Played-cards / turn text in the middle of the felt.
             tableText = MakeText(panel.transform, "", 38,
-                new Vector2(0.20f, 0.50f), new Vector2(0.80f, 0.64f), Color.white);
+                new Vector2(0.20f, 0.420f), new Vector2(0.80f, 0.560f), Color.white);
 
             // Lobby rows: PLAY NOW (matchmake) over CREATE / code / JOIN
             matchBtn = MakeButton(panel.transform, "PLAY NOW",
@@ -2079,33 +2217,62 @@ namespace TienLen.Core
             leaveBtn = MakeButton(panel.transform, "LEAVE",
                 new Vector2(0.56f, 0.38f), new Vector2(0.78f, 0.50f),
                 new Color(0.75f, 0.22f, 0.18f), Color.white, 40);
+            StyleActionButton(leaveBtn, new Color(0.75f, 0.22f, 0.18f),
+                new Color(0.45f, 0.16f, 0.14f));
             leaveBtn.onClick.AddListener(OnLeave);
 
-            // Hand row + PLAY / PASS
+            // Hand fan + PLAY / PASS (reference layout): fan clamped
+            // to x 0.200..0.825 in RebuildHand; PLAY (gold) stacked
+            // over PASS (dark) bottom-right at x 0.845..0.985,
+            // clear of the fan and of the right seat (y 0.42..0.68).
+            // handRow is a full-width bottom strip so card anchors
+            // read as screen x, y / 0.27 (see RebuildHand).
             handRow = new GameObject("HandRow");
             handRow.transform.SetParent(panel.transform, false);
-            Place(handRow.transform, new Vector2(0.19f, 0.015f), new Vector2(0.83f, 0.26f));
+            Place(handRow.transform, new Vector2(0f, 0f), new Vector2(1f, 0.27f));
             playBtn = MakeButton(panel.transform, "",
-                new Vector2(0.845f, 0.135f), new Vector2(0.985f, 0.25f),
+                new Vector2(0.845f, 0.105f), new Vector2(0.985f, 0.185f),
                 new Color(0.95f, 0.72f, 0.15f), Color.white, 42);
-            AddBtnLabel(playBtn, "Art/btn_play_kh");
+            StyleActionButton(playBtn, new Color(0.95f, 0.72f, 0.15f),
+                new Color(0.52f, 0.40f, 0.16f));
+            if (!AddBtnLabel(playBtn, "Art/btn_play_kh"))
+                playBtn.GetComponentInChildren<Text>().text = "PLAY";
             playBtn.onClick.AddListener(OnPlay);
             passBtn = MakeButton(panel.transform, "",
-                new Vector2(0.845f, 0.02f), new Vector2(0.985f, 0.125f),
+                new Vector2(0.845f, 0.015f), new Vector2(0.985f, 0.095f),
                 new Color(0.10f, 0.16f, 0.24f), Color.white, 42);
-            AddBtnLabel(passBtn, "Art/btn_pass_kh");
+            StyleActionButton(passBtn, new Color(0.10f, 0.16f, 0.24f),
+                new Color(0.07f, 0.10f, 0.15f));
+            if (!AddBtnLabel(passBtn, "Art/btn_pass_kh"))
+                passBtn.GetComponentInChildren<Text>().text = "PASS";
             passBtn.onClick.AddListener(OnPass);
 
             panel.SetActive(false);
             RefreshUI();
         }
 
-        static void AddBtnLabel(Button btn, string art)
+        static bool AddBtnLabel(Button btn, string art)
         {
-            var tex = Resources.Load<Texture2D>(art); if (tex == null) return;
+            var tex = Resources.Load<Texture2D>(art); if (tex == null) return false;
             var go = new GameObject("KhLabel"); go.transform.SetParent(btn.transform, false);
             var img = go.AddComponent<RawImage>(); img.texture = tex; img.raycastTarget = false;
             Place(go.transform, new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            return true;
+        }
+        // Keep an action button's colour through Button state tints:
+        // without this the default ColorBlock greys PLAY gold / PASS
+        // dark / LEAVE red out whenever the button is disabled.
+        static void StyleActionButton(Button btn, Color normal, Color disabled)
+        {
+            var img = btn.GetComponent<Image>();
+            if (img != null) img.color = normal;
+            var cols = btn.colors;
+            cols.normalColor = normal;
+            cols.highlightedColor = Color.Lerp(normal, Color.white, 0.18f);
+            cols.pressedColor = Color.Lerp(normal, Color.black, 0.18f);
+            cols.disabledColor = disabled;
+            cols.fadeDuration = 0.05f;
+            btn.colors = cols;
         }
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
