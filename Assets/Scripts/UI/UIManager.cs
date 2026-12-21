@@ -806,18 +806,19 @@ namespace TienLen.UI
 
         // One lobby card's shared skeleton, identical on all 6 cards so
         // the row reads as one set (same slots, same PLAY position):
-        //   name 0.925-0.988 | entry pill 0.828-0.918 (big entry
-        //   text, clear gap under the title, Neang 2026-12-21) |
-        //   win/lose pill 0.732-0.822 (+win green / -lose pink) |
-        //   art 0.36-0.70 | PLAY 0.055-0.215.
+        //   name 0.930-0.992 | entry pill 0.800-0.890 (big entry
+        //   text; 0.04 card-height clear gap under the title so the
+        //   pill never covers it, Neang 2026-12-21) |
+        //   win/lose pill 0.700-0.785 (+win green / -lose pink) |
+        //   art 0.36-0.685 | PLAY 0.055-0.215.
         // Returns the PLAY button; the caller wires its click. Khmer
         // labels stay label pictures (entry / play) with preserveAspect,
         // so they are never stretched.
         Button BuildLobbyCardShell(Image card, GameObject nameLabel, string entryText, string winText, string loseText)
         {
-            Place(nameLabel.transform, new Vector2(0.04f, 0.925f), new Vector2(0.96f, 0.988f));
+            Place(nameLabel.transform, new Vector2(0.04f, 0.930f), new Vector2(0.96f, 0.992f));
             var entryPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); entryPill.raycastTarget = false;
-            Place(entryPill.transform, new Vector2(0.04f, 0.828f), new Vector2(0.96f, 0.918f));
+            Place(entryPill.transform, new Vector2(0.04f, 0.800f), new Vector2(0.96f, 0.890f));
             if (Kh)
             {
                 var el = MakeLabel(entryPill.transform, "entry", "Entry", 25, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.02f, 0.04f), new Vector2(0.42f, 0.96f));
@@ -825,7 +826,7 @@ namespace TienLen.UI
             }
             else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 25, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
             var wlPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); wlPill.raycastTarget = false;
-            Place(wlPill.transform, new Vector2(0.04f, 0.732f), new Vector2(0.96f, 0.822f));
+            Place(wlPill.transform, new Vector2(0.04f, 0.700f), new Vector2(0.96f, 0.785f));
             var win = MakeText(wlPill.transform, winText, 20, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
             var lose = MakeText(wlPill.transform, loseText, 20, TextAnchor.MiddleCenter); lose.fontStyle = FontStyle.Bold; lose.color = new Color(1f, 0.62f, 0.58f); Place(lose.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 0.5f));
             var play = MakeButton(card.transform, "play", "PLAY", 190, 64, 24, new Color(0.95f, 0.65f, 0.05f));
@@ -874,7 +875,7 @@ namespace TienLen.UI
                     if (fsp != null)
                     {
                         var fim = MakePanel(cardImg.transform, Color.white, fsp); fim.preserveAspect = true; fim.raycastTarget = false;
-                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.36f) : new Vector2(0.51f, 0.36f), f == 0 ? new Vector2(0.49f, 0.70f) : new Vector2(0.95f, 0.70f));
+                        Place(fim.transform, f == 0 ? new Vector2(0.05f, 0.36f) : new Vector2(0.51f, 0.36f), f == 0 ? new Vector2(0.49f, 0.685f) : new Vector2(0.95f, 0.685f));
                     }
                 }
                 if (chipSp != null)
@@ -933,7 +934,7 @@ namespace TienLen.UI
                 miniPlayButtons[i] = play;
                 string icon = i == 0 ? "icon_ouk" : "icon_snooker";
                 var sp = LoadSprite("MiniGames", icon);
-                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.70f)); }
+                if (sp != null) { var im = MakePanel(card.transform, Color.white, sp); im.preserveAspect = true; im.raycastTarget = false; Place(im.transform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.685f)); }
                 var btn = card.gameObject.AddComponent<Button>(); btn.targetGraphic = card;
                 btn.onClick.AddListener(() => { SoundManager.Click(); if (Time.time - lastManualTap < 0.5f) return; OpenMiniGame(idx); });
                 miniButtons[i] = btn;
