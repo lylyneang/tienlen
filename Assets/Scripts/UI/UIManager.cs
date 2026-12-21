@@ -2679,8 +2679,8 @@ namespace TienLen.UI
                 else if (am.BannerState == "error") txt = "Ads banner error: " + AsciiOnly(am.LastBannerError);
                 else if (am.BannerState == "simulated") txt = "Ads loading... (WebGL simulation - real banner on Android)";
                 else txt = "Ads loading... (init: " + am.InitStateDisplay + ", banner: " + am.BannerState + ")";
-                if (bannerStripText.text != txt) bannerStripText.text = txt;
-                if (bannerStripText.gameObject.activeSelf != show) bannerStripText.gameObject.SetActive(show);
+                if (bannerStripText.text != "") bannerStripText.text = "";
+                if (bannerStripText.gameObject.activeSelf) bannerStripText.gameObject.SetActive(false);
             }
         }
         void ApplyEnergy() { Application.targetFrameRate = PlayerPrefs.GetInt("tienlen_energy", 0) == 1 ? 30 : 60; }
