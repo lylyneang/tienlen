@@ -51,7 +51,12 @@ namespace TienLen.Core
         float tokenExpiry = 0f, syncAt = -1f;
         bool busy = false, applyingServer = false;
 
-        GameObject panel, gateBlocker, accountBtnGo, accountCanvasGo; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
+        GameObject panel, gateBlocker, accountBtnGo, accountCanvasGo, cardTrim; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
+        // Login card: FIXED size in 1920x1080 reference units (like the
+        // reference image, card ~620 wide). Anchor-fraction sizing made
+        // a tall narrow 'portrait' card whenever the screen/emulator
+        // started portrait; a fixed size cannot do that.
+        const float CardW = 620f, CardH = 760f, CardRestY = -70f, CardLiftY = 95f;
         CanvasScaler scaler;
         Button loginBtn, registerBtn, logoutBtn, closeBtn; bool rememberMe = true; bool showPass = false; Text rememberText, eyeText, logoTitle;
         bool wasGate = true;
@@ -95,11 +100,18 @@ namespace TienLen.Core
             }
             if (logoTitle != null && gateBlocker != null && gateBlocker.activeSelf)
             { float sc = 1f + Mathf.Sin(Time.time * 2f) * 0.03f; logoTitle.transform.localScale = new Vector3(sc, sc, 1f); }
-            // Keyboard must not cover the login panel: lift it while typing.
+            // Keyboard must not cover the fields: LIFT the whole card
+            // (same 620x760 size, trim follows) while any field is typed.
             if (panel != null && panel.activeSelf)
             {
-                bool typing = (emailInput != null && emailInput.isFocused) || (passInput != null && passInput.isFocused);
-                Place(panel.transform, new Vector2(0.24f, typing ? 0.20f : 0.06f), new Vector2(0.76f, typing ? 0.98f : 0.85f));
+                bool typing = (nameInput != null && nameInput.isFocused)
+                    || (emailInput != null && emailInput.isFocused)
+                    || (passInput != null && passInput.isFocused);
+                float targetY = typing ? CardLiftY : CardRestY;
+                float curY = ((RectTransform)panel.transform).anchoredPosition.y;
+                float y = Mathf.Lerp(curY, targetY, 1f - Mathf.Exp(-12f * Time.deltaTime));
+                if (Mathf.Abs(y - targetY) < 0.5f) y = targetY;
+                if (Mathf.Abs(y - curY) > 0.01f) PlaceCard(y);
             }
             if (syncAt > 0 && Time.time >= syncAt && CanSync && !busy)
             { syncAt = -1f; StartCoroutine(PushCoins()); }
@@ -109,6 +121,7 @@ namespace TienLen.Core
         // ---------------- Auth ----------------
         void HideKeyboard()
         {
+            if (nameInput != null) nameInput.DeactivateInputField();
             if (emailInput != null) emailInput.DeactivateInputField();
             if (passInput != null) passInput.DeactivateInputField();
         }
@@ -412,10 +425,10 @@ namespace TienLen.Core
             return m == "" ? "network error" : m;
         }
 
-        // ---------------- UI: portrait login gate, landscape game ----------------
-        // User order: login screen PORTRAIT first (keyboard full width at
-        // the bottom, form visible above it); after login the
-        // game switches to LANDSCAPE as before.
+        // ---------------- UI: landscape login gate (reference image) ----------------
+        // Casino background, TIEN LEN logo top-center, language pill
+        // top-left, wide dark/gold LOGIN card center (620x760 in the
+        // 1920x1080 reference), fields/buttons full card width.
         public static void ApplyOrientation(bool gate)
         {
             // Login is LANDSCAPE again (luxury red/gold reference,
@@ -462,30 +475,47 @@ namespace TienLen.Core
             gateBlocker = new GameObject("AccountGate");
             gateBlocker.transform.SetParent(canvasGo.transform, false);
             Place(gateBlocker.transform, Vector2.zero, Vector2.one);
-            var gateBg = gateBlocker.AddComponent<RawImage>();
+            // Background on its own child so the 16:9 casino art can
+            // envelope-crop (never stretch) on wider phones, without
+            // moving the logo/language/trim children of the gate.
+            var bgGo = new GameObject("LoginBg"); bgGo.transform.SetParent(gateBlocker.transform, false);
+            var gateBg = bgGo.AddComponent<RawImage>();
             gateBg.texture = Resources.Load<Texture2D>("Art/login_bg");
-            gateBg.color = Color.white; gateBg.raycastTarget = true;
-            var shade = MakeImage(gateBlocker.transform, rounded, new Color(0.10f, 0.02f, 0.02f, 0.35f), Vector2.zero, Vector2.one);
+            gateBg.color = Color.white; gateBg.raycastTarget = true; // blocks lobby clicks
+            PlaceFixed(bgGo.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            var bgFit = bgGo.AddComponent<AspectRatioFitter>();
+            bgFit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            bgFit.aspectRatio = 1344f / 756f;
+            var shade = MakeImage(gateBlocker.transform, rounded, new Color(0.10f, 0.02f, 0.02f, 0.18f), Vector2.zero, Vector2.one);
             shade.raycastTarget = false;
-            logoTitle = MakeText(gateBlocker.transform, "TIEN LEN", 64, new Vector2(0.25f, 0.86f), new Vector2(0.75f, 0.98f), new Color(1f, 0.84f, 0.30f));
+            // Logo top-center, above the card (reference). Fixed size so
+            // it keeps its place at any aspect; pulse scale in Update().
+            logoTitle = MakeText(gateBlocker.transform, "TIEN LEN", 92, Vector2.zero, Vector2.one, new Color(1f, 0.80f, 0.25f));
             logoTitle.raycastTarget = false;
+            PlaceFixed(logoTitle.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), new Vector2(900f, 110f));
+            var logoSub = MakeText(gateBlocker.transform, "SOUTHERN POKER - PLAY ONLINE", 24, Vector2.zero, Vector2.one, new Color(1f, 0.88f, 0.60f));
+            logoSub.raycastTarget = false;
+            PlaceFixed(logoSub.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -124f), new Vector2(700f, 32f));
 
-            var trimGo = new GameObject("LoginGoldTrim"); trimGo.transform.SetParent(gateBlocker.transform, false);
-            var trimImg = trimGo.AddComponent<Image>(); trimImg.sprite = rounded; trimImg.type = Image.Type.Sliced;
+            cardTrim = new GameObject("LoginGoldTrim"); cardTrim.transform.SetParent(gateBlocker.transform, false);
+            var trimImg = cardTrim.AddComponent<Image>(); trimImg.sprite = rounded; trimImg.type = Image.Type.Sliced;
             trimImg.color = new Color(0.85f, 0.64f, 0.20f, 0.95f); trimImg.raycastTarget = false;
-            Place(trimGo.transform, new Vector2(0.236f, 0.052f), new Vector2(0.764f, 0.858f));
             panel = new GameObject("LoginCardPanel");
             panel.transform.SetParent(canvasGo.transform, false);
             var bg = panel.AddComponent<Image>();
             bg.sprite = rounded; bg.type = Image.Type.Sliced; // 9-slice card
             bg.color = new Color(0.03f, 0.10f, 0.07f, 0.96f); // dark green-black like reference
-            Place(panel.transform, new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.85f));
+            PlaceCard(CardRestY); // 620x760 center, trim 8px proud all round
             var content = new GameObject("CardContent");
             content.transform.SetParent(panel.transform, false);
-            Place(content.transform, new Vector2(0.06f, 0.03f), new Vector2(0.94f, 0.97f));
+            Place(content.transform, Vector2.zero, Vector2.one);
+            var contentRt = (RectTransform)content.transform;
+            contentRt.offsetMin = new Vector2(40f, 24f);   // 540 wide inside
+            contentRt.offsetMax = new Vector2(-40f, -24f); // 712 tall inside
             var vlg = content.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f; vlg.childForceExpandWidth = true; vlg.childForceExpandHeight = false;
+            vlg.spacing = 8f; vlg.childForceExpandWidth = true; vlg.childForceExpandHeight = false;
             vlg.childControlWidth = true; vlg.childControlHeight = true;
+            vlg.childAlignment = TextAnchor.UpperCenter;
             System.Action<GameObject, float> LE = (go, h) => { var le = go.AddComponent<LayoutElement>(); le.preferredHeight = h; le.flexibleHeight = 0f; };
             System.Func<float, Transform> Row = (h) => {
                 var r = new GameObject("Row"); r.transform.SetParent(content.transform, false);
@@ -495,20 +525,31 @@ namespace TienLen.Core
                 LE(r, h); return r.transform;
             };
 
-            var loginTitle = MakeText(content.transform, "LOGIN", 40, Vector2.zero, Vector2.one, new Color(1f, 0.84f, 0.30f));
-            LE(loginTitle.gameObject, 56f);
-            statusText = MakeText(content.transform, "", 22, Vector2.zero, Vector2.one, new Color(1f, 0.85f, 0.4f));
-            LE(statusText.gameObject, 34f);
-            nameInput = MakeInput(content.transform, "Name (Sign Up)", false, Vector2.zero, Vector2.one, rounded);
-            LE(nameInput.gameObject, 58f);
+            // Card rows top->bottom (reference order). Heights sum to
+            // ~686 of the 712 inside the card: no overlap, no squeeze.
+            // Every field/button is full content width (540).
+            System.Func<string, Text> Label = (txt) => {
+                var l = MakeText(content.transform, txt, 24, Vector2.zero, Vector2.one, new Color(0.96f, 0.92f, 0.84f));
+                l.alignment = TextAnchor.MiddleLeft; LE(l.gameObject, 26f); return l;
+            };
+            var loginTitle = MakeText(content.transform, "LOGIN", 44, Vector2.zero, Vector2.one, new Color(1f, 0.84f, 0.30f));
+            LE(loginTitle.gameObject, 50f);
+            statusText = MakeText(content.transform, "", 20, Vector2.zero, Vector2.one, new Color(1f, 0.85f, 0.4f));
+            statusText.resizeTextForBestFit = true; statusText.resizeTextMinSize = 14; statusText.resizeTextMaxSize = 20;
+            LE(statusText.gameObject, 28f);
+            Label("Name (Sign Up only)");
+            nameInput = MakeInput(content.transform, "Enter your name", false, Vector2.zero, Vector2.one, rounded);
+            LE(nameInput.gameObject, 54f);
             if (PlayerPrefs.GetString("tienlen_name", "") != "") nameInput.text = PlayerPrefs.GetString("tienlen_name", "");
-            emailInput = MakeInput(content.transform, "Gmail / Email", false, Vector2.zero, Vector2.one, rounded);
-            LE(emailInput.gameObject, 58f);
+            Label("Gmail / Email");
+            emailInput = MakeInput(content.transform, "Enter Gmail address", false, Vector2.zero, Vector2.one, rounded);
+            LE(emailInput.gameObject, 54f);
             if (!string.IsNullOrEmpty(email)) emailInput.text = email;
-            var passRow = Row(58f);
-            passInput = MakeInput(passRow, "Password", true, Vector2.zero, Vector2.one, rounded);
+            Label("Password");
+            var passRow = Row(54f);
+            passInput = MakeInput(passRow, "Enter password", true, Vector2.zero, Vector2.one, rounded);
             var eyeBtn = MakeButton(passRow, "SHOW", Vector2.zero, Vector2.one, new Color(0.35f, 0.20f, 0.08f), rounded, Color.white);
-            var eyeLe = eyeBtn.gameObject.AddComponent<LayoutElement>(); eyeLe.preferredWidth = 110f; eyeLe.flexibleWidth = 0f;
+            var eyeLe = eyeBtn.gameObject.AddComponent<LayoutElement>(); eyeLe.preferredWidth = 96f; eyeLe.flexibleWidth = 0f;
             eyeText = eyeBtn.GetComponentInChildren<Text>(); eyeText.fontSize = 20;
             eyeBtn.onClick.AddListener(() => {
                 showPass = !showPass;
@@ -516,36 +557,45 @@ namespace TienLen.Core
                 passInput.ForceLabelUpdate();
                 if (eyeText != null) eyeText.text = showPass ? "HIDE" : "SHOW";
             });
-            var optRow = Row(42f);
+            loginBtn = MakeButton(content.transform, "LOGIN", Vector2.zero, Vector2.one, new Color(0.95f, 0.72f, 0.15f), rounded, new Color(0.20f, 0.10f, 0.02f));
+            LE(loginBtn.gameObject, 70f);
+            loginBtn.onClick.AddListener(Login);
+            registerBtn = MakeButton(content.transform, "Don't have an account? Sign Up", Vector2.zero, Vector2.one, new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
+            LE(registerBtn.gameObject, 42f);
+            registerBtn.GetComponentInChildren<Text>().fontSize = 24;
+            registerBtn.onClick.AddListener(Register);
+            var divider = MakeText(content.transform, "- OR CONTINUE WITH -", 20, Vector2.zero, Vector2.one, new Color(0.85f, 0.78f, 0.62f));
+            LE(divider.gameObject, 26f);
+            var fbBtn = MakeButton(content.transform, "Facebook", Vector2.zero, Vector2.one, new Color(0.10f, 0.32f, 0.75f), rounded, Color.white);
+            LE(fbBtn.gameObject, 60f);
+            fbBtn.GetComponentInChildren<Text>().fontSize = 27;
+            fbBtn.onClick.AddListener(FacebookLogin);
+            var optRow = Row(40f);
+            var forgotBtn = MakeButton(optRow, "Forgot Password?", Vector2.zero, Vector2.one, new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
+            var forgotText = forgotBtn.GetComponentInChildren<Text>();
+            forgotText.fontSize = 22; forgotText.alignment = TextAnchor.MiddleLeft;
+            forgotBtn.onClick.AddListener(ForgotPassword);
             var remBtn = MakeButton(optRow, "[x] Remember Me", Vector2.zero, Vector2.one, new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, Color.white);
-            rememberText = remBtn.GetComponentInChildren<Text>(); rememberText.fontSize = 22; rememberText.alignment = TextAnchor.MiddleLeft;
+            rememberText = remBtn.GetComponentInChildren<Text>();
+            rememberText.fontSize = 22; rememberText.alignment = TextAnchor.MiddleRight;
             remBtn.onClick.AddListener(() => {
                 rememberMe = !rememberMe;
                 if (rememberText != null) rememberText.text = (rememberMe ? "[x] " : "[ ] ") + "Remember Me";
             });
-            var forgotBtn = MakeButton(optRow, "Forgot Password?", Vector2.zero, Vector2.one, new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
-            forgotBtn.GetComponentInChildren<Text>().fontSize = 22;
-            forgotBtn.onClick.AddListener(ForgotPassword);
-            loginBtn = MakeButton(content.transform, "LOGIN", Vector2.zero, Vector2.one, new Color(0.95f, 0.72f, 0.15f), rounded, new Color(0.20f, 0.10f, 0.02f));
-            LE(loginBtn.gameObject, 72f);
-            loginBtn.onClick.AddListener(Login);
-            registerBtn = MakeButton(content.transform, "New here? Sign Up", Vector2.zero, Vector2.one, new Color(0.20f, 0.08f, 0.05f, 0.0f), rounded, new Color(1f, 0.84f, 0.30f));
-            LE(registerBtn.gameObject, 48f);
-            registerBtn.GetComponentInChildren<Text>().fontSize = 26;
-            registerBtn.onClick.AddListener(Register);
-            var botRow = Row(56f);
-            var langBtn = MakeButton(botRow, "Language: " + Lang.NativeName(Lang.Current), Vector2.zero, Vector2.one, new Color(0.15f, 0.25f, 0.45f), rounded, Color.white);
-            langBtn.GetComponentInChildren<Text>().fontSize = 20;
+            var foot = MakeText(content.transform, "Login once, then offline play works.", 19, Vector2.zero, Vector2.one, new Color(0.90f, 0.82f, 0.70f));
+            LE(foot.gameObject, 26f);
+            // Language pill top-left (reference), outside the card so it
+            // never squeezes the form; manual override, same handler.
+            var langBtn = MakeButton(gateBlocker.transform, "Language: " + Lang.NativeName(Lang.Current), Vector2.zero, Vector2.one, new Color(0.08f, 0.06f, 0.04f, 0.75f), rounded, Color.white);
+            PlaceFixed(langBtn.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -24f), new Vector2(240f, 56f));
+            var langText = langBtn.GetComponentInChildren<Text>();
+            langText.fontSize = 21; langText.resizeTextForBestFit = true;
+            langText.resizeTextMinSize = 15; langText.resizeTextMaxSize = 21;
             langBtn.onClick.AddListener(() => {
                 Lang.Set((Lang.Current + 1) % Lang.Count);
                 langBtn.GetComponentInChildren<Text>().text = "Language: " + Lang.NativeName(Lang.Current);
                 SetStatus("Language changed - restart game to apply everywhere");
             });
-            var fbBtn = MakeButton(botRow, "Facebook", Vector2.zero, Vector2.one, new Color(0.10f, 0.30f, 0.70f), rounded, Color.white);
-            fbBtn.GetComponentInChildren<Text>().fontSize = 22;
-            fbBtn.onClick.AddListener(FacebookLogin);
-            var foot = MakeText(content.transform, "Login once, then offline play works.", 20, Vector2.zero, Vector2.one, new Color(0.90f, 0.82f, 0.70f));
-            LE(foot.gameObject, 30f);
             logoutBtn = null; closeBtn = null; // logout in Profile only
             accountBtnGo = null; accountBtnText = null;
             // Gate state applied NOW, not only in Awake's UpdateUI:
@@ -563,8 +613,7 @@ namespace TienLen.Core
             {
                 ApplyOrientation(gate);
                 scaler.referenceResolution = new Vector2(1920, 1080);
-                if (panel != null)
-                    Place(panel.transform, new Vector2(0.24f, 0.06f), new Vector2(0.76f, 0.85f));
+                PlaceCard(CardRestY);
             }
             if (gateBlocker != null) gateBlocker.SetActive(gate);
             if (accountBtnGo != null) accountBtnGo.SetActive(!gate);
@@ -592,6 +641,26 @@ namespace TienLen.Core
             if (rt == null) rt = t.gameObject.AddComponent<RectTransform>();
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+        }
+        // Fixed-size placement in reference units: one anchor point,
+        // one pivot, exact size. Used for card/logo/language so the
+        // layout cannot stretch into a portrait shape.
+        static void PlaceFixed(Transform t, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
+        {
+            var rt = t as RectTransform;
+            if (rt == null) rt = t.gameObject.AddComponent<RectTransform>();
+            rt.anchorMin = anchor; rt.anchorMax = anchor; rt.pivot = pivot;
+            rt.anchoredPosition = pos; rt.sizeDelta = size;
+        }
+        // Card + gold trim always move together (rest and keyboard lift).
+        void PlaceCard(float centerY)
+        {
+            if (cardTrim != null)
+                PlaceFixed(cardTrim.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, centerY), new Vector2(CardW + 16f, CardH + 16f));
+            if (panel != null)
+                PlaceFixed(panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, centerY), new Vector2(CardW, CardH));
         }
         static Image MakeImage(Transform parent, Sprite sprite, Color c, Vector2 min, Vector2 max)
         {
@@ -624,16 +693,18 @@ namespace TienLen.Core
         static InputField MakeInput(Transform parent, string placeholder, bool password, Vector2 min, Vector2 max, Sprite rounded)
         {
             var go = new GameObject("Input_" + placeholder); go.transform.SetParent(parent, false);
-            var img = go.AddComponent<Image>(); img.sprite = rounded; img.color = Color.white;
+            var img = go.AddComponent<Image>(); img.sprite = rounded;
+            img.color = new Color(0.13f, 0.17f, 0.14f, 1f); // dark field, reference
             Place(go.transform, min, max);
-            var text = MakeText(go.transform, "", 32, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), Color.black);
+            var text = MakeText(go.transform, "", 28, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), Color.white);
             text.alignment = TextAnchor.MiddleLeft; text.fontStyle = FontStyle.Normal;
-            var ph = MakeText(go.transform, placeholder, 32, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), new Color(0.5f, 0.5f, 0.5f));
+            var ph = MakeText(go.transform, placeholder, 28, new Vector2(0.04f, 0f), new Vector2(0.96f, 1f), new Color(0.78f, 0.74f, 0.66f));
             ph.alignment = TextAnchor.MiddleLeft; ph.fontStyle = FontStyle.Normal;
             var input = go.AddComponent<InputField>();
             input.textComponent = text; input.placeholder = ph;
             input.contentType = password ? InputField.ContentType.Password : InputField.ContentType.EmailAddress;
             input.keyboardType = password ? TouchScreenKeyboardType.Default : TouchScreenKeyboardType.EmailAddress;
+            input.caretColor = new Color(1f, 0.84f, 0.30f);
             return input;
         }
     }
