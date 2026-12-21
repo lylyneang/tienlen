@@ -252,6 +252,22 @@ namespace TienLen.Monetization
             Initialize();
         }
 
+        private float _bannerWatchdogAt = 0f;
+        void Update()
+        {
+            // Banner watchdog: if the current screen allows the banner
+            // but it is hidden/errored with no retry pending (e.g.
+            // after exiting the Online room), reload it. Guarantees
+            // the lobby banner comes back without an app restart.
+            if (!_bannerAllowed || !_wantBannerShow || CoinWallet.RemoveAds) return;
+            if (_fullscreenShowing || _bannerShowing || _bannerLoadInFlight || _bannerRetryScheduled) return;
+            if (BannerState == "shown" || BannerState == "loading" || BannerState == "simulated") return;
+            if (Time.realtimeSinceStartup < _bannerWatchdogAt) return;
+            _bannerWatchdogAt = Time.realtimeSinceStartup + 5f;
+            _bannerLoadRetries = 0;
+            ShowBanner();
+        }
+
         public void Initialize()
         {
             if (AdsInitialized || _initializing) return;
@@ -644,7 +660,12 @@ namespace TienLen.Monetization
             _bannerAllowed = allowed;
             if (!allowed)
             {
-                HideBannerInternal();
+                // Idempotent: the gate calls this every frame while a
+                // blocked screen (Online room) is open. Destroying the
+                // native banner 60x/sec corrupted its state so the
+                // reload after exiting to the lobby never showed.
+                if (changed || BannerState == "shown" || BannerState == "loading")
+                    HideBannerInternal();
                 return;
             }
             _wantBannerShow = true;
