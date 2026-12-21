@@ -680,7 +680,7 @@ namespace TienLen.UI
             profileButton = profGo.AddComponent<Button>(); profileButton.targetGraphic = profImg;
             Place(profGo.transform, new Vector2(0.005f, 0.892f - topPad), new Vector2(0.171f, 0.992f - topPad));
             profileButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenProfile(); });
-            lobbyNameText = MakeText(menuPanel.transform, DisplayName(), 16, TextAnchor.MiddleLeft); lobbyNameText.fontStyle = FontStyle.Bold; lobbyNameText.color = Color.white; lobbyNameText.raycastTarget = false; Place(lobbyNameText.transform, new Vector2(0.068f, 0.938f - topPad), new Vector2(0.168f, 0.982f - topPad));
+            lobbyNameText = MakeText(menuPanel.transform, DisplayName(), 19, TextAnchor.MiddleLeft); lobbyNameText.fontStyle = FontStyle.Bold; lobbyNameText.color = Color.white; lobbyNameText.raycastTarget = false; Place(lobbyNameText.transform, new Vector2(0.068f, 0.938f - topPad), new Vector2(0.168f, 0.982f - topPad));
             var lvPill = MakePanel(menuPanel.transform, new Color(1f, 0.8f, 0.25f), Rounded); lvPill.raycastTarget = false; Place(lvPill.transform, new Vector2(0.068f, 0.902f - topPad), new Vector2(0.128f, 0.934f - topPad));
             levelText = MakeText(lvPill.transform, "Lv 1", 14, TextAnchor.MiddleCenter); levelText.fontStyle = FontStyle.Bold; levelText.color = new Color(0.25f, 0.15f, 0f); Place(levelText.transform, Vector2.zero, Vector2.one);
 
@@ -696,7 +696,7 @@ namespace TienLen.UI
             // the coins pill: stacked PLAY over TIEN LEN, never under either.
             var titlePlay = MakeLabel(menuPanel.transform, "play", "PLAY", 26, TextAnchor.MiddleCenter); SetLabelColor(titlePlay, new Color(1f, 0.85f, 0.4f)); Place(titlePlay.transform, new Vector2(titleX0, 0.94f - topPad), new Vector2(titleX1, 0.982f - topPad));
             AddTextShadow(titlePlay);
-            var titleName = MakeText(menuPanel.transform, "TIEN LEN", 14, TextAnchor.MiddleCenter); titleName.fontStyle = FontStyle.Bold; titleName.color = new Color(1f, 0.85f, 0.4f); titleName.raycastTarget = false; Place(titleName.transform, new Vector2(titleX0, topY0), new Vector2(titleX1, 0.94f - topPad));
+            var titleName = MakeText(menuPanel.transform, "TIEN LEN", 16, TextAnchor.MiddleCenter); titleName.fontStyle = FontStyle.Bold; titleName.color = new Color(1f, 0.85f, 0.4f); titleName.raycastTarget = false; Place(titleName.transform, new Vector2(titleX0, topY0), new Vector2(titleX1, 0.94f - topPad));
             AddTextShadow(titleName.gameObject);
 
             // Gold coins pill: gold pill, dark number. Tappable: opens the
@@ -738,7 +738,7 @@ namespace TienLen.UI
             // Subtitle centred under the top bar. The solid card fan that
             // used to fill this space is now the faded background shadow
             // (Neang 2026-12-13); PLAY lives on the selected room card.
-            var plaqueSub = MakeText(menuPanel.transform, Lang.Tr("Classic Vietnamese Card Game  -  2-4 Players", "ហ្គេមបៀរ ទៀនឡែន"), 15, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.832f - topPad), new Vector2(0.72f, 0.864f - topPad));
+            var plaqueSub = MakeText(menuPanel.transform, Lang.Tr("Classic Vietnamese Card Game  -  2-4 Players", "ហ្គេមបៀរ ទៀនឡែន"), 19, TextAnchor.MiddleCenter); plaqueSub.color = new Color(1f, 0.95f, 0.8f); plaqueSub.raycastTarget = false; Place(plaqueSub.transform, new Vector2(0.28f, 0.832f - topPad), new Vector2(0.72f, 0.864f - topPad));
             AddTextShadow(plaqueSub.gameObject);
             menuMessageText = MakeText(menuPanel.transform, "", 20, TextAnchor.MiddleCenter); menuMessageText.color = new Color(1f, 0.85f, 0.4f); Place(menuMessageText.transform, new Vector2(0.24f, 0.772f - topPad), new Vector2(0.76f, 0.808f - topPad));
 
@@ -746,7 +746,7 @@ namespace TienLen.UI
             BuildMiniGames(menuPanel.transform);
             // Selected-room line between the cards (bottom 0.305) and the
             // bottom bar (top 0.25): clear of both and of the banner band.
-            roomLabel = MakeText(menuPanel.transform, "", 18, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.256f), new Vector2(0.72f, 0.298f));
+            roomLabel = MakeText(menuPanel.transform, "", 22, TextAnchor.MiddleCenter); Place(roomLabel.transform, new Vector2(0.28f, 0.256f), new Vector2(0.72f, 0.298f));
             if (Kh) { roomLabelImg = MakePanel(menuPanel.transform, Color.white, null); roomLabelImg.preserveAspect = true; roomLabelImg.raycastTarget = false; Place(roomLabelImg.transform, new Vector2(0.24f, 0.254f), new Vector2(0.76f, 0.3f)); roomLabel.gameObject.SetActive(false); }
 
             // Dark bottom band with a thin gold line on top (Luxury look).
@@ -774,11 +774,11 @@ namespace TienLen.UI
             // ONLINE / MISSIONS / TOURNAMENT left, disclaimer+hint centre,
             // Free Coins right. Equal button height, gaps between slots.
             float botY0 = BottomBarY0 + 0.012f, botY1 = BottomBarY1 - 0.012f;
-            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 15, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.015f, botY0), new Vector2(0.145f, botY1));
+            friendButton = MakeButton(menuPanel.transform, "online", "ONLINE", 150, 52, 18, new Color(0.04f, 0.55f, 0.45f)); Place(friendButton.transform, new Vector2(0.015f, botY0), new Vector2(0.145f, botY1));
             friendButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OnlineRoom.Open(); });
-            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 13, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.155f, botY0), new Vector2(0.285f, botY1));
+            inboxButton = MakeButton(menuPanel.transform, "missions", "MISSIONS", 150, 52, 17, new Color(0.55f, 0.30f, 0.85f)); Place(inboxButton.transform, new Vector2(0.155f, botY0), new Vector2(0.285f, botY1));
             inboxButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
-            tournamentButton = MakeButton(menuPanel.transform, "tournament", "TOURNAMENT", 160, 52, 13, new Color(0.75f, 0.45f, 0.05f)); Place(tournamentButton.transform, new Vector2(0.295f, botY0), new Vector2(0.435f, botY1));
+            tournamentButton = MakeButton(menuPanel.transform, "tournament", "TOURNAMENT", 160, 52, 16, new Color(0.75f, 0.45f, 0.05f)); Place(tournamentButton.transform, new Vector2(0.295f, botY0), new Vector2(0.435f, botY1));
             tournamentButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; Progression.Open(); });
 
             // Bottom-right: Free Coins. Opens the same GET FREE COINS
@@ -789,15 +789,15 @@ namespace TienLen.UI
             // the left so the +5,000 amount never overlaps it.
             freeCoinsLobbyButton = MakeButton(menuPanel.transform, "freecoins", "Free Coins", 200, 52, 17, new Color(0.1f, 0.55f, 0.3f)); Place(freeCoinsLobbyButton.transform, new Vector2(0.705f, botY0), new Vector2(0.985f, botY1));
             ShrinkButtonLabel(freeCoinsLobbyButton, new Vector2(0.04f, 0.16f), new Vector2(0.68f, 0.84f));
-            var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 18, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.70f, 0.05f), new Vector2(0.98f, 0.95f));
+            var freeAmt = MakeText(freeCoinsLobbyButton.transform, "+5,000", 21, TextAnchor.MiddleCenter); freeAmt.fontStyle = FontStyle.Bold; freeAmt.color = new Color(1f, 0.85f, 0.4f); freeAmt.raycastTarget = false; Place(freeAmt.transform, new Vector2(0.70f, 0.05f), new Vector2(0.98f, 0.95f));
             freeCoinsLobbyButton.onClick.AddListener(() => { if (Time.time - lastManualTap < 0.5f) return; OpenGetCoins(); });
 
             // Centre of the bottom band: v18 virtual-coins disclaimer over
             // the hint, both fully above the banner band.
-            var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 12, TextAnchor.MiddleCenter);
+            var disclaimer = MakeText(menuPanel.transform, Lang.Tr("Virtual coins only. Coins have no real-money value and cannot be exchanged.", "កាក់និម្មិតតែប៉ុណ្ណោះ។ កាក់គ្មានតម្លៃជាលុយពិត ហើយប្តូរមិនបាន។"), 14, TextAnchor.MiddleCenter);
             disclaimer.color = new Color(1f, 0.9f, 0.6f); disclaimer.raycastTarget = false;
             Place(disclaimer.transform, new Vector2(0.445f, BottomBarY0 + 0.042f), new Vector2(0.695f, BottomBarY1 - 0.004f));
-            var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 13, TextAnchor.MiddleCenter);
+            var hint = MakeLabel(menuPanel.transform, "hint", "How to play: pick a room, tap PLAY, then Quick play", 15, TextAnchor.MiddleCenter);
             if (hint.GetComponent<Text>() != null) hint.GetComponent<Text>().fontStyle = FontStyle.Normal;
             Place(hint.transform, new Vector2(0.445f, BottomBarY0 + 0.006f), new Vector2(0.695f, BottomBarY0 + 0.042f));
 
@@ -806,27 +806,28 @@ namespace TienLen.UI
 
         // One lobby card's shared skeleton, identical on all 6 cards so
         // the row reads as one set (same slots, same PLAY position):
-        //   name 0.905-0.975 | entry pill 0.825-0.895 |
-        //   win/lose pill 0.735-0.815 (+win green / -lose pink) |
+        //   name 0.925-0.988 | entry pill 0.828-0.918 (big entry
+        //   text, clear gap under the title, Neang 2026-12-21) |
+        //   win/lose pill 0.732-0.822 (+win green / -lose pink) |
         //   art 0.36-0.70 | PLAY 0.055-0.215.
         // Returns the PLAY button; the caller wires its click. Khmer
         // labels stay label pictures (entry / play) with preserveAspect,
         // so they are never stretched.
         Button BuildLobbyCardShell(Image card, GameObject nameLabel, string entryText, string winText, string loseText)
         {
-            Place(nameLabel.transform, new Vector2(0.04f, 0.905f), new Vector2(0.96f, 0.975f));
+            Place(nameLabel.transform, new Vector2(0.04f, 0.925f), new Vector2(0.96f, 0.988f));
             var entryPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); entryPill.raycastTarget = false;
-            Place(entryPill.transform, new Vector2(0.06f, 0.825f), new Vector2(0.94f, 0.895f));
+            Place(entryPill.transform, new Vector2(0.04f, 0.828f), new Vector2(0.96f, 0.918f));
             if (Kh)
             {
-                var el = MakeLabel(entryPill.transform, "entry", "Entry", 18, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.04f, 0.08f), new Vector2(0.44f, 0.92f));
-                var num = MakeText(entryPill.transform, entryText, 19, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; num.color = new Color(1f, 0.85f, 0.4f); Place(num.transform, new Vector2(0.46f, 0f), new Vector2(0.97f, 1f));
+                var el = MakeLabel(entryPill.transform, "entry", "Entry", 25, TextAnchor.MiddleCenter); Place(el.transform, new Vector2(0.02f, 0.04f), new Vector2(0.42f, 0.96f));
+                var num = MakeText(entryPill.transform, entryText, 26, TextAnchor.MiddleLeft); num.fontStyle = FontStyle.Bold; num.color = new Color(1f, 0.85f, 0.4f); Place(num.transform, new Vector2(0.44f, 0f), new Vector2(0.98f, 1f));
             }
-            else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 18, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
+            else { var en = MakeText(entryPill.transform, Lang.Tr("Entry ") + entryText, 25, TextAnchor.MiddleCenter); en.fontStyle = FontStyle.Bold; en.color = new Color(1f, 0.85f, 0.4f); Place(en.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 1f)); }
             var wlPill = MakePanel(card.transform, new Color(0f, 0f, 0f, 0.35f), Rounded); wlPill.raycastTarget = false;
-            Place(wlPill.transform, new Vector2(0.06f, 0.735f), new Vector2(0.94f, 0.815f));
-            var win = MakeText(wlPill.transform, winText, 17, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
-            var lose = MakeText(wlPill.transform, loseText, 17, TextAnchor.MiddleCenter); lose.fontStyle = FontStyle.Bold; lose.color = new Color(1f, 0.62f, 0.58f); Place(lose.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 0.5f));
+            Place(wlPill.transform, new Vector2(0.04f, 0.732f), new Vector2(0.96f, 0.822f));
+            var win = MakeText(wlPill.transform, winText, 20, TextAnchor.MiddleCenter); win.fontStyle = FontStyle.Bold; win.color = new Color(0.55f, 1f, 0.65f); Place(win.transform, new Vector2(0.02f, 0.5f), new Vector2(0.98f, 1f));
+            var lose = MakeText(wlPill.transform, loseText, 20, TextAnchor.MiddleCenter); lose.fontStyle = FontStyle.Bold; lose.color = new Color(1f, 0.62f, 0.58f); Place(lose.transform, new Vector2(0.02f, 0f), new Vector2(0.98f, 0.5f));
             var play = MakeButton(card.transform, "play", "PLAY", 190, 64, 24, new Color(0.95f, 0.65f, 0.05f));
             Place(play.transform, new Vector2(0.09f, 0.055f), new Vector2(0.91f, 0.215f));
             return play;
@@ -924,7 +925,7 @@ namespace TienLen.UI
                 Place(rim.transform, new Vector2(x0 - 0.004f, LobbyRowY0 - 0.004f), new Vector2(x0 + LobbyCardW + 0.004f, LobbyRowY1 + 0.004f));
                 var card = MakePanel(parent, faces[i], Rounded);
                 Place(card.transform, new Vector2(x0, LobbyRowY0), new Vector2(x0 + LobbyCardW, LobbyRowY1));
-                var nm = MakeLabel(card.transform, keys[i], en[i], 22, TextAnchor.MiddleCenter);
+                var nm = MakeLabel(card.transform, keys[i], en[i], 24, TextAnchor.MiddleCenter);
                 SetLabelColor(nm, new Color(1f, 0.85f, 0.4f));
                 var play = BuildLobbyCardShell(card, nm, "0", "+5,000", "-5,000");
                 int idx = i;
