@@ -6,6 +6,9 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
+#if UNITY_ANDROID
+using UnityEngine.Android;
+#endif
 using TienLen.Game;
 
 namespace TienLen.Core
@@ -21,22 +24,57 @@ namespace TienLen.Core
     //   state   string  hands/table/passes/finished, see EncodeState
     //   updatedAt timestamp
     // Clients poll the room every 2 seconds. The host client also plays
-    // the bot seats. On entering a waiting table the host waits
+    // the bot seats (Pro Plus AI, same ChoosePlayPro as offline).
+    // On entering a waiting table the host waits
     // 5 seconds for real humans first; only then do bots fill the
     // empty seats (4 humans seated starts at once). A human who
-    // joins mid-game is
-    // queued and replaces a bot seat at the next game, which the host
-    // starts automatically a few seconds after the previous one ends.
+    // joins mid-game replaces a bot seat at once (keeps that hand);
+    // only if every bot already finished are they queued for the
+    // next game, which the host starts automatically a few seconds
+    // after the previous one ends. If the host leaves, host duty
+    // passes to the next human and a bot takes the host's seat, so
+    // the game continues. If the host vanishes (disconnect / panel
+    // closed) while a bot turn, the 5s start, or the next-game
+    // restart is overdue by 30s+, another seated human claims host
+    // duty the same way. A human who disconnects on their own turn
+    // still stalls the table (no turn timer yet - on hold).
     // Matchmaking: deterministic public rooms MM0001, MM0002, ...
     // Tap Online -> join the first room with a free human slot (seat
     // while waiting, otherwise queue to replace a bot next game); if
     // every existing room is full of humans, the next room is created
     // automatically and bots fill it. Friend rooms by code still work.
-    // Winner (first
-    // empty hand) gets +3,000 coins locally via CoinWallet (which then
-    // syncs through FirebaseServer as usual). A finished online game
+    // 10K room economy: entry 10,000. Human winner +30,000, human
+    // loser -10,000 (floor 0), applied once locally via CoinWallet.
+    // Every bot starts with its own 50,000 coins shown on its seat
+    // profile (5th profile field, kept across games in the room):
+    // a losing bot -10,000, a winning bot +10,000 x number of
+    // humans at the table. Bot settlement is written into the room
+    // profiles by the client that plays the finishing move.
+    // Boom chop: a bomb that chops a single 2 / pair of 2s pays the
+    // chopper at once from the 2 owner's coins: single black 2
+    // +2,000, single red 2 +4,000; pair 2,2 black+black +3,000,
+    // black+red +4,000, red+red +5,000 (floor 0 for the
+    // owner, chopper gains only what was actually paid). Seat
+    // profile coins are adjusted in the same room write, so every
+    // seat card updates immediately; a human chopper/owner also
+    // Instant win at the deal: 6 pairs or four 2s (2222) wins at
+    // once, no play. Winner gains 15,000 x number of humans at
+    // the table (total, not per loser); the 3 losers fund it in
+    // equal shares (5,000 x humans each, floor 0 - winner gains
+    // only what was actually paid). This replaces the normal
+    // +30,000/-10,000 settlement. All seat profile coins move in
+    // the same room write, so profiles update immediately; human
+    // wallets follow exactly once via the stored instant event.
+    // gets the CoinWallet delta exactly once when their client
+    // sees the boom event stored in the game state. Bots included.
+    // A finished online game
     // also counts once for rank / daily missions / weekly tournament
     // (Progression.OnGameFinished) for every human seat.
+    // Seat flag country: IP geolocation first (free APIs, cached
+    // 24h), GPS only if location permission was already granted
+    // (never prompted here), device/game language last. Privacy:
+    // only the 2-letter country code (+ source/time) is stored;
+    // exact coordinates are never saved or put in the room.
     // Writes use Firestore preconditions: create only if the code is
     // free, later writes only if updateTime still matches the snapshot
     // that was read, so two clients cannot silently overwrite a move.
@@ -57,6 +95,7 @@ namespace TienLen.Core
             // show «ហ្គេមនេះត្រូវការ Internet» in the current language.
             if (Application.internetReachability == NetworkReachability.NotReachable)
             { instance.ShowNoInternet(); return; }
+            instance.EnsureCountryResolved();
             instance.Show();
         }
 
@@ -116,7 +155,7 @@ namespace TienLen.Core
             public string UpdateTime = ""; // Firestore doc updateTime (write precondition)
             public List<string> Uids = new List<string>();
             public List<string> Names = new List<string>();
-            // Seat profiles parallel to Uids: "avatar,wins,losses,CC"
+            // Seat profiles parallel to Uids: "avatar,wins,losses,CC,coins"
             // (avatar = Resources/Avatars name, CC = ISO country).
             public string ProfilesRaw = "";
             public List<string> Profiles = new List<string>();
@@ -133,6 +172,13 @@ namespace TienLen.Core
             public List<int> Passed = new List<int>();   // seats passed this round
             public List<int> Finished = new List<int>(); // seats in finish order
             public bool FirstTurn = true;                // must include 3 of Spades
+            // Last boom chop event (coins already moved in Profiles):
+            // chopper seat, 2-owner seat, amount paid, unique event id.
+            public int BoomChopper = -1, BoomOwner = -1, BoomAmount = 0, BoomId = 0;
+            // Instant win at deal: kind 0 none, 1 = 6 pairs,
+            // 2 = four 2s; total prize + per-loser share actually
+            // charged (winner seat is Finished[0]).
+            public int InstantKind = 0, InstantAmount = 0, InstantShare = 0;
 
             public void ParsePlayers()
             {
@@ -210,6 +256,7 @@ namespace TienLen.Core
                 return seat >= 0 && seat < Uids.Count && Uids[seat].StartsWith("bot_");
             }
             // state = hand0|hand1|hand2|hand3 # table # last # passed # finished # first
+            //         # boomChopper,boomOwner,boomAmount,boomId
             // a card id is Card.Strength (0..51); lists are comma separated.
             public string EncodeState()
             {
@@ -224,12 +271,18 @@ namespace TienLen.Core
                 sb.Append('#').Append(string.Join(",", Passed.Select(x => x.ToString()).ToArray()));
                 sb.Append('#').Append(string.Join(",", Finished.Select(x => x.ToString()).ToArray()));
                 sb.Append('#').Append(FirstTurn ? "1" : "0");
+                sb.Append('#').Append(BoomChopper).Append(',').Append(BoomOwner)
+                  .Append(',').Append(BoomAmount).Append(',').Append(BoomId);
+                sb.Append('#').Append(InstantKind).Append(',')
+                  .Append(InstantAmount).Append(',').Append(InstantShare);
                 return sb.ToString();
             }
             public void ParseState(string state)
             {
                 Hands.Clear(); Table = new List<Card>(); LastPlayer = -1;
                 Passed.Clear(); Finished.Clear(); FirstTurn = true;
+                BoomChopper = -1; BoomOwner = -1; BoomAmount = 0; BoomId = 0;
+                InstantKind = 0; InstantAmount = 0; InstantShare = 0;
                 if (string.IsNullOrEmpty(state)) return;
                 var parts = state.Split('#');
                 var handParts = parts[0].Split('|');
@@ -240,6 +293,18 @@ namespace TienLen.Core
                 if (parts.Length > 3) Passed = ParseInts(parts[3]);
                 if (parts.Length > 4) Finished = ParseInts(parts[4]);
                 if (parts.Length > 5) FirstTurn = parts[5] == "1";
+                if (parts.Length > 6)
+                {
+                    var b = ParseInts(parts[6]); // old rooms have no boom part
+                    if (b.Count >= 4)
+                    { BoomChopper = b[0]; BoomOwner = b[1]; BoomAmount = b[2]; BoomId = b[3]; }
+                }
+                if (parts.Length > 7)
+                {
+                    var b = ParseInts(parts[7]); // old rooms: no instant part
+                    if (b.Count >= 3)
+                    { InstantKind = b[0]; InstantAmount = b[1]; InstantShare = b[2]; }
+                }
             }
             static string Ids(List<Card> cards)
             {
@@ -327,35 +392,433 @@ namespace TienLen.Core
         // avatar picture, name, win/loss history, country flag.
         static readonly string[] AvatarNames =
             { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
+        public const int EntryCoins = 10000;
+        public const int BotStartCoins = 50000;
+        public const int BoomBlack2Coins = 2000; // boom chops a single black 2
+        public const int BoomRed2Coins = 4000;   // boom chops a single red 2
+        public const int BoomPairBlackBlackCoins = 3000; // pair 2,2 both black
+        public const int BoomPairMixedCoins = 4000;      // pair 2,2 black+red
+        public const int BoomPairRedRedCoins = 5000;     // pair 2,2 both red
+        public const int InstantWinCoinsPerHuman = 15000; // x humans at table
         string MyProfile()
         {
             int av = Mathf.Clamp(PlayerPrefs.GetInt("tienlen_avatar", 0), 0, 8);
             return AvatarNames[av] + "," + PlayerPrefs.GetInt("tienlen_wins", 0)
-                + "," + PlayerPrefs.GetInt("tienlen_losses", 0) + "," + MyCountry();
+                + "," + PlayerPrefs.GetInt("tienlen_losses", 0) + "," + MyCountry()
+                + "," + CoinWallet.Balance;
         }
-        static string MyCountry()
+        // ---- seat flag country: IP -> GPS (granted only) -> language ----
+        // Only the country code is stored (tienlen_country), plus
+        // where it came from and when, so it can be refreshed.
+        // Exact GPS coordinates live in memory for a moment, are
+        // turned into a country code on-device, and are discarded.
+        const string CountryKey = "tienlen_country";
+        const string CountrySrcKey = "tienlen_country_src"; // ip / gps
+        const string CountryAtKey = "tienlen_country_at";   // unix seconds
+        const int CountryCacheSeconds = 24 * 3600;           // refresh daily
+        bool countryResolving = false;
+
+        static bool ValidCountry(string cc)
         {
-            string cc = PlayerPrefs.GetString("tienlen_country", "").Trim().ToUpperInvariant();
-            if (cc.Length == 2) return cc;
+            return cc != null && cc.Length == 2
+                && cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z'
+                && cc != "XX" && cc != "ZZ";
+        }
+        static string CachedCountry()
+        {
+            string cc = PlayerPrefs.GetString(CountryKey, "").Trim().ToUpperInvariant();
+            return ValidCountry(cc) ? cc : "";
+        }
+        static bool CountryCacheFresh()
+        {
+            int at = PlayerPrefs.GetInt(CountryAtKey, 0);
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return at > 0 && now - at >= 0 && now - at < CountryCacheSeconds;
+        }
+        static void StoreCountry(string cc, string src)
+        {
+            if (!ValidCountry(cc)) return;
+            PlayerPrefs.SetString(CountryKey, cc);
+            PlayerPrefs.SetString(CountrySrcKey, src);
+            PlayerPrefs.SetInt(CountryAtKey, (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            PlayerPrefs.Save();
+        }
+        static string LanguageCountry()
+        {
             try
             {
                 string culture = System.Globalization.CultureInfo.CurrentCulture.Name; // e.g. km-KH
                 int dash = culture.LastIndexOf('-');
                 if (dash >= 0 && culture.Length - dash - 1 == 2)
-                    return culture.Substring(dash + 1).ToUpperInvariant();
+                {
+                    string cc = culture.Substring(dash + 1).ToUpperInvariant();
+                    if (ValidCountry(cc)) return cc;
+                }
             }
             catch { }
             string[] byLang = { "US", "KH", "VN", "TH", "LA" };
             return byLang[Mathf.Clamp(Lang.Current, 0, byLang.Length - 1)];
         }
+        static string MyCountry()
+        {
+            string cc = CachedCountry(); // IP/GPS result (may be stale
+            return cc != "" ? cc : LanguageCountry(); // while refreshing)
+        }
+        void EnsureCountryResolved()
+        {
+            if (countryResolving) return;
+            if (CachedCountry() != "" && CountryCacheFresh()) return;
+            StartCoroutine(ResolveCountryCo());
+        }
+        IEnumerator ResolveCountryCo()
+        {
+            countryResolving = true;
+            string cc = null;
+            // 1) IP geolocation, free APIs (no key). The service
+            //    sees the public IP like any web request; we keep
+            //    only the country code it returns.
+            yield return FetchCountry(
+                "https://ipwho.is/?fields=success,country_code",
+                s => cc = ParseJsonCountry(s));
+            if (!ValidCountry(cc))
+                yield return FetchCountry("https://api.country.is/",
+                    s => cc = ParseJsonCountry(s));
+            if (!ValidCountry(cc))
+                yield return FetchCountry("https://ipapi.co/country/",
+                    s => cc = (s ?? "").Trim().ToUpperInvariant());
+            if (ValidCountry(cc))
+            {
+                StoreCountry(cc, "ip");
+                countryResolving = false;
+                RefreshUI();
+                yield break;
+            }
+            // 2) GPS, only when permission is already granted.
+            cc = null;
+            yield return GpsCountryCo(s => cc = s);
+            if (ValidCountry(cc))
+            {
+                StoreCountry(cc, "gps");
+                RefreshUI();
+            }
+            // 3) Language is the last fallback (MyCountry computes
+            //    it live; it is not stored, so IP is retried on the
+            //    next open). A stale IP/GPS cache still wins over it.
+            countryResolving = false;
+        }
+        IEnumerator FetchCountry(string url, Action<string> done)
+        {
+            using (var req = UnityWebRequest.Get(url))
+            {
+                req.timeout = 5;
+                yield return req.SendWebRequest();
+                done(req.result == UnityWebRequest.Result.Success
+                    ? req.downloadHandler.text : null);
+            }
+        }
+        // Pull "country_code":"KH" / "country":"KH" out of a small
+        // JSON reply without a JSON library. Anything else (error
+        // JSON, rate-limit text) yields null.
+        static string ParseJsonCountry(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            foreach (string key in new[] { "\"country_code\"", "\"country\"" })
+            {
+                int i = json.IndexOf(key, StringComparison.Ordinal);
+                if (i < 0) continue;
+                int colon = json.IndexOf(':', i + key.Length);
+                if (colon < 0) continue;
+                int q1 = json.IndexOf('"', colon);
+                if (q1 < 0) continue;
+                int q2 = json.IndexOf('"', q1 + 1);
+                if (q2 < 0) continue;
+                string cc = json.Substring(q1 + 1, q2 - q1 - 1)
+                    .Trim().ToUpperInvariant();
+                if (ValidCountry(cc)) return cc;
+            }
+            return null;
+        }
+        IEnumerator GpsCountryCo(Action<string> done)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Never prompt: GPS is used only if the user already
+            // granted location permission (coarse is enough).
+            bool granted =
+                Permission.HasUserAuthorizedPermission(Permission.CoarseLocation)
+                || Permission.HasUserAuthorizedPermission(Permission.FineLocation);
+            if (!granted || !Input.location.isEnabledByUser)
+            { done(null); yield break; }
+            Input.location.Start(1000f, 1000f); // ~1 km is plenty
+            float waited = 0f;
+            while (Input.location.status == LocationServiceStatus.Initializing
+                   && waited < 8f)
+            {
+                yield return new WaitForSeconds(0.5f);
+                waited += 0.5f;
+            }
+            string cc = null;
+            if (Input.location.status == LocationServiceStatus.Running)
+            {
+                // Coordinates stay in memory only long enough to
+                // ask Android's Geocoder for the country code.
+                float lat = Input.location.lastData.latitude;
+                float lon = Input.location.lastData.longitude;
+                cc = GeocoderCountry(lat, lon);
+            }
+            Input.location.Stop();
+            done(cc);
+#else
+            done(null);
+            yield break;
+#endif
+        }
+#if UNITY_ANDROID && !UNITY_EDITOR
+        static string GeocoderCountry(float lat, float lon)
+        {
+            try
+            {
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var geocoder = new AndroidJavaObject("android.location.Geocoder", activity))
+                using (var list = geocoder.Call<AndroidJavaObject>(
+                           "getFromLocation", (double)lat, (double)lon, 1))
+                {
+                    if (list != null && list.Call<int>("size") > 0)
+                        using (var addr = list.Call<AndroidJavaObject>("get", 0))
+                        {
+                            string cc = (addr.Call<string>("getCountryCode") ?? "")
+                                .Trim().ToUpperInvariant();
+                            return ValidCountry(cc) ? cc : null;
+                        }
+                }
+            }
+            catch { }
+            return null;
+        }
+#endif
         // Bots get assigned countries + a fixed record so their
         // profile card looks like a real player's.
-        static string BotProfile(int botNo)
+        static string BotProfile(int botNo) { return BotProfile(botNo, BotStartCoins); }
+        static string BotProfile(int botNo, int coins)
         {
             string[] countries = { "KH", "VN", "TH", "LA", "ID", "MY", "SG", "PH" };
             int n = Mathf.Abs(botNo);
             return "bot" + (n % 3 + 1) + "," + (90 + n * 47 % 400)
-                + "," + (60 + n * 31 % 300) + "," + countries[n % countries.Length];
+                + "," + (60 + n * 31 % 300) + "," + countries[n % countries.Length]
+                + "," + Mathf.Max(0, coins);
+        }
+        // Coins in a seat profile; old profiles without the field:
+        // bots default to their 50,000 start, humans unknown (-1).
+        static int ProfileCoins(string prof, bool isBot)
+        {
+            var f = (prof ?? "").Split(',');
+            int coins;
+            if (f.Length > 4 && int.TryParse(f[4], out coins)) return Mathf.Max(0, coins);
+            return isBot ? BotStartCoins : -1;
+        }
+        static string WithProfileCoins(string prof, int coins, bool won)
+        {
+            var f = new List<string>((prof ?? "").Split(','));
+            while (f.Count < 5) f.Add(f.Count == 0 ? "you" : f.Count == 3 ? "KH" : "0");
+            int w, l;
+            int.TryParse(f[1], out w); int.TryParse(f[2], out l);
+            if (won) w++; else l++;
+            f[1] = w.ToString(); f[2] = l.ToString();
+            f[4] = Mathf.Max(0, coins).ToString();
+            return string.Join(",", f.Take(5).ToArray());
+        }
+        // Settle bot coins + W/L in the room profiles at game end.
+        // Winning bot: +entry x humans. Losing bot: -entry (floor 0).
+        static void SettleBots(Room r, int winner)
+        {
+            int humans = 0;
+            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i)) humans++;
+            while (r.Profiles.Count < r.Uids.Count) r.Profiles.Add("");
+            for (int i = 0; i < r.Uids.Count; i++)
+            {
+                if (!r.IsBot(i)) continue;
+                string prof = string.IsNullOrEmpty(r.Profiles[i])
+                    ? BotProfile(i + 1) : r.Profiles[i];
+                int coins = ProfileCoins(prof, true);
+                coins += i == winner ? EntryCoins * humans : -EntryCoins;
+                r.Profiles[i] = WithProfileCoins(prof, coins, i == winner);
+            }
+        }
+
+        // Instant-win hand at the deal: four 2s (2222) or 6 pairs.
+        // Pair count = sum of floor(count/2) per rank, so a triple
+        // counts one pair and a four-of-a-kind counts two.
+        // Returns kind: 0 none, 1 = 6 pairs, 2 = four 2s.
+        static int InstantWinKind(List<Card> hand)
+        {
+            if (hand == null || hand.Count != 13) return 0;
+            if (hand.Count(c => c.Rank == 15) == 4) return 2;
+            int pairs = hand.GroupBy(c => c.Rank).Sum(g => g.Count() / 2);
+            return pairs >= 6 ? 1 : 0;
+        }
+        static string InstantWinLabel(int kind)
+        {
+            return kind == 2 ? "2222" : "6 PAIRS";
+        }
+        // Check a fresh deal; if a seat has an instant-win hand the
+        // game finishes at once (no play). Four 2s beats 6 pairs if
+        // two seats qualify, then lowest seat. Prize = 15,000 x
+        // humans (total); the 3 losers fund it in equal shares of
+        // 5,000 x humans (floor 0, winner gains only what was
+        // paid). Every seat profile (coins + W/L) is adjusted here
+        // so profile cards update immediately in the same write.
+        // Returns winner seat or -1. mySeat/myWallet cover the
+        // writing client's own profile if its coin field is absent.
+        static int ApplyInstantWin(Room r, int mySeat, int myWallet)
+        {
+            r.InstantKind = 0; r.InstantAmount = 0; r.InstantShare = 0;
+            int winner = -1, kind = 0;
+            for (int i = 0; i < r.Hands.Count && i < 4; i++)
+            {
+                int k = InstantWinKind(r.Hands[i]);
+                if (k > kind) { kind = k; winner = i; }
+            }
+            if (winner < 0) return -1;
+            int humans = 0;
+            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i)) humans++;
+            int share = InstantWinCoinsPerHuman * humans / 3;
+            while (r.Profiles.Count < r.Uids.Count) r.Profiles.Add("");
+            int paidTotal = 0;
+            for (int i = 0; i < r.Uids.Count; i++)
+            {
+                if (i == winner) continue;
+                string prof = string.IsNullOrEmpty(r.Profiles[i]) && r.IsBot(i)
+                    ? BotProfile(i + 1) : r.Profiles[i];
+                int coins = ProfileCoins(prof, r.IsBot(i));
+                if (coins < 0 && i == mySeat) coins = myWallet;
+                int paid = coins < 0 ? share : Mathf.Min(share, coins);
+                paidTotal += paid;
+                if (coins >= 0)
+                    r.Profiles[i] = WithProfileCoins(prof, coins - paid, false);
+            }
+            string winProf = string.IsNullOrEmpty(r.Profiles[winner]) && r.IsBot(winner)
+                ? BotProfile(winner + 1) : r.Profiles[winner];
+            int winCoins = ProfileCoins(winProf, r.IsBot(winner));
+            if (winCoins < 0 && winner == mySeat) winCoins = myWallet;
+            if (winCoins >= 0)
+                r.Profiles[winner] = WithProfileCoins(winProf, winCoins + paidTotal, true);
+            r.InstantKind = kind; r.InstantAmount = paidTotal; r.InstantShare = share;
+            r.Finished.Clear(); r.Finished.Add(winner);
+            r.Status = "finished"; r.Turn = winner; r.LastPlayer = winner;
+            r.Table = new List<Card>(); r.Passed.Clear(); r.FirstTurn = false;
+            return winner;
+        }
+
+        // Who leads the next game after a redeal (Hands already dealt):
+        // - normal win: the winner leads, any combo (FirstTurn=false,
+        //   no 3 of Spades requirement);
+        // - instant win (6 pairs / 2222): nobody played, so the holder
+        //   of the 3 of Spades leads and must include it
+        //   (FirstTurn=true, enforced in PlayCo/BotCo);
+        // - winner no longer seated (left / seat taken): fall back to
+        //   the 3 of Spades holder with FirstTurn=true.
+        // Returns FirstTurn for the new game.
+        static bool SetNextGameLeader(Room r, string prevWinnerUid, bool prevInstant)
+        {
+            int winnerSeat = (!prevInstant && !string.IsNullOrEmpty(prevWinnerUid))
+                ? r.Uids.IndexOf(prevWinnerUid) : -1;
+            if (winnerSeat >= 0 && winnerSeat < 4)
+            {
+                r.Turn = winnerSeat;
+                r.FirstTurn = false;
+            }
+            else
+            {
+                r.Turn = r.Hands.FindIndex(h => h.Any(c => c.IsThreeOfSpades));
+                if (r.Turn < 0) r.Turn = 0;
+                r.FirstTurn = true;
+            }
+            r.LastPlayer = r.Turn;
+            return r.FirstTurn;
+        }
+
+        // Profile with new coin field, W/L untouched (boom transfer).
+        static string SetProfileCoins(string prof, int coins)
+        {
+            var f = new List<string>((prof ?? "").Split(','));
+            while (f.Count < 5) f.Add(f.Count == 0 ? "you" : f.Count == 3 ? "KH" : "0");
+            f[4] = Mathf.Max(0, coins).ToString();
+            return string.Join(",", f.Take(5).ToArray());
+        }
+
+        // Coins owed when `play` is a bomb chopping the 2(s) on the
+        // table: single black 2 = 2,000, single red 2 = 4,000;
+        // pair 2,2 black+black = 3,000, black+red = 4,000,
+        // red+red = 5,000. Anything else (bomb over a bomb, bomb
+        // led, non-bomb over a 2) owes nothing.
+        static int BoomChopAmount(List<Card> table, Combo play)
+        {
+            if (play == null || !play.IsBomb) return 0;
+            if (table == null || table.Count < 1 || table.Count > 2) return 0;
+            int reds = 0;
+            foreach (var c in table)
+            {
+                if (c.Rank != 15) return 0;
+                if (c.IsRed) reds++;
+            }
+            if (table.Count == 1)
+                return reds == 1 ? BoomRed2Coins : BoomBlack2Coins;
+            if (reds == 0) return BoomPairBlackBlackCoins;
+            if (reds == 2) return BoomPairRedRedCoins;
+            return BoomPairMixedCoins;
+        }
+
+        // Move boom coins owner -> chopper inside the room profiles
+        // (same write as the move, so seat cards update at once for
+        // humans and bots) and record the event for human wallets.
+        // Owner pays only what they have (floor 0); chopper gains
+        // exactly what was paid. Returns amount paid (0 = no boom).
+        // mySeat/myWallet: the writing client's own seat + balance,
+        // used when that seat's profile has no coin field yet.
+        static int ApplyBoomChop(Room r, int chopper, List<Card> prevTable,
+            Combo play, int mySeat, int myWallet)
+        {
+            int owed = BoomChopAmount(prevTable, play);
+            int owner = r.LastPlayer;
+            if (owed <= 0 || owner < 0 || owner == chopper) return 0;
+            if (owner >= r.Uids.Count || chopper >= r.Uids.Count) return 0;
+            while (r.Profiles.Count < r.Uids.Count) r.Profiles.Add("");
+            string ownerProf = string.IsNullOrEmpty(r.Profiles[owner]) && r.IsBot(owner)
+                ? BotProfile(owner + 1) : r.Profiles[owner];
+            string chopProf = string.IsNullOrEmpty(r.Profiles[chopper]) && r.IsBot(chopper)
+                ? BotProfile(chopper + 1) : r.Profiles[chopper];
+            int ownerCoins = ProfileCoins(ownerProf, r.IsBot(owner));
+            if (ownerCoins < 0 && owner == mySeat) ownerCoins = myWallet;
+            int paid = ownerCoins < 0 ? owed : Mathf.Min(owed, ownerCoins);
+            if (paid <= 0) return 0;
+            if (ownerCoins >= 0)
+                r.Profiles[owner] = SetProfileCoins(ownerProf, ownerCoins - paid);
+            int chopCoins = ProfileCoins(chopProf, r.IsBot(chopper));
+            if (chopCoins < 0 && chopper == mySeat) chopCoins = myWallet;
+            if (chopCoins >= 0)
+                r.Profiles[chopper] = SetProfileCoins(chopProf, chopCoins + paid);
+            r.BoomChopper = chopper; r.BoomOwner = owner;
+            r.BoomAmount = paid;
+            r.BoomId = Guid.NewGuid().GetHashCode() & int.MaxValue;
+            if (r.BoomId == 0) r.BoomId = 1;
+            return paid;
+        }
+
+        // Human wallet side of a boom event, exactly once per client
+        // (polling must not pay/charge twice). Bots have no wallet:
+        // their coins live only in the room profile, already moved.
+        // The guard is set even when I am not chopper/owner (queued
+        // or spectating), so taking over that seat later in the same
+        // game never replays an old boom into my wallet.
+        void ApplyBoomWalletOnce(Room r, int seat)
+        {
+            if (r.BoomId == 0 || r.BoomAmount <= 0) return;
+            string key = "tl_online_boom_" + r.Code + "_" + r.Host + "_" + r.BoomId;
+            if (PlayerPrefs.GetInt(key, 0) == 1) return;
+            PlayerPrefs.SetInt(key, 1);
+            PlayerPrefs.Save();
+            if (seat == r.BoomChopper) CoinWallet.Add(r.BoomAmount);
+            else if (seat == r.BoomOwner) CoinWallet.Add(-r.BoomAmount);
         }
 
         // ---------------- lifecycle / polling ----------------
@@ -383,8 +846,8 @@ namespace TienLen.Core
         void Start() { StartCoroutine(PollLoop()); }
         // Poll only while the panel is open (finished too, so queued
         // humans and the host's next game are picked up). Note: the
-        // host client plays the bots, so a host
-        // closing the panel pauses bot turns until it is reopened.
+        // host client plays the bots; if the host closes the panel
+        // for 30s+ on a bot turn, another seated human claims host.
         IEnumerator PollLoop()
         {
             while (true)
@@ -598,6 +1061,7 @@ namespace TienLen.Core
             for (int seat = 0; seat < r.Uids.Count; seat++)
             {
                 if (!r.IsBot(seat) || r.Finished.Contains(seat)) continue;
+                ApplyBoomWalletOnce(r, -1); // old boom was the bot's, not mine
                 r.Uids[seat] = MyUid; r.Names[seat] = MyName();
                 while (r.Profiles.Count <= seat) r.Profiles.Add("");
                 r.Profiles[seat] = MyProfile();
@@ -626,14 +1090,17 @@ namespace TienLen.Core
             r.BuildPlayersRaw();
             r.Hands = Deck.Deal(new System.Random());
             r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
+            r.BoomChopper = -1; r.BoomOwner = -1; r.BoomAmount = 0; r.BoomId = 0;
             r.FirstTurn = true; r.Status = "playing";
             r.Turn = r.Hands.FindIndex(h => h.Any(c => c.IsThreeOfSpades));
             if (r.Turn < 0) r.Turn = 0;
             r.LastPlayer = r.Turn;
+            // 6 pairs / 2222 at the deal wins immediately, no play.
+            int instantWinner = ApplyInstantWin(r, r.Uids.IndexOf(MyUid), CoinWallet.Balance);
             r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
-            if (saved) { ApplyRoom(r); SetMessage("Game started - bots fill the empty seats. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
+            if (saved) { ApplyRoom(r); if (instantWinner < 0) SetMessage("Game started - bots fill the empty seats. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
             else SetMessage("Could not start. Try again.");
             busy = false; RefreshUI(); MaybeScheduleBot();
         }
@@ -659,9 +1126,36 @@ namespace TienLen.Core
                 }
                 else if (r.Host == MyUid)
                 {
-                    // Host leaving ends the room for everyone.
-                    r.Status = "finished"; r.Version++;
-                    bool s1 = false; yield return Patch(r, s => s1 = s);
+                    // Host leaving passes host duty to the next human
+                    // (a bot takes the host's seat mid-game) so the
+                    // table keeps playing. Only when no human remains
+                    // does the room close.
+                    int newHostSeat = -1;
+                    for (int i = 0; i < r.Uids.Count; i++)
+                        if (i != seat && !r.IsBot(i)) { newHostSeat = i; break; }
+                    if (newHostSeat < 0 && r.QueueUids.Count > 0)
+                    {
+                        // A queued human becomes host + takes a bot seat
+                        // at the restart; keep the room alive for them.
+                        r.Host = r.QueueUids[0];
+                        if (seat >= 0 && r.Status == "playing") BotTakeoverSeat(r, seat);
+                        else if (seat >= 0) RemoveSeat(r, seat);
+                        r.Version++;
+                        bool s1b = false; yield return Patch(r, s => s1b = s);
+                    }
+                    else if (newHostSeat < 0)
+                    {
+                        r.Status = "finished"; r.Version++;
+                        bool s1 = false; yield return Patch(r, s => s1 = s);
+                    }
+                    else
+                    {
+                        r.Host = r.Uids[newHostSeat];
+                        if (seat >= 0 && r.Status == "waiting") RemoveSeat(r, seat);
+                        else if (seat >= 0) BotTakeoverSeat(r, seat);
+                        r.Version++;
+                        bool s1c = false; yield return Patch(r, s => s1c = s);
+                    }
                 }
                 else if (seat >= 0 && r.Status == "waiting")
                 {
@@ -673,17 +1167,30 @@ namespace TienLen.Core
                 else if (seat >= 0 && r.Status == "playing")
                 {
                     // A bot takes over my seat so the game can continue.
-                    r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1..3
-                    r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
-                    while (r.Profiles.Count <= seat) r.Profiles.Add("");
-                    r.Profiles[seat] = BotProfile(seat + 4);
-                    r.BuildPlayersRaw(); r.Version++;
+                    BotTakeoverSeat(r, seat);
+                    r.Version++;
                     bool s3 = false; yield return Patch(r, s => s3 = s);
                 }
             }
             room = null; selected.Clear(); suppressAutoMatch = true;
             SetMessage("You left the room. Tap PLAY NOW, create a room, or join with a code.");
             busy = false; RefreshUI();
+        }
+
+        // A bot takes over a seat (leaver / dead host), keeping its hand.
+        static void BotTakeoverSeat(Room r, int seat)
+        {
+            r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1..3
+            r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
+            while (r.Profiles.Count <= seat) r.Profiles.Add("");
+            r.Profiles[seat] = BotProfile(seat + 4);
+            r.BuildPlayersRaw();
+        }
+        static void RemoveSeat(Room r, int seat)
+        {
+            r.Uids.RemoveAt(seat); r.Names.RemoveAt(seat);
+            if (seat < r.Profiles.Count) r.Profiles.RemoveAt(seat);
+            r.BuildPlayersRaw();
         }
 
         // ---------------- moves ----------------
@@ -735,8 +1242,18 @@ namespace TienLen.Core
             {
                 ApplyRoom(r);
                 if (human) SetMessage("That play is not allowed now.");
-                busy = false; RefreshUI(); MaybeScheduleBot(); yield break;
+                busy = false; RefreshUI();
+                // Bot play rejected: pass instead of retrying the same
+                // play forever (that was a table stall).
+                if (!human && r.Status == "playing" && r.Turn == seat && r.Table.Count > 0)
+                    yield return PassCo(seat, false);
+                else MaybeScheduleBot();
+                yield break;
             }
+            // Boom chop pays at once, before the table is replaced
+            // (and before end-of-game settlement if this move wins).
+            int boomPaid = ApplyBoomChop(r, seat, r.Table, freshCombo,
+                MySeat, CoinWallet.Balance);
             foreach (var c in cards)
                 r.Hands[seat].RemoveAll(h => h.Strength == c.Strength);
             r.Table = new List<Card>(freshCombo.Cards);
@@ -746,6 +1263,7 @@ namespace TienLen.Core
             {
                 r.Finished.Add(seat);
                 r.Status = "finished";
+                SettleBots(r, seat); // bot coins/W-L into room profiles
             }
             else
             {
@@ -761,9 +1279,13 @@ namespace TienLen.Core
             {
                 selected.Clear();
                 ApplyRoom(r);
-                if (r.Status == "finished" && seat != MySeat)
+                if (boomPaid > 0)
+                    SetMessage("BOOM! " + r.Names[seat] + " chops the 2: +"
+                        + boomPaid.ToString("N0") + " coins"
+                        + (r.Status == "finished" ? " and wins the game!" : "."));
+                else if (r.Status == "finished" && seat != MySeat)
                     SetMessage(r.Names[seat] + " wins the game!");
-                // if I won, ApplyRoom already showed the +3,000 coins line
+                // if I won, ApplyRoom already showed the +30,000 coins line
                 else if (human) SetMessage("Played. Waiting for " + r.Names[r.Turn] + "...");
             }
             else if (human) SetMessage("Could not send your play. Try again.");
@@ -871,6 +1393,13 @@ namespace TienLen.Core
             if (!ok || r == null || r.Status != "finished" || r.Finished.Count == 0)
             { busy = false; if (r != null) { ApplyRoom(r); RefreshUI(); MaybeScheduleBot(); } yield break; }
             ApplyRoom(r); // record/award the finished game before redeal
+            // Remember how the game ended before seats/hands change:
+            // normal winner leads next game; after an instant win
+            // (6 pairs / 2222) the 3 of Spades holder leads instead.
+            int prevWinnerSeat = r.Finished[0];
+            string prevWinnerUid = prevWinnerSeat >= 0 && prevWinnerSeat < r.Uids.Count
+                ? r.Uids[prevWinnerSeat] : "";
+            bool prevInstant = r.InstantKind > 0;
             // Queued humans replace bot seats, in queue order.
             int replaced = 0;
             for (int s = 0; s < r.Uids.Count && r.QueueUids.Count > 0; s++)
@@ -890,19 +1419,25 @@ namespace TienLen.Core
             r.BuildPlayersRaw(); r.BuildQueueRaw();
             r.Hands = Deck.Deal(new System.Random());
             r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
-            r.FirstTurn = true; r.Status = "playing";
-            r.Turn = r.Hands.FindIndex(h => h.Any(c => c.IsThreeOfSpades));
-            if (r.Turn < 0) r.Turn = 0;
-            r.LastPlayer = r.Turn;
+            r.BoomChopper = -1; r.BoomOwner = -1; r.BoomAmount = 0; r.BoomId = 0;
+            r.Status = "playing";
+            // Normal win: winner leads. Instant win: 3 of Spades
+            // holder leads and must include it (FirstTurn).
+            bool mustPlayThree = SetNextGameLeader(r, prevWinnerUid, prevInstant);
+            // 6 pairs / 2222 at the deal wins immediately, no play.
+            int instantWinner = ApplyInstantWin(r, r.Uids.IndexOf(MyUid), CoinWallet.Balance);
             r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
             if (saved)
             {
                 selected.Clear(); ApplyRoom(r);
-                SetMessage(replaced > 0
-                    ? "Next game - " + replaced + " human(s) replaced bot seat(s). " + r.Names[r.Turn] + " starts."
-                    : "Next game - bots keep playing until a human joins. " + r.Names[r.Turn] + " starts.");
+                if (instantWinner < 0) SetMessage("Next game - "
+                    + (replaced > 0
+                        ? replaced + " human(s) replaced bot seat(s). "
+                        : "bots keep playing until a human joins. ")
+                    + r.Names[r.Turn]
+                    + (mustPlayThree ? " starts (3 of Spades)." : " won and leads."));
             }
             busy = false; RefreshUI(); MaybeScheduleBot();
         }
@@ -920,15 +1455,39 @@ namespace TienLen.Core
         {
             yield return new WaitForSeconds(1.0f);
             botScheduled = false;
-            if (room == null || busy || !IsHost || room.Status != "playing") yield break;
+            if (room == null || !IsHost || room.Status != "playing") yield break;
+            if (busy) { MaybeScheduleBot(); yield break; } // retry, never drop the bot turn
             if (room.Version != versionAtSchedule || !room.IsBot(room.Turn))
             { MaybeScheduleBot(); yield break; }
             int seat = room.Turn;
-            if (seat >= room.Hands.Count) yield break;
+            if (seat >= room.Hands.Count || room.Hands[seat].Count == 0)
+            {
+                // Corrupt/empty bot hand: pass if possible so the
+                // table cannot stall on this seat forever.
+                if (room.Table.Count > 0) yield return PassCo(seat, false);
+                yield break;
+            }
+            // Pro Plus bot: same strongest AI as offline. Public info
+            // only - seen = every card no longer in any hand (already
+            // played), counts = public hand sizes. It does not peek
+            // at which opponent holds which card.
+            var ai = new AIPlayer(room.Names[seat]);
+            ai.Hand = new List<Card>(room.Hands[seat]);
+            var inHands = new HashSet<int>();
+            foreach (var h in room.Hands) foreach (var c in h) inHands.Add(c.Strength);
+            var seen = new HashSet<int>();
+            for (int s = 0; s < 52; s++) if (!inHands.Contains(s)) seen.Add(s);
+            int[] counts = new int[4];
+            for (int i = 0; i < 4; i++)
+                counts[i] = i < room.Hands.Count ? room.Hands[i].Count : 0;
             Combo target = room.Table.Count > 0 ? HandEvaluator.Evaluate(room.Table) : null;
-            Combo play = HandEvaluator.FindLowestBeating(
-                room.Hands[seat], target, room.FirstTurn, true);
-            if (play != null && play.IsValid)
+            Combo play = ai.ChoosePlayPro(target, room.FirstTurn, seen, counts,
+                seat, room.LastPlayer, new System.Random(room.Version * 31 + seat));
+            bool playable = play != null && play.IsValid &&
+                play.Cards.All(c => room.Hands[seat].Any(h => h.Strength == c.Strength)) &&
+                (!room.FirstTurn || play.Cards.Any(c => c.IsThreeOfSpades)) &&
+                (target == null || HandEvaluator.CanBeat(play, target));
+            if (playable)
                 yield return PlayCo(seat, new List<Card>(play.Cards), false);
             else if (room.Table.Count > 0)
                 yield return PassCo(seat, false);
@@ -956,6 +1515,72 @@ namespace TienLen.Core
             if (room == null || r.Version != room.Version) ApplyRoom(r);
             RefreshUI();
             MaybeScheduleBot(); MaybeDriveRoom();
+            MaybeClaimHost();
+        }
+
+        static double SecondsSinceUpdate(Room r)
+        {
+            DateTime t;
+            if (!DateTime.TryParse(r.UpdatedAt, null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out t)) return 0;
+            return (DateTime.UtcNow - t.ToUniversalTime()).TotalSeconds;
+        }
+
+        // Host vanished (disconnect / app closed / panel closed) while
+        // work only the host does is overdue: bot turn, 5s start, or
+        // next-game restart, with no room write for 30s+. A seated
+        // human claims host duty; a bot takes the old host's seat.
+        // Not a turn timer: a human thinking on their own turn is
+        // never claimed/taken over here.
+        bool claimScheduled = false;
+        void MaybeClaimHost()
+        {
+            if (claimScheduled || busy || room == null || IsHost) return;
+            if (MySeat < 0) return; // seated humans only
+            bool hostWorkOverdue =
+                room.Status == "waiting" ||
+                (room.Status == "finished" && room.Finished.Count > 0) ||
+                (room.Status == "playing" && room.IsBot(room.Turn));
+            if (!hostWorkOverdue) return;
+            if (SecondsSinceUpdate(room) < 30) return;
+            claimScheduled = true;
+            StartCoroutine(ClaimHostCo(room.Code));
+        }
+        IEnumerator ClaimHostCo(string code)
+        {
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(code, (x, success) => { r = x; ok = success; });
+            claimScheduled = false;
+            if (!ok || r == null || r.Host == MyUid || !r.Uids.Contains(MyUid) ||
+                SecondsSinceUpdate(r) < 30)
+            { busy = false; if (r != null) { ApplyRoom(r); RefreshUI(); } yield break; }
+            bool stillOverdue =
+                r.Status == "waiting" ||
+                (r.Status == "finished" && r.Finished.Count > 0) ||
+                (r.Status == "playing" && r.IsBot(r.Turn));
+            if (!stillOverdue)
+            { busy = false; ApplyRoom(r); RefreshUI(); yield break; }
+            int oldHostSeat = r.Uids.IndexOf(r.Host);
+            r.Host = MyUid;
+            if (oldHostSeat >= 0 && oldHostSeat != r.Uids.IndexOf(MyUid))
+            {
+                if (r.Status == "waiting") RemoveSeat(r, oldHostSeat);
+                else BotTakeoverSeat(r, oldHostSeat);
+            }
+            r.Version++;
+            bool saved = false;
+            yield return Patch(r, s => saved = s); // precondition: one claimer wins
+            busy = false;
+            if (saved)
+            {
+                ApplyRoom(r);
+                SetMessage("Host disconnected - you are the new host. Bots keep playing.");
+                RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
+            }
+            else if (room != null)
+                yield return FetchAndApply(room.Code, false);
         }
 
         void ApplyRoom(Room r)
@@ -969,19 +1594,27 @@ namespace TienLen.Core
                 selected.RemoveWhere(id => !mine.Contains(id));
             }
             else selected.Clear();
+            ApplyBoomWalletOnce(r, seat); // boom coins into my wallet once
 
             if (r.Status == "finished")
             {
                 if (r.Finished.Count > 0)
                 {
                     int winner = r.Finished[0];
-                    SetMessage(r.Names[winner] + " wins the game!" +
-                               (winner == seat ? "  +3,000 coins" : "") +
+                    bool instant = r.InstantKind > 0;
+                    SetMessage(instant
+                               ? "INSTANT WIN! " + r.Names[winner] + " has " +
+                                 InstantWinLabel(r.InstantKind) + " - wins at once!  +" +
+                                 r.InstantAmount.ToString("N0") + " coins" +
+                                 (seat >= 0 && winner != seat
+                                     ? "  (you -" + r.InstantShare.ToString("N0") + ")" : "")
+                               : r.Names[winner] + " wins the game!" +
+                               (seat >= 0 ? (winner == seat ? "  +30,000 coins" : "  -10,000 coins") : "") +
                                (r.QueueUids.Count > 0
                                    ? "  Next game in a few seconds - queued human(s) replace bot(s)."
                                    : "  Next game in a few seconds - bots keep playing."));
                     if (seat >= 0) RecordOnce(r, winner == seat);
-                    if (winner == seat) AwardOnce(r);
+                    if (seat >= 0) AwardOnce(r, winner == seat, instant);
                 }
                 else SetMessage("Host left - room closed. Tap LEAVE, then create or join a new room.");
             }
@@ -1018,14 +1651,20 @@ namespace TienLen.Core
             Progression.OnGameFinished(won, false, true);
         }
 
-        void AwardOnce(Room r)
+        void AwardOnce(Room r, bool won, bool instant)
         {
-            // Guard per room + finishing version so polling never pays twice.
+            // Guard per room + finishing state so polling never
+            // pays/charges twice. Normal: win +30,000 (3x entry),
+            // lose -10,000. Instant win replaces that: winner
+            // +InstantAmount (15,000 x humans, as paid), each
+            // loser -InstantShare. Floor 0 in CoinWallet. Profile
+            // coins were already moved in the deal write itself.
             string key = "tl_online_award_" + r.Code + "_" + StableHash(r.EncodeState());
             if (PlayerPrefs.GetInt(key, 0) == 1) return;
             PlayerPrefs.SetInt(key, 1);
             PlayerPrefs.Save();
-            CoinWallet.Add(3000); // FirebaseServer syncs the new balance
+            if (instant) CoinWallet.Add(won ? r.InstantAmount : -r.InstantShare);
+            else CoinWallet.Add(won ? EntryCoins * 3 : -EntryCoins);
         }
 
         static int StableHash(string s)
@@ -1171,7 +1810,7 @@ namespace TienLen.Core
             if (!inRoom)
             {
                 playersText.text = "";
-                tableText.text = "Win a game: +3,000 coins. Bots fill empty seats and play immediately - no waiting.";
+                tableText.text = "10K room: win +30,000, lose -10,000. Instant win at deal (6 pairs or 2222): +15,000 x humans. Boom chops a 2: black +2,000, red +4,000; pair 2,2: black+black +3,000, mixed +4,000, red+red +5,000. Bots have 50,000 coins each.";
             }
             else
             {
@@ -1186,7 +1825,11 @@ namespace TienLen.Core
                 if (room.Status == "waiting") tableText.text = "Starting - bots fill the empty seats...";
                 else if (room.Status == "finished")
                     tableText.text = room.Finished.Count > 0
-                        ? room.Names[room.Finished[0]] + " wins!  Next game starts automatically."
+                        ? (room.InstantKind > 0
+                            ? "INSTANT WIN - " + InstantWinLabel(room.InstantKind) + "! " +
+                              room.Names[room.Finished[0]] + " +" +
+                              room.InstantAmount.ToString("N0") + " coins. Next game starts automatically."
+                            : room.Names[room.Finished[0]] + " wins!  Next game starts automatically.")
                         : "Room closed.";
                 else
                     tableText.text = room.Table.Count == 0
@@ -1227,6 +1870,10 @@ namespace TienLen.Core
                 string wins = f.Length > 1 ? f[1] : "0";
                 string losses = f.Length > 2 ? f[2] : "0";
                 string cc = f.Length > 3 && f[3].Length == 2 ? f[3].ToUpperInvariant() : "KH";
+                // Own seat always shows the freshly resolved
+                // IP/GPS country, even if the room profile was
+                // written before resolution finished.
+                if (seat == MySeat) cc = MyCountry();
                 seatAvatar[seat].sprite = LoadSprite("Avatars/" + avatar);
                 seatFlag[seat].sprite = LoadSprite("Flags/flag_" + cc)
                     ?? LoadSprite("Flags/flag_KH");
@@ -1234,7 +1881,9 @@ namespace TienLen.Core
                 if (room.Uids[seat] == room.Host) nm += " (Host)";
                 if (seat == MySeat) nm += " (You)";
                 seatName[seat].text = nm;
-                string rec = "W " + wins + " - L " + losses + "  " + cc;
+                int seatCoins = ProfileCoins(prof, room.IsBot(seat));
+                string rec = "W " + wins + " - L " + losses + "  " + cc
+                    + (seatCoins >= 0 ? "  " + seatCoins.ToString("N0") : "");
                 if (room.Status == "playing" && seat < room.Hands.Count)
                     rec += "  [" + room.Hands[seat].Count + "]";
                 if (room.Passed.Contains(seat)) rec += "  PASS";
@@ -1354,6 +2003,14 @@ namespace TienLen.Core
             for (int seat = 0; seat < 4; seat++)
             {
                 float x0 = 0.04f + seat * 0.235f;
+                // Premium gold trim behind the seat profile card.
+                var trimGo = new GameObject("SeatTrim" + seat);
+                trimGo.transform.SetParent(panel.transform, false);
+                var trimImg = trimGo.AddComponent<Image>();
+                trimImg.color = new Color(0.95f, 0.76f, 0.22f, 0.95f);
+                trimImg.raycastTarget = false;
+                Place(trimGo.transform, new Vector2(x0 - 0.003f, 0.661f),
+                    new Vector2(x0 + 0.228f, 0.814f));
                 var card = new GameObject("SeatCard" + seat);
                 card.transform.SetParent(panel.transform, false);
                 seatBg[seat] = card.AddComponent<Image>();
