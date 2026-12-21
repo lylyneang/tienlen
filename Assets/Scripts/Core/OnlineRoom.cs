@@ -2086,7 +2086,11 @@ namespace TienLen.Core
 
         static void Place(Transform t, Vector2 min, Vector2 max)
         {
-            var rt = (RectTransform)t;
+            // A fresh GameObject has a plain Transform until a Graphic
+            // is added; casting it throws InvalidCastException and
+            // killed BuildUI before Login ever showed. Convert first.
+            var rt = t as RectTransform;
+            if (rt == null) rt = t.gameObject.AddComponent<RectTransform>();
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
         }
