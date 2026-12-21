@@ -2598,6 +2598,11 @@ namespace TienLen.UI
         {
             Color brown = new Color(0.37f, 0.16f, 0.09f);
             settingsPanel = new GameObject("Settings"); settingsPanel.transform.SetParent(parent, false);
+            // Own canvas above the online panel (sortingOrder 70) so
+            // Settings opened from the online table shows on top.
+            var setCanvas = settingsPanel.AddComponent<Canvas>();
+            setCanvas.overrideSorting = true; setCanvas.sortingOrder = 80;
+            settingsPanel.AddComponent<GraphicRaycaster>();
             // v21 (Neang): EXPAND Settings to the screen edges as a
             // right-side drawer - flush to the right edge (right
             // anchor 1.0, no right margin), full height top-to-bottom
