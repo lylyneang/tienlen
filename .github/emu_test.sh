@@ -18,17 +18,32 @@ echo "=== launch ==="
 adb shell am start -n com.samneang.tienlen/com.unity3d.player.UnityPlayerActivity
 sleep 18; shot 01_login
 sleep 15; shot 01b_login_landscape
-# Email field, type test account, Tab to password
-tap_frac 0.50 0.374; sleep 3; shot 02_email_tap
-adb shell input text "$TEST_EMAIL"; sleep 2; shot 03_email_typed
-adb shell input keyevent 61; sleep 2
-adb shell input text "$TEST_PASSWORD"; sleep 2; shot 04_pass_typed
-adb shell input keyevent 4; sleep 3; shot 05_before_login
-# LOGIN button
-tap_frac 0.50 0.546; sleep 10; shot 06_after_login
-# Consent 18+ then personalised (teal button A)
-tap_frac 0.50 0.615; sleep 4; shot 07_consent2
-tap_frac 0.50 0.615; sleep 6; shot 08_lobby
+# Login screen proof done. adb text does not reach Unity's native
+# InputField keyboard, so seed the test session directly (emulator
+# root + Firebase REST with the TEST secrets, nothing echoed).
+adb shell am force-stop com.samneang.tienlen
+APIKEY=$(grep -o 'ApiKey = "[^"]*"' Assets/Scripts/Core/FirebaseServer.cs | cut -d'"' -f2)
+RESP=$(curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$APIKEY" -H 'Content-Type: application/json' -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"returnSecureToken\":true}")
+UIDV=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin).get('localId',''))")
+REFRESH=$(echo "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin).get('refreshToken',''))")
+echo "seed uid set: $([ -n "$UIDV" ] && echo yes || echo NO) refresh set: $([ -n "$REFRESH" ] && echo yes || echo NO)"
+adb root; sleep 3; adb wait-for-device
+cat > /tmp/prefs.xml <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="tl_fb_email">$TEST_EMAIL</string>
+    <string name="tl_fb_uid">$UIDV</string>
+    <string name="tl_fb_refresh">$REFRESH</string>
+    <int name="tienlen_consent_set" value="1" />
+    <int name="tienlen_age18" value="1" />
+    <int name="tienlen_consent_personalised" value="0" />
+</map>
+XML
+adb push /tmp/prefs.xml /data/local/tmp/prefs.xml
+adb shell "mkdir -p /data/data/com.samneang.tienlen/shared_prefs && cp /data/local/tmp/prefs.xml /data/data/com.samneang.tienlen/shared_prefs/com.samneang.tienlen.v2.playerprefs.xml && chmod 660 /data/data/com.samneang.tienlen/shared_prefs/com.samneang.tienlen.v2.playerprefs.xml && ls -l /data/data/com.samneang.tienlen/shared_prefs/"
+adb shell am start -n com.samneang.tienlen/com.unity3d.player.UnityPlayerActivity
+sleep 25; shot 06_after_login
+sleep 8; shot 08_lobby
 # Profile open/close (top-left avatar, X top-right of panel)
 tap_frac 0.088 0.058; sleep 4; shot 09_profile
 tap_frac 0.925 0.130; sleep 3; shot 10_lobby_after_profile
