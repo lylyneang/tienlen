@@ -17,6 +17,7 @@ tap_frac() { X=$(awk "BEGIN{printf \"%d\", $W*$1}"); Y=$(awk "BEGIN{printf \"%d\
 echo "=== launch ==="
 adb shell am start -n com.samneang.tienlen/com.unity3d.player.UnityPlayerActivity
 sleep 18; shot 01_login
+sleep 15; shot 01b_login_landscape
 # Email field, type test account, Tab to password
 tap_frac 0.50 0.374; sleep 3; shot 02_email_tap
 adb shell input text "$TEST_EMAIL"; sleep 2; shot 03_email_typed
