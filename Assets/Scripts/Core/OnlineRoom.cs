@@ -1034,13 +1034,14 @@ namespace TienLen.Core
                         MaybeDriveRoom(); // 5s human wait, then 1 bot max
                         yield break;
                     }
-                    if (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid))
+                    bool roomClosed = r.Status == "finished" && r.Finished.Count == 0;
+                    if (!roomClosed && (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid)))
                     {
                         room = r; selected.Clear(); ApplyRoom(r);
                         busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
                         yield break;
                     }
-                    bool hostGone = IsStale(r) || (r.Status == "finished" && r.Finished.Count == 0);
+                    bool hostGone = IsStale(r) || roomClosed;
                     if (hostGone) break; // abandoned room: roll to next
                     if (r.Status == "waiting" && r.Uids.Count < 4)
                     {
