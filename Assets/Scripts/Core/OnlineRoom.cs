@@ -2051,7 +2051,7 @@ namespace TienLen.Core
             createBtn.gameObject.SetActive(!inRoom);
             joinBtn.gameObject.SetActive(!inRoom);
             codeInput.gameObject.SetActive(!inRoom);
-            startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost);
+            startBtn.gameObject.SetActive(inRoom && room.Status == "waiting" && IsHost && room.Uids.Count >= 4);
             // Top bar: Settings + Exit only, always visible.
             settingsBtn.gameObject.SetActive(true);
             exitBtn.gameObject.SetActive(true);
@@ -2136,6 +2136,7 @@ namespace TienLen.Core
                 if (!seated)
                 {
                     seatAvatar[seat].sprite = null; seatFlag[seat].sprite = null;
+                    seatAvatar[seat].enabled = false; seatFlag[seat].enabled = false;
                     seatName[seat].text = "Waiting..."; seatRecord[seat].text = "";
                     seatBg[seat].color = new Color(0.05f, 0.08f, 0.12f, 0.55f);
                     if (seatTrimImg[seat] != null)
@@ -2155,6 +2156,7 @@ namespace TienLen.Core
                 // IP/GPS country, even if the room profile was
                 // written before resolution finished.
                 if (seat == MySeat) cc = MyCountry();
+                seatAvatar[seat].enabled = true; seatFlag[seat].enabled = true;
                 seatAvatar[seat].sprite = LoadSprite("Avatars/" + avatar);
                 seatFlag[seat].sprite = LoadSprite("Flags/flag_" + cc)
                     ?? LoadSprite("Flags/flag_KH");
