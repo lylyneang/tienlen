@@ -345,7 +345,8 @@ namespace TienLen.Core
         string handSig = "";
         string message = "";
 
-        GameObject panel, handRow;
+        GameObject panel, handRow, tableRow;
+        string tableSig = "";
         Text titleText, statusText, playersText, tableText;
         // Seat profile cards (avatar + flag + name + W-L), one per seat.
         readonly GameObject[] seatCards = new GameObject[4];
@@ -1933,8 +1934,9 @@ namespace TienLen.Core
                 else
                     tableText.text = room.Table.Count == 0
                         ? "Table: empty - " + room.Names[room.Turn] + " leads"
-                        : "Table (" + room.Names[room.LastPlayer] + "): " + CardsText(room.Table);
+                        : room.Names[room.LastPlayer] + " played:";
             }
+            RebuildTableCards();
             RebuildHand();
         }
 
@@ -2073,6 +2075,44 @@ namespace TienLen.Core
         {
             return string.Join("  ", cards.OrderBy(c => c.Strength)
                 .Select(c => c.RankText + c.SuitText).ToArray());
+        }
+
+        // Real card-face images in the middle of the felt (Neang
+        // 2026-12-22: table showed only text "J", no card picture).
+        void RebuildTableCards()
+        {
+            if (tableRow == null) return;
+            var cards = (room != null && room.Status == "playing")
+                ? room.Table.OrderBy(c => c.Strength).ToList()
+                : new List<Card>();
+            string sig = string.Join(",", cards.Select(c => c.Strength.ToString()).ToArray());
+            if (sig == tableSig && (cards.Count == 0 || tableRow.transform.childCount > 0)) return;
+            tableSig = sig;
+            for (int i = tableRow.transform.childCount - 1; i >= 0; i--)
+                Destroy(tableRow.transform.GetChild(i).gameObject);
+            int n = cards.Count; if (n == 0) return;
+            // tableRow spans x 0.20-0.80, y 0.30-0.50 of screen.
+            const float cardW = 0.115f, cardH = 0.82f; // local units
+            float step = n > 1 ? Mathf.Min(cardW + 0.012f, (1f - cardW) / (n - 1)) : 0f;
+            float x = (1f - (cardW + (n - 1) * step)) / 2f;
+            foreach (var c in cards)
+            {
+                var go = new GameObject("TableCard");
+                go.transform.SetParent(tableRow.transform, false);
+                var img = go.AddComponent<Image>();
+                var face = TienLen.UI.CardView.FaceSprite(c);
+                img.sprite = face; img.preserveAspect = true;
+                img.color = Color.white; img.raycastTarget = false;
+                Place(go.transform, new Vector2(x, 0.09f), new Vector2(x + cardW, 0.09f + cardH));
+                if (face == null)
+                {
+                    var t = MakeText(go.transform, c.RankText + c.SuitText, 44,
+                        Vector2.zero, Vector2.one,
+                        c.IsRed ? new Color(0.8f,0.1f,0.1f) : Color.black);
+                    t.raycastTarget = false;
+                }
+                x += step;
+            }
         }
 
         void RebuildHand()
@@ -2298,8 +2338,11 @@ namespace TienLen.Core
                 new Vector2(0.20f, 0.560f), new Vector2(0.80f, 0.605f),
                 new Color(0.90f, 0.93f, 1f));
             // Played-cards / turn text in the middle of the felt.
-            tableText = MakeText(panel.transform, "", 38,
-                new Vector2(0.20f, 0.420f), new Vector2(0.80f, 0.560f), Color.white);
+            tableText = MakeText(panel.transform, "", 34,
+                new Vector2(0.20f, 0.505f), new Vector2(0.80f, 0.560f), Color.white);
+            tableRow = new GameObject("TableRow");
+            tableRow.transform.SetParent(panel.transform, false);
+            Place(tableRow.transform, new Vector2(0.20f, 0.300f), new Vector2(0.80f, 0.505f));
 
             // Lobby rows: PLAY NOW (matchmake) over CREATE / code / JOIN
             matchBtn = MakeButton(panel.transform, "PLAY NOW",
