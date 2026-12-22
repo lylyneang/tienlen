@@ -17,7 +17,7 @@ namespace TienLen.Core
     // One document per room: rooms/{code}
     //   host    string  uid of the host
     //   status  string  waiting / playing / finished
-    //   players string  "uid:name;uid:name;..."  (bots: uid "bot_1".."bot_3")
+    //   players string  "uid:name;uid:name;..."  (the 1 bot: uid "bot_1")
     //   turn    int     seat index whose turn it is
     //   version int     bumped on every write; clients re-check it before
     //                   writing so a stale client does not overwrite a move
@@ -25,10 +25,12 @@ namespace TienLen.Core
     //   updatedAt timestamp
     // Clients poll the room every 2 seconds. The host client also plays
     // the bot seats (Pro Plus AI, same ChoosePlayPro as offline).
-    // On entering a waiting table the host waits
-    // 5 seconds for real humans first; only then do bots fill the
-    // empty seats (4 humans seated starts at once). A human who
-    // joins mid-game replaces a bot seat at once (keeps that hand);
+    // ONE BOT ONLY (Neang 2026-12-22): a table seats at most 1 bot.
+    // On entering a waiting table the host waits 5 seconds for real
+    // humans, then adds that single bot; the other seats keep
+    // waiting for real humans, so a game starts at 3 humans + 1 bot
+    // (or 4 humans, no bot). A human who joins mid-game replaces
+    // the bot seat at once (bot leaves, human keeps that hand);
     // only if every bot already finished are they queued for the
     // next game, which the host starts automatically a few seconds
     // after the previous one ends. If the host leaves, host duty
@@ -42,7 +44,8 @@ namespace TienLen.Core
     // Tap Online -> join the first room with a free human slot (seat
     // while waiting, otherwise queue to replace a bot next game); if
     // every existing room is full of humans, the next room is created
-    // automatically and bots fill it. Friend rooms by code still work.
+    // automatically and waits for real players (1 bot max).
+    // Friend rooms by code still work.
     // 10K room economy: entry 10,000. Human winner +30,000, human
     // loser -10,000 (floor 0), applied once locally via CoinWallet.
     // Every bot starts with its own 50,000 coins shown on its seat
@@ -255,6 +258,27 @@ namespace TienLen.Core
             {
                 return seat >= 0 && seat < Uids.Count && Uids[seat].StartsWith("bot_");
             }
+            // A human who left mid-game while the 1 bot seat was
+            // already taken: seat is skipped (never a 2nd bot) and
+            // a joining human may take it over.
+            public bool IsLeft(int seat)
+            {
+                return seat >= 0 && seat < Uids.Count && Uids[seat].StartsWith("left_");
+            }
+            public int HumanSeats()
+            {
+                int n = 0;
+                for (int i = 0; i < Uids.Count; i++)
+                    if (!IsBot(i) && !IsLeft(i)) n++;
+                return n;
+            }
+            public int ReplaceableSeats()
+            {
+                int n = 0;
+                for (int i = 0; i < Uids.Count; i++)
+                    if ((IsBot(i) || IsLeft(i)) && !Finished.Contains(i)) n++;
+                return n;
+            }
             // state = hand0|hand1|hand2|hand3 # table # last # passed # finished # first
             //         # boomChopper,boomOwner,boomAmount,boomId
             // a card id is Card.Strength (0..51); lists are comma separated.
@@ -400,6 +424,7 @@ namespace TienLen.Core
         static readonly string[] AvatarNames =
             { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
         public const int EntryCoins = 10000;
+        public const int MaxBots = 1; // Neang 2026-12-22: Bot មានតែ 1 នាក់
         public const int BotStartCoins = 50000;
         public const int HumanStartCoins = 100000; // starting balance; old profiles without coins
         public const int BoomBlack2Coins = 2000; // boom chops a single black 2
@@ -641,7 +666,7 @@ namespace TienLen.Core
         static void SettleBots(Room r, int winner)
         {
             int humans = 0;
-            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i)) humans++;
+            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i) && !r.IsLeft(i)) humans++;
             while (r.Profiles.Count < r.Uids.Count) r.Profiles.Add("");
             for (int i = 0; i < r.Uids.Count; i++)
             {
@@ -689,7 +714,7 @@ namespace TienLen.Core
             }
             if (winner < 0) return -1;
             int humans = 0;
-            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i)) humans++;
+            for (int i = 0; i < r.Uids.Count; i++) if (!r.IsBot(i) && !r.IsLeft(i)) humans++;
             int share = InstantWinCoinsPerHuman * humans / 3;
             while (r.Profiles.Count < r.Uids.Count) r.Profiles.Add("");
             int paidTotal = 0;
@@ -964,9 +989,9 @@ namespace TienLen.Core
                 if (saved)
                 {
                     room = r2; selected.Clear();
-                    SetMessage("Room " + code + " created. Waiting 5 seconds for real players... Share the code: " + code);
+                    SetMessage("Room " + code + " created. Waiting for real players (1 bot only)... Share the code: " + code);
                     busy = false; RefreshUI();
-                    MaybeDriveRoom(); // 5s human wait, then bots fill
+                    MaybeDriveRoom(); // 5s human wait, then 1 bot max
                     yield break;
                 }
                 else SetMessage("Could not create room. Check internet and try again.");
@@ -996,16 +1021,16 @@ namespace TienLen.Core
                     { SetMessage("Could not matchmake. Check internet and try again."); busy = false; RefreshUI(); yield break; }
                     if (r == null)
                     {
-                        // No room yet: create the next room, bots fill it.
+                        // No room yet: create the next room, wait for humans.
                         var r2 = new Room { Code = code, Host = MyUid, Status = "waiting", Turn = 0, Version = 1 };
                         r2.Uids.Add(MyUid); r2.Names.Add(MyName()); r2.Profiles.Add(MyProfile()); r2.BuildPlayersRaw();
                         bool created = false;
                         yield return Patch(r2, s2 => created = s2, true);
                         if (!created) continue; // someone created it first: re-read
                         room = r2; selected.Clear();
-                        SetMessage("New room " + code + " created. Waiting 5 seconds for real players...");
+                        SetMessage("New room " + code + " created. Waiting for real players (1 bot only)...");
                         busy = false; RefreshUI();
-                        MaybeDriveRoom(); // 5s human wait, then bots fill
+                        MaybeDriveRoom(); // 5s human wait, then 1 bot max
                         yield break;
                     }
                     if (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid))
@@ -1028,10 +1053,12 @@ namespace TienLen.Core
                         busy = false; RefreshUI(); MaybeDriveRoom();
                         yield break;
                     }
-                    if (r.Status != "waiting" && r.BotSeats() > 0)
+                    if (r.Status != "waiting" && r.BotSeats() > MaxBots)
+                        break; // legacy 3-bot room: roll to next room
+                    if (r.Status != "waiting" && r.ReplaceableSeats() > 0)
                     {
                         // Bot leaves its seat for this human now.
-                        if (ReplaceBotSeat(r) < 0) break; // bots all finished: next room
+                        if (ReplaceBotSeat(r) < 0) break; // bot finished: next room
                         bool saved = false;
                         yield return Patch(r, s2 => saved = s2);
                         if (!saved) continue; // raced: re-read same room
@@ -1075,15 +1102,15 @@ namespace TienLen.Core
             }
             if (r.Status != "waiting")
             {
-                // Bot leaves its seat for this human at once (up to
-                // 4 humans, each replaces one bot). Only if every
-                // bot already finished do we queue for next game.
-                if (r.BotSeats() == 0)
+                // Bot leaves its seat for this human at once (the
+                // table then has 4 humans, no bot). Only if the bot
+                // already finished do we queue for next game.
+                if (r.ReplaceableSeats() == 0 && r.BotSeats() == 0)
                 { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
                 bool tookSeat = ReplaceBotSeat(r) >= 0;
                 if (!tookSeat)
                 {
-                    if (r.QueueUids.Count >= r.BotSeats())
+                    if (r.QueueUids.Count >= Mathf.Max(1, r.BotSeats()))
                     { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
                     r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName()); r.QueueProfiles.Add(MyProfile());
                     r.BuildQueueRaw(); r.Version++;
@@ -1109,16 +1136,17 @@ namespace TienLen.Core
             busy = false; RefreshUI();
         }
 
-        // A real human joining a running game takes a bot's seat at
-        // once (bot leaves, human keeps that seat's hand). Up to
-        // 4 humans total: each new human replaces one more bot.
-        // Returns seat taken, or -1 if no replaceable bot (all
-        // humans, or every bot already finished this game).
+        // A real human joining a running game takes the bot's seat
+        // at once (bot leaves, human keeps that seat's hand), so
+        // the table becomes 4 humans. A left seat is second choice.
+        // Returns seat taken, or -1 if none replaceable.
         int ReplaceBotSeat(Room r)
         {
+            for (int pass = 0; pass < 2; pass++)
             for (int seat = 0; seat < r.Uids.Count; seat++)
             {
-                if (!r.IsBot(seat) || r.Finished.Contains(seat)) continue;
+                bool wanted = pass == 0 ? r.IsBot(seat) : r.IsLeft(seat);
+                if (!wanted || r.Finished.Contains(seat)) continue;
                 ApplyBoomWalletOnce(r, -1); // old boom was the bot's, not mine
                 r.Uids[seat] = MyUid; r.Names[seat] = MyName();
                 while (r.Profiles.Count <= seat) r.Profiles.Add("");
@@ -1139,13 +1167,28 @@ namespace TienLen.Core
             yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
             if (!ok || r == null || r.Status != "waiting")
             { SetMessage("Could not start. Try again."); busy = false; RefreshUI(); yield break; }
-            // Bots fill the empty seats up to 4.
-            int botNo = 1;
-            while (r.Uids.Count < 4)
+            // ONE BOT ONLY: trim any legacy extra bots, add the
+            // single bot if there is room, and keep waiting for
+            // real humans until the table is full (3H+1B or 4H).
+            for (int i = r.Uids.Count - 1; i >= 0 && r.BotSeats() > MaxBots; i--)
+                if (r.IsBot(i)) RemoveSeat(r, i);
+            if (r.BotSeats() < MaxBots && r.Uids.Count < 4)
             {
-                r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); r.Profiles.Add(BotProfile(botNo)); botNo++;
+                r.Uids.Add("bot_1"); r.Names.Add("Bot 1");
+                r.Profiles.Add(BotProfile(1));
             }
             r.BuildPlayersRaw();
+            if (r.Uids.Count < 4)
+            {
+                r.Version++;
+                bool wSaved = false;
+                yield return Patch(r, s2 => wSaved = s2);
+                if (wSaved) room = r;
+                SetMessage("Waiting for real players... " + r.HumanSeats()
+                    + " human(s) + 1 bot (" + r.Uids.Count + "/4). Share the code: " + r.Code);
+                busy = false; RefreshUI();
+                yield break;
+            }
             r.Hands = Deck.Deal(new System.Random());
             r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
             r.BoomChopper = -1; r.BoomOwner = -1; r.BoomAmount = 0; r.BoomId = 0;
@@ -1158,7 +1201,7 @@ namespace TienLen.Core
             r.Version++;
             bool saved = false;
             yield return Patch(r, s => saved = s);
-            if (saved) { ApplyRoom(r); if (instantWinner < 0) SetMessage("Game started - bots fill the empty seats. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
+            if (saved) { ApplyRoom(r); if (instantWinner < 0) SetMessage("Game started - " + r.HumanSeats() + " human(s) + " + r.BotSeats() + " bot. " + r.Names[r.Turn] + " starts (3 of Spades)."); }
             else SetMessage("Could not start. Try again.");
             busy = false; RefreshUI(); MaybeScheduleBot();
         }
@@ -1194,7 +1237,7 @@ namespace TienLen.Core
                     // does the room close.
                     int newHostSeat = -1;
                     for (int i = 0; i < r.Uids.Count; i++)
-                        if (i != seat && !r.IsBot(i)) { newHostSeat = i; break; }
+                        if (i != seat && !r.IsBot(i) && !r.IsLeft(i)) { newHostSeat = i; break; }
                     if (newHostSeat < 0 && r.QueueUids.Count > 0)
                     {
                         // A queued human becomes host + takes a bot seat
@@ -1246,7 +1289,7 @@ namespace TienLen.Core
                 bool stillSeated = chk.Uids.Contains(MyUid) || chk.QueueUids.Contains(MyUid);
                 bool closedAlone = chk.Status == "finished" && chk.Host == MyUid
                     && chk.QueueUids.Count == 0
-                    && !chk.Uids.Exists(u => u != MyUid && !u.StartsWith("bot"));
+                    && !chk.Uids.Exists(u => u != MyUid && !u.StartsWith("bot") && !u.StartsWith("left_"));
                 if (!stillSeated || closedAlone) break;
             }
             else if (attempt == 2) break;
@@ -1264,10 +1307,19 @@ namespace TienLen.Core
             }
         }
 
-        // A bot takes over a seat (leaver / dead host), keeping its hand.
+        // A leaver / dead host seat: the single bot takes it over
+        // only if no bot is seated yet; otherwise the seat is
+        // marked left and skipped - never a 2nd bot.
         static void BotTakeoverSeat(Room r, int seat)
         {
-            r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1..3
+            if (r.BotSeats() >= MaxBots)
+            {
+                r.Uids[seat] = "left_seat" + seat;
+                r.Names[seat] = Sanitize(r.Names[seat]) + " (Left)";
+                r.BuildPlayersRaw();
+                return;
+            }
+            r.Uids[seat] = "bot_seat" + seat; // unique, never clashes with bot_1
             r.Names[seat] = Sanitize(r.Names[seat]) + " (Bot)";
             while (r.Profiles.Count <= seat) r.Profiles.Add("");
             r.Profiles[seat] = BotProfile(seat + 4);
@@ -1428,14 +1480,16 @@ namespace TienLen.Core
             for (int i = 1; i <= 4; i++)
             {
                 int s = (from + i) % 4;
+                if (s < r.Uids.Count && r.IsLeft(s)) continue;
                 if (!r.Passed.Contains(s) && !r.Finished.Contains(s)) return s;
             }
             return -1;
         }
 
-        // Host drives the room so nobody ever waits on an empty table:
-        // waiting -> 5s for real humans, then bots fill; finished -> next
-        // few seconds with queued humans replacing bot seats.
+        // Host drives the room: waiting -> 5s for real humans, then
+        // the single bot sits and the other seats keep waiting for
+        // real humans until full; finished -> queued human replaces
+        // the bot, extra legacy bots are trimmed, wait if not full.
         void MaybeDriveRoom()
         {
             if (exitRequested) return; // leaving after this game, no restart
@@ -1449,19 +1503,31 @@ namespace TienLen.Core
         {
             if (room != null && room.Status == "waiting")
             {
-                // Wait 5 seconds for real humans to join the table.
-                // PollLoop keeps `room` fresh, so 4 humans seated
-                // starts immediately; otherwise bots fill the rest.
+                // Wait 5 seconds for real humans, add the ONE bot,
+                // then keep waiting: other seats are for real
+                // humans only. PollLoop keeps `room` fresh; a full
+                // table (3 humans + 1 bot, or 4 humans) starts.
                 float left = delay;
-                while (left > 0f)
+                bool botStepDone = room.BotSeats() >= MaxBots;
+                while (room != null && IsHost && room.Status == "waiting"
+                       && room.Uids.Count < 4)
                 {
-                    if (room == null || !IsHost || room.Status != "waiting") break;
-                    if (room.Uids.Count >= 4) break;
-                    SetMessage("Waiting for real players... " +
-                        Mathf.CeilToInt(left) + "s (" + room.Uids.Count + "/4)");
-                    float step = Mathf.Min(0.5f, left);
-                    yield return new WaitForSeconds(step);
-                    left -= step;
+                    if (exitRequested) break;
+                    if (panel == null || !panel.activeSelf) break;
+                    SetMessage("Waiting for real players... "
+                        + (left > 0f && !botStepDone
+                            ? Mathf.CeilToInt(left) + "s, then 1 bot. " : "")
+                        + room.HumanSeats() + " human(s) + "
+                        + room.BotSeats() + " bot (" + room.Uids.Count
+                        + "/4). Share the code: " + room.Code);
+                    if (left <= 0f && !botStepDone && !busy)
+                    {
+                        botStepDone = true;
+                        yield return StartCo(); // adds the 1 bot, keeps waiting
+                        continue;
+                    }
+                    yield return new WaitForSeconds(0.5f);
+                    left -= 0.5f;
                 }
             }
             else yield return new WaitForSeconds(delay);
@@ -1469,7 +1535,8 @@ namespace TienLen.Core
             if (exitRequested) yield break;
             if (room == null || busy || !IsHost) yield break;
             if (panel == null || !panel.activeSelf) yield break;
-            if (room.Status == "waiting") yield return StartCo();
+            if (room.Status == "waiting" && room.Uids.Count >= 4)
+                yield return StartCo();
             else if (room.Status == "finished" && room.Finished.Count > 0)
                 yield return RestartCo();
         }
@@ -1489,11 +1556,11 @@ namespace TienLen.Core
             string prevWinnerUid = prevWinnerSeat >= 0 && prevWinnerSeat < r.Uids.Count
                 ? r.Uids[prevWinnerSeat] : "";
             bool prevInstant = r.InstantKind > 0;
-            // Queued humans replace bot seats, in queue order.
+            // Queued humans replace the bot (bot leaves), in order.
             int replaced = 0;
             for (int s = 0; s < r.Uids.Count && r.QueueUids.Count > 0; s++)
             {
-                if (!r.IsBot(s)) continue;
+                if (!r.IsBot(s) && !r.IsLeft(s)) continue;
                 r.Uids[s] = r.QueueUids[0]; r.Names[s] = r.QueueNames[0];
                 while (r.Profiles.Count <= s) r.Profiles.Add("");
                 r.Profiles[s] = r.QueueProfiles.Count > 0 ? r.QueueProfiles[0] : "";
@@ -1501,11 +1568,41 @@ namespace TienLen.Core
                 if (r.QueueProfiles.Count > 0) r.QueueProfiles.RemoveAt(0);
                 replaced++;
             }
-            // Any seat still empty (should not happen) gets a bot.
-            int botNo = 1;
-            while (r.Uids.Count < 4)
-            { r.Uids.Add("bot_" + botNo); r.Names.Add("Bot " + botNo); r.Profiles.Add(BotProfile(botNo)); botNo++; }
+            // ONE BOT ONLY: drop left seats and legacy extra bots.
+            // If the table is not full, go back to waiting for real
+            // humans (the single bot stays seated).
+            for (int i = r.Uids.Count - 1; i >= 0; i--)
+                if (r.IsLeft(i)) RemoveSeat(r, i);
+            for (int i = r.Uids.Count - 1; i >= 0 && r.BotSeats() > MaxBots; i--)
+                if (r.IsBot(i)) RemoveSeat(r, i);
+            if (r.BotSeats() < MaxBots && r.Uids.Count < 4 && r.HumanSeats() > 0)
+            {
+                r.Uids.Add("bot_1"); r.Names.Add("Bot 1");
+                r.Profiles.Add(BotProfile(1));
+            }
             r.BuildPlayersRaw(); r.BuildQueueRaw();
+            if (r.Uids.Count < 4)
+            {
+                r.Status = "waiting";
+                r.Hands = new List<List<Card>>();
+                r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
+                r.BoomChopper = -1; r.BoomOwner = -1; r.BoomAmount = 0; r.BoomId = 0;
+                r.InstantKind = 0; r.InstantAmount = 0; r.InstantShare = 0;
+                r.FirstTurn = true; r.Turn = 0; r.LastPlayer = 0;
+                r.Version++;
+                bool wSaved = false;
+                yield return Patch(r, s2 => wSaved = s2);
+                busy = false;
+                if (wSaved)
+                {
+                    selected.Clear(); ApplyRoom(r);
+                    SetMessage("Waiting for real players... " + r.HumanSeats()
+                        + " human(s) + " + r.BotSeats() + " bot ("
+                        + r.Uids.Count + "/4). Share the code: " + r.Code);
+                }
+                RefreshUI(); MaybeDriveRoom();
+                yield break;
+            }
             r.Hands = Deck.Deal(new System.Random());
             r.Table = new List<Card>(); r.Passed.Clear(); r.Finished.Clear();
             r.BoomChopper = -1; r.BoomOwner = -1; r.BoomAmount = 0; r.BoomId = 0;
@@ -1523,8 +1620,8 @@ namespace TienLen.Core
                 selected.Clear(); ApplyRoom(r);
                 if (instantWinner < 0) SetMessage("Next game - "
                     + (replaced > 0
-                        ? replaced + " human(s) replaced bot seat(s). "
-                        : "bots keep playing until a human joins. ")
+                        ? replaced + " human(s) replaced the bot. "
+                        : "1 bot plays until a human joins. ")
                     + r.Names[r.Turn]
                     + (mustPlayThree ? " starts (3 of Spades)." : " won and leads."));
             }
@@ -1536,7 +1633,7 @@ namespace TienLen.Core
         {
             if (botScheduled || room == null) return;
             if (!IsHost || room.Status != "playing") return;
-            if (!room.IsBot(room.Turn)) return;
+            if (!room.IsBot(room.Turn) && !room.IsLeft(room.Turn)) return;
             botScheduled = true;
             StartCoroutine(BotCo(room.Version));
         }
@@ -1546,9 +1643,17 @@ namespace TienLen.Core
             botScheduled = false;
             if (room == null || !IsHost || room.Status != "playing") yield break;
             if (busy) { MaybeScheduleBot(); yield break; } // retry, never drop the bot turn
-            if (room.Version != versionAtSchedule || !room.IsBot(room.Turn))
+            if (room.Version != versionAtSchedule
+                || (!room.IsBot(room.Turn) && !room.IsLeft(room.Turn)))
             { MaybeScheduleBot(); yield break; }
             int seat = room.Turn;
+            if (room.IsLeft(seat))
+            {
+                // Left seat is skipped, never played by a 2nd bot.
+                if (room.Table.Count > 0) yield return PassCo(seat, false);
+                else yield return SkipLeftCo(seat);
+                yield break;
+            }
             if (seat >= room.Hands.Count || room.Hands[seat].Count == 0)
             {
                 // Corrupt/empty bot hand: pass if possible so the
@@ -1588,6 +1693,62 @@ namespace TienLen.Core
             }
         }
 
+        IEnumerator SkipLeftCo(int seat)
+        {
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            if (ok && r != null && r.Status == "playing" && r.Turn == seat
+                && r.IsLeft(seat))
+            {
+                r.Table = new List<Card>(); r.Passed.Clear();
+                int nxt = NextSeat(r, seat);
+                if (nxt >= 0) { r.Turn = nxt; r.LastPlayer = nxt; }
+                r.Version++;
+                bool saved = false;
+                yield return Patch(r, s2 => saved = s2);
+                if (saved) ApplyRoom(r);
+            }
+            busy = false; RefreshUI(); MaybeScheduleBot();
+        }
+
+        // Legacy room from before the 1-bot rule, host seated and
+        // game running: extra bots become left (skipped) seats so
+        // the table never shows more than 1 bot.
+        bool trimScheduled = false;
+        void MaybeTrimLegacyBots()
+        {
+            if (trimScheduled || busy || room == null || !IsHost) return;
+            if (room.Status != "playing" || room.BotSeats() <= MaxBots) return;
+            trimScheduled = true;
+            StartCoroutine(TrimLegacyBotsCo());
+        }
+        IEnumerator TrimLegacyBotsCo()
+        {
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(room.Code, (x, success) => { r = x; ok = success; });
+            trimScheduled = false;
+            if (ok && r != null && r.Status == "playing" && r.BotSeats() > MaxBots)
+            {
+                int kept = 0;
+                for (int i = 0; i < r.Uids.Count; i++)
+                {
+                    if (!r.IsBot(i)) continue;
+                    if (kept < MaxBots) { kept++; continue; }
+                    r.Uids[i] = "left_seat" + i;
+                    r.Names[i] = Sanitize(r.Names[i]) + " (Left)";
+                }
+                r.BuildPlayersRaw(); r.Version++;
+                bool saved = false;
+                yield return Patch(r, s2 => saved = s2);
+                if (saved) ApplyRoom(r);
+            }
+            busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
+        }
+
         // ---------------- applying snapshots ----------------
         IEnumerator FetchAndApply(string code, bool loud)
         {
@@ -1603,6 +1764,7 @@ namespace TienLen.Core
             }
             if (room == null || r.Version != room.Version) ApplyRoom(r);
             RefreshUI();
+            MaybeTrimLegacyBots();
             MaybeScheduleBot(); MaybeDriveRoom();
             MaybeClaimHost();
         }
@@ -1627,9 +1789,10 @@ namespace TienLen.Core
             if (claimScheduled || busy || room == null || IsHost) return;
             if (MySeat < 0) return; // seated humans only
             bool hostWorkOverdue =
-                room.Status == "waiting" ||
+                (room.Status == "waiting"
+                    && (room.Uids.Count >= 4 || room.BotSeats() == 0)) ||
                 (room.Status == "finished" && room.Finished.Count > 0) ||
-                (room.Status == "playing" && room.IsBot(room.Turn));
+                (room.Status == "playing" && (room.IsBot(room.Turn) || room.IsLeft(room.Turn)));
             if (!hostWorkOverdue) return;
             if (SecondsSinceUpdate(room) < 30) return;
             claimScheduled = true;
@@ -1646,9 +1809,10 @@ namespace TienLen.Core
                 SecondsSinceUpdate(r) < 30)
             { busy = false; if (r != null) { ApplyRoom(r); RefreshUI(); } yield break; }
             bool stillOverdue =
-                r.Status == "waiting" ||
+                (r.Status == "waiting"
+                    && (r.Uids.Count >= 4 || r.BotSeats() == 0)) ||
                 (r.Status == "finished" && r.Finished.Count > 0) ||
-                (r.Status == "playing" && r.IsBot(r.Turn));
+                (r.Status == "playing" && (r.IsBot(r.Turn) || r.IsLeft(r.Turn)));
             if (!stillOverdue)
             { busy = false; ApplyRoom(r); RefreshUI(); yield break; }
             int oldHostSeat = r.Uids.IndexOf(r.Host);
@@ -1665,7 +1829,7 @@ namespace TienLen.Core
             if (saved)
             {
                 ApplyRoom(r);
-                SetMessage("Host disconnected - you are the new host. Bots keep playing.");
+                SetMessage("Host disconnected - you are the new host.");
                 RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
             }
             else if (room != null)
@@ -1700,8 +1864,8 @@ namespace TienLen.Core
                                : r.Names[winner] + " wins the game!" +
                                (seat >= 0 ? (winner == seat ? "  +30,000 coins" : "  -10,000 coins") : "") +
                                (r.QueueUids.Count > 0
-                                   ? "  Next game in a few seconds - queued human(s) replace bot(s)."
-                                   : "  Next game in a few seconds - bots keep playing."));
+                                   ? "  Next game in a few seconds - queued human replaces the bot."
+                                   : "  Next game soon - 1 bot only, waiting for real players if needed."));
                     if (seat >= 0) RecordOnce(r, winner == seat);
                     if (seat >= 0) AwardOnce(r, winner == seat, instant);
                     if (exitRequested && !exitLeaving) StartCoroutine(ExitAfterGameCo());
@@ -1718,13 +1882,13 @@ namespace TienLen.Core
             }
             else if (seat < 0 && r.QueueUids.Contains(MyUid))
             {
-                SetMessage("Bots are playing - you replace a bot at the next game. Please wait for this game to finish.");
+                SetMessage("Game is playing - you replace the bot at the next game. Please wait for this game to finish.");
             }
             else if (r.Status == "waiting")
             {
-                SetMessage(IsHost
-                    ? "Room " + r.Code + " - starting now, bots fill empty seats. Share the code."
-                    : "Room " + r.Code + " - game starting, bots fill empty seats.");
+                SetMessage("Room " + r.Code + " - waiting for real players: "
+                    + r.HumanSeats() + " human(s) + " + r.BotSeats()
+                    + " bot (" + r.Uids.Count + "/4). Share the code.");
             }
             if (IsStale(r) && r.Status != "finished")
                 message += "\nRoom looks stale (no move for 10+ min). Host may be offline - Exit and make a new room if stuck.";
@@ -1910,7 +2074,7 @@ namespace TienLen.Core
             if (!inRoom)
             {
                 playersText.text = "";
-                tableText.text = "10K room: win +30,000, lose -10,000. Instant win at deal (6 pairs or 2222): +15,000 x humans. Boom chops a 2: black +2,000, red +4,000; pair 2,2: black+black +3,000, mixed +4,000, red+red +5,000. Bots have 50,000 coins each.";
+                tableText.text = "10K room: win +30,000, lose -10,000. Instant win at deal (6 pairs or 2222): +15,000 x humans. Boom chops a 2: black +2,000, red +4,000; pair 2,2: black+black +3,000, mixed +4,000, red+red +5,000. Only 1 bot at the table (50,000 coins); other seats wait for real players, and a joining human takes the bot seat.";
             }
             else
             {
@@ -1922,7 +2086,7 @@ namespace TienLen.Core
                       .Append(room.Uids.Count).Append(" / 4");
                 playersText.text = sb.ToString();
 
-                if (room.Status == "waiting") tableText.text = "Starting - bots fill the empty seats...";
+                if (room.Status == "waiting") tableText.text = "Waiting for real players - 1 bot only, other seats for humans.";
                 else if (room.Status == "finished")
                     tableText.text = room.Finished.Count > 0
                         ? (room.InstantKind > 0
