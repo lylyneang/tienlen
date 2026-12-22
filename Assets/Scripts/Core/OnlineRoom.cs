@@ -913,13 +913,21 @@ namespace TienLen.Core
         {
             exitLeaving = true;
             yield return new WaitForSeconds(1.5f); // see the result first
+            // Wait out any in-flight request instead of closing the
+            // panel with our seat still on the server (audit
+            // 2026-12-22: busy here left a ghost seat).
+            float waited = 0f;
+            while (busy && waited < 30f)
+            {
+                yield return new WaitForSeconds(0.25f);
+                waited += 0.25f;
+            }
             exitLeaving = false;
             if (!exitRequested || room == null || room.Status != "finished")
                 yield break;
             exitRequested = false;
             exitAfterLeave = true;
-            if (!busy) StartCoroutine(LeaveCo());
-            else { panel.SetActive(false); suppressAutoMatch = false; }
+            StartCoroutine(LeaveCo());
         }
         bool ReadyToPlayOnline()
         {
@@ -1160,6 +1168,10 @@ namespace TienLen.Core
             busy = true;
             string code = room.Code;
             yield return FirebaseServer.EnsureFreshToken();
+            // Retry until the server confirms our seat is gone, so a
+            // failed patch cannot leave a ghost seat (audit 2026-12-22).
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
             Room r = null; bool ok = false;
             yield return Fetch(code, (x, success) => { r = x; ok = success; });
             if (ok && r != null)
@@ -1213,13 +1225,31 @@ namespace TienLen.Core
                     r.BuildPlayersRaw(); r.Version++;
                     bool s2 = false; yield return Patch(r, s => s2 = s);
                 }
-                else if (seat >= 0 && r.Status == "playing")
+                else if (seat >= 0 && (r.Status == "playing" || r.Status == "finished"))
                 {
                     // A bot takes over my seat so the game can continue.
+                    // "finished" too (audit 2026-12-22): auto-exit after
+                    // game end left a non-host seat on the server and
+                    // the next game stalled on the departed human.
                     BotTakeoverSeat(r, seat);
                     r.Version++;
                     bool s3 = false; yield return Patch(r, s => s3 = s);
                 }
+            }
+            // Read back: only stop retrying when our UID is off the
+            // server, or the room closed with us alone as host.
+            Room chk = null; bool chkOk = false;
+            yield return Fetch(code, (x, success) => { chk = x; chkOk = success; });
+            if (chkOk && chk != null)
+            {
+                bool stillSeated = chk.Uids.Contains(MyUid) || chk.QueueUids.Contains(MyUid);
+                bool closedAlone = chk.Status == "finished" && chk.Host == MyUid
+                    && chk.QueueUids.Count == 0
+                    && !chk.Uids.Exists(u => u != MyUid && !u.StartsWith("bot"));
+                if (!stillSeated || closedAlone) break;
+            }
+            else if (attempt == 2) break;
+            yield return new WaitForSeconds(1f);
             }
             room = null; selected.Clear(); suppressAutoMatch = true;
             SetMessage("You left the room. Tap PLAY NOW, create a room, or join with a code.");
