@@ -1035,14 +1035,14 @@ namespace TienLen.Core
                         yield break;
                     }
                     bool roomClosed = r.Status == "finished" && r.Finished.Count == 0;
-                    if (!roomClosed && (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid)))
+                    bool hostGone = IsStale(r) || roomClosed;
+                    if (hostGone) break; // abandoned room: roll to next (even if we hold an old seat)
+                    if (r.Uids.Contains(MyUid) || r.QueueUids.Contains(MyUid))
                     {
                         room = r; selected.Clear(); ApplyRoom(r);
                         busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
                         yield break;
                     }
-                    bool hostGone = IsStale(r) || roomClosed;
-                    if (hostGone) break; // abandoned room: roll to next
                     if (r.Status == "waiting" && r.Uids.Count < 4)
                     {
                         r.Uids.Add(MyUid); r.Names.Add(MyName()); r.Profiles.Add(MyProfile());
