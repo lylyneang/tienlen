@@ -1605,9 +1605,9 @@ namespace TienLen.Core
         }
 
         // Host drives the room: waiting -> 5s for real humans, then
-        // the single bot sits and the other seats keep waiting for
-        // real humans until full; finished -> queued human replaces
-        // the bot, extra legacy bots are trimmed, wait if not full.
+        // the single bot sits and the game starts (no full 4 needed);
+        // finished -> queued humans take empty seats / replace the
+        // bot, extra legacy bots are trimmed, next game starts.
         void MaybeDriveRoom()
         {
             if (exitRequested) return; // leaving after this game, no restart
@@ -1626,21 +1626,22 @@ namespace TienLen.Core
                 // a full 4 (1 human + 1 bot is enough). A full
                 // table of 4 humans starts at once, no bot.
                 float left = delay;
-                bool botStepDone = room.BotSeats() >= MaxBots;
+                bool startStepDone = false; // always start after the 5s wait,
+                // even if the bot was already seated (rejoined room)
                 while (room != null && IsHost && room.Status == "waiting"
                        && room.Uids.Count < 4)
                 {
                     if (exitRequested) break;
                     if (panel == null || !panel.activeSelf) break;
                     SetMessage("Waiting for real players... "
-                        + (left > 0f && !botStepDone
-                            ? Mathf.CeilToInt(left) + "s, then 1 bot. " : "")
+                        + (left > 0f && !startStepDone
+                            ? Mathf.CeilToInt(left) + "s, then start. " : "")
                         + room.HumanSeats() + " human(s) + "
                         + room.BotSeats() + " bot (" + room.Uids.Count
                         + "/4). Share the code: " + room.Code);
-                    if (left <= 0f && !botStepDone && !busy)
+                    if (left <= 0f && !startStepDone && !busy)
                     {
-                        botStepDone = true;
+                        startStepDone = true;
                         yield return StartCo(); // adds the 1 bot and starts
                         continue;
                     }
