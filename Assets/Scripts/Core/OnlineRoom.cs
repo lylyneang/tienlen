@@ -2260,10 +2260,14 @@ namespace TienLen.Core
                         sMax + new Vector2(0.0025f, 0.004f));
                     // Trim must hide with its card (it used to stay
                     // behind as a gold row when no room was open).
-                    seatTrims[seat].SetActive(room != null);
+                    seatTrims[seat].SetActive(room != null
+                        && (seated || room.Status == "waiting"));
                 }
                 LayoutSeatCard(seat, rel);
-                seatCards[seat].SetActive(room != null);
+                // Empty seats show "Waiting..." only while waiting;
+                // in a 2-3 player game they stay off the table.
+                seatCards[seat].SetActive(room != null
+                    && (seated || room.Status == "waiting"));
                 if (!seated)
                 {
                     seatAvatar[seat].sprite = null; seatFlag[seat].sprite = null;
