@@ -39,8 +39,15 @@ namespace TienLen.Core
     // the game continues. If the host vanishes (disconnect / panel
     // closed) while a bot turn, the 5s start, or the next-game
     // restart is overdue by 30s+, another seated human claims host
-    // duty the same way. A human who disconnects on their own turn
-    // still stalls the table (no turn timer yet - on hold).
+    // duty the same way. TURN TIMER (Neang 2026-12-25): every human
+    // turn lasts 10 seconds, counted from the room's updatedAt (the
+    // last move write) with a visible countdown. On timeout the
+    // seat auto-PASSes, or auto-plays its lowest card when leading
+    // (3 of Spades on the first turn), so a disconnected / idle
+    // human can no longer stall the table. The host (or the player
+    // themself) enforces at 10s; any other seated/queued human
+    // enforces at 13s if the host failed to. Bot turns are exempt
+    // (host plays them in ~1s; dead host is claimed after 15s).
     // Matchmaking: deterministic public rooms MM0001, MM0002, ...
     // Tap Online -> join the first room with a free human slot (seat
     // while waiting, otherwise queue to replace a bot next game); if
@@ -372,7 +379,8 @@ namespace TienLen.Core
 
         GameObject panel, handRow, tableRow;
         string tableSig = "";
-        Text titleText, statusText, playersText, tableText;
+        Text titleText, statusText, playersText, tableText, timerText;
+        GameObject timerPill;
         // Seat profile cards (avatar + flag + name + W-L), one per seat.
         readonly GameObject[] seatCards = new GameObject[4];
         readonly GameObject[] seatTrims = new GameObject[4];
@@ -426,6 +434,7 @@ namespace TienLen.Core
             { "you", "av1", "av2", "av3", "av4", "av5", "av6", "av7", "av8" };
         public const int EntryCoins = 10000;
         public const int MaxBots = 1; // Neang 2026-12-22: Bot មានតែ 1 នាក់
+        public const float TurnSeconds = 10f; // Neang 2026-12-25: 10s per human turn
         public const int BotStartCoins = 50000;
         public const int HumanStartCoins = 100000; // starting balance; old profiles without coins
         public const int BoomBlack2Coins = 2000; // boom chops a single black 2
@@ -879,6 +888,90 @@ namespace TienLen.Core
             RefreshUI();
         }
         void Start() { StartCoroutine(PollLoop()); }
+
+        // 10-second turn timer: countdown pill + timeout enforcement.
+        // Runs every frame while the panel is open; cheap checks only,
+        // the actual auto-move goes through TimeoutCo (3s cooldown
+        // between attempts so a dead network is not hammered).
+        bool timeoutScheduled = false;
+        float lastTimeoutTry = -99f;
+        void Update()
+        {
+            bool show = panel != null && panel.activeSelf && room != null
+                && room.Status == "playing"
+                && room.Turn >= 0 && room.Turn < room.Uids.Count
+                && !room.IsBot(room.Turn) && !room.IsLeft(room.Turn);
+            if (timerText != null)
+            {
+                if (timerPill != null) timerPill.SetActive(show);
+                timerText.gameObject.SetActive(show);
+                if (show)
+                {
+                    double left = TurnSeconds - SecondsSinceUpdate(room);
+                    int secs = Mathf.Clamp(Mathf.CeilToInt((float)left),
+                        0, (int)TurnSeconds);
+                    timerText.text = secs + "s";
+                    timerText.color = secs <= 3
+                        ? new Color(1f, 0.35f, 0.30f)
+                        : new Color(0.95f, 0.76f, 0.22f);
+                }
+            }
+            if (show) MaybeTurnTimeout();
+        }
+        void MaybeTurnTimeout()
+        {
+            if (timeoutScheduled || busy || room == null
+                || room.Status != "playing") return;
+            int seat = room.Turn;
+            if (seat < 0 || seat >= room.Uids.Count
+                || room.IsBot(seat) || room.IsLeft(seat)) return;
+            if (MySeat < 0 && !room.QueueUids.Contains(MyUid)) return;
+            // Host / the player themself enforces at 10s; anyone else
+            // waits 3s more so two clients do not race the same move
+            // (the write precondition still lets only one win).
+            double limit = (IsHost || seat == MySeat)
+                ? TurnSeconds : TurnSeconds + 3;
+            if (SecondsSinceUpdate(room) < limit) return;
+            if (Time.time - lastTimeoutTry < 3f) return;
+            lastTimeoutTry = Time.time;
+            timeoutScheduled = true;
+            StartCoroutine(TimeoutCo(room.Code, room.Version, seat));
+        }
+        IEnumerator TimeoutCo(string code, int version, int seat)
+        {
+            busy = true;
+            yield return FirebaseServer.EnsureFreshToken();
+            Room r = null; bool ok = false;
+            yield return Fetch(code, (x, s) => { r = x; ok = s; });
+            timeoutScheduled = false;
+            busy = false;
+            if (!ok || r == null) yield break;
+            // Someone moved (or the turn changed) while we fetched:
+            // take the fresh snapshot and do nothing.
+            if (r.Version != version || r.Status != "playing"
+                || r.Turn != seat || r.IsBot(seat) || r.IsLeft(seat)
+                || SecondsSinceUpdate(r) < TurnSeconds)
+            { ApplyRoom(r); RefreshUI(); MaybeScheduleBot(); yield break; }
+            ApplyRoom(r); // sync snapshot for PassCo/PlayCo version check
+            string who = seat < r.Names.Count ? r.Names[seat] : "Player";
+            if (r.Table.Count > 0)
+            {
+                yield return PassCo(seat, false);
+                SetMessage(who + " ran out of time (10s) - auto PASS.");
+            }
+            else if (seat < r.Hands.Count && r.Hands[seat].Count > 0)
+            {
+                // Leading: must play. Lowest card, except the first
+                // turn must include the 3 of Spades.
+                Card pick = r.FirstTurn
+                    ? r.Hands[seat].FirstOrDefault(c => c.IsThreeOfSpades)
+                    : r.Hands[seat].OrderBy(c => c.Strength).First();
+                if (pick == null) yield break; // corrupt state, do not loop
+                yield return PlayCo(seat, new List<Card> { pick }, false);
+                SetMessage(who + " ran out of time (10s) - auto played lowest card.");
+            }
+            RefreshUI();
+        }
         // Poll only while the panel is open (finished too, so queued
         // humans and the host's next game are picked up). Note: the
         // host client plays the bots; if the host closes the panel
@@ -1779,8 +1872,11 @@ namespace TienLen.Core
         // work only the host does is overdue: bot turn, 5s start, or
         // next-game restart, with no room write for 30s+. A seated
         // human claims host duty; a bot takes the old host's seat.
-        // Not a turn timer: a human thinking on their own turn is
-        // never claimed/taken over here.
+        // A human on their own turn is never claimed/taken over
+        // here - the 10s turn timer auto-passes/plays them instead.
+        // Bot/left turns claim after 15s (host normally plays them
+        // in ~1s, and turn-timer writes must not reset this clock);
+        // waiting/finished host work claims after 30s.
         bool claimScheduled = false;
         void MaybeClaimHost()
         {
@@ -1792,7 +1888,7 @@ namespace TienLen.Core
                 (room.Status == "finished" && room.Finished.Count > 0) ||
                 (room.Status == "playing" && (room.IsBot(room.Turn) || room.IsLeft(room.Turn)));
             if (!hostWorkOverdue) return;
-            if (SecondsSinceUpdate(room) < 30) return;
+            if (SecondsSinceUpdate(room) < (room.Status == "playing" ? 15 : 30)) return;
             claimScheduled = true;
             StartCoroutine(ClaimHostCo(room.Code));
         }
@@ -1804,7 +1900,7 @@ namespace TienLen.Core
             yield return Fetch(code, (x, success) => { r = x; ok = success; });
             claimScheduled = false;
             if (!ok || r == null || r.Host == MyUid || !r.Uids.Contains(MyUid) ||
-                SecondsSinceUpdate(r) < 30)
+                SecondsSinceUpdate(r) < (r.Status == "playing" ? 15 : 30))
             { busy = false; if (r != null) { ApplyRoom(r); RefreshUI(); } yield break; }
             bool stillOverdue =
                 (r.Status == "waiting"
@@ -2457,6 +2553,19 @@ namespace TienLen.Core
             statusText = MakeText(panel.transform, "", 32,
                 new Vector2(0.24f, 0.605f), new Vector2(0.76f, 0.655f),
                 new Color(1f, 0.85f, 0.4f));
+            // 10s turn-timer countdown pill, right of the top seat
+            // card (x 0.435..0.565), clear of Settings (x 0.745+).
+            // Update() shows/hides it and ticks the seconds down.
+            timerPill = MakeImage(panel.transform,
+                new Color(0.05f, 0.08f, 0.12f, 0.92f),
+                new Vector2(0.585f, 0.785f), new Vector2(0.665f, 0.875f))
+                .gameObject;
+            timerPill.GetComponent<Image>().raycastTarget = false;
+            timerText = MakeText(panel.transform, "10s", 44,
+                new Vector2(0.585f, 0.785f), new Vector2(0.665f, 0.875f),
+                new Color(0.95f, 0.76f, 0.22f));
+            timerPill.SetActive(false);
+            timerText.gameObject.SetActive(false);
             // Seat profile cards around the oval table (left / top /
             // right opponents, local player bottom-left). Created at
             // their seat positions; RefreshSeatCards re-seats them
