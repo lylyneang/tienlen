@@ -1019,11 +1019,13 @@ namespace TienLen.Core
         // CLOSE / LEAVE buttons (Neang 2026-12-21).
         public void OnExit()
         {
-            // Mid-game: cannot leave at once (Neang 2026-12-21).
-            // Show the small "បានស្នើចាកចេញ" panel and leave
-            // automatically when this game ends. Tap Exit again
-            // to cancel the request.
-            if (room != null && room.Status == "playing")
+            // Mid-game SEATED player: cannot leave at once (Neang
+            // 2026-12-21). Show the small "បានស្នើចាកចេញ" panel
+            // and leave automatically when this game ends. Tap
+            // Exit again to cancel. A SPECTATOR (queued, not
+            // seated) exits immediately (Neang 2026-12-27:
+            // spectators can enter/exit immediately).
+            if (room != null && room.Status == "playing" && MySeat >= 0)
             {
                 exitRequested = !exitRequested;
                 RefreshUI();
@@ -1166,17 +1168,30 @@ namespace TienLen.Core
                     if (r.Status != "waiting" && r.BotSeats() > 0
                         && r.QueueUids.Count == 0)
                     {
-                        // Spectate this game; take the bot seat at
-                        // the next game (bot leaves then).
+                        // Enter immediately (Neang 2026-12-27):
+                        // replace the bot seat right now and play
+                        // its hand; no spectating wait.
+                        int seat = ReplaceBotSeat(r);
+                        if (seat < 0) break;
+                        bool saved = false;
+                        yield return Patch(r, s2 => saved = s2);
+                        if (!saved) continue; // raced: re-read same room
+                        room = r; selected.Clear(); ApplyRoom(r);
+                        busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
+                        yield break;
+                    }
+                    if (r.Status == "playing")
+                    {
+                        // No bot seat free: enter at once as a
+                        // visible spectator (panel on the table),
+                        // seated next game; Exit leaves at once.
                         r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName());
                         r.QueueProfiles.Add(MyProfile());
                         r.BuildQueueRaw(); r.Version++;
                         bool saved = false;
                         yield return Patch(r, s2 => saved = s2);
-                        if (!saved) continue; // raced: re-read same room
+                        if (!saved) continue;
                         room = r; selected.Clear(); ApplyRoom(r);
-                        SetMessage("Spectating room " + code
-                            + " - you join the next game (bot leaves then).");
                         busy = false; RefreshUI(); MaybeScheduleBot();
                         yield break;
                     }
@@ -1201,7 +1216,7 @@ namespace TienLen.Core
             if (r.QueueUids.Contains(MyUid))
             {
                 room = r; selected.Clear();
-                SetMessage("Spectating room " + code + " - you join the next game (bot leaves then).");
+                SetMessage("Spectating room " + code + " - you join the next game. Exit leaves at once.");
                 busy = false; RefreshUI(); yield break;
             }
             if (r.Uids.Contains(MyUid))
@@ -1215,10 +1230,23 @@ namespace TienLen.Core
             }
             if (r.Status != "waiting")
             {
-                // Spectate until this game ends, then take the bot
-                // seat for the next game (bot leaves then).
-                if (r.BotSeats() == 0 || r.QueueUids.Count > 0)
-                { SetMessage("Room is full of human players (4)."); busy = false; RefreshUI(); yield break; }
+                // Enter immediately (Neang 2026-12-27): replace
+                // the bot seat now if free; otherwise enter at
+                // once as a visible spectator, seated next game,
+                // and Exit leaves immediately.
+                if (r.BotSeats() > 0 && r.QueueUids.Count == 0
+                    && ReplaceBotSeat(r) >= 0)
+                {
+                    bool rSaved = false;
+                    yield return Patch(r, s => rSaved = s);
+                    if (rSaved)
+                    {
+                        room = r; selected.Clear(); ApplyRoom(r);
+                        busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom();
+                    }
+                    else { SetMessage("Could not join. Try again."); busy = false; RefreshUI(); }
+                    yield break;
+                }
                 r.QueueUids.Add(MyUid); r.QueueNames.Add(MyName()); r.QueueProfiles.Add(MyProfile());
                 r.BuildQueueRaw(); r.Version++;
                 bool qSaved = false;
@@ -1226,8 +1254,7 @@ namespace TienLen.Core
                 if (qSaved)
                 {
                     room = r; selected.Clear(); ApplyRoom(r);
-                    SetMessage("Spectating room " + code
-                        + " - you join the next game (bot leaves then).");
+                    SetMessage("Spectating room " + code + " - you join the next game. Exit leaves at once.");
                 }
                 else SetMessage("Could not join. Try again.");
                 busy = false; RefreshUI(); MaybeScheduleBot(); MaybeDriveRoom(); yield break;
@@ -2021,7 +2048,7 @@ namespace TienLen.Core
             }
             else if (seat < 0 && r.QueueUids.Contains(MyUid))
             {
-                SetMessage("Spectating - you join the next game when this one ends (bot leaves then).");
+                SetMessage("Spectating - you join the next game. Exit leaves at once.");
             }
             else if (r.Status == "waiting")
             {
@@ -2200,8 +2227,8 @@ namespace TienLen.Core
             passBtn.gameObject.SetActive(playing && MySeat >= 0);
             if (exitPanel != null)
             {
-                exitPanel.SetActive(exitRequested && playing);
-                if (exitRequested && playing)
+                exitPanel.SetActive(exitRequested && playing && MySeat >= 0);
+                if (exitRequested && playing && MySeat >= 0)
                     exitPanel.transform.SetAsLastSibling(); // above seat cards
             }
             if (playTrim != null) playTrim.SetActive(playing);
@@ -2214,7 +2241,7 @@ namespace TienLen.Core
             if (!inRoom)
             {
                 playersText.text = "";
-                tableText.text = "10K room: win +30,000, lose -10,000. Instant win at deal (6 pairs or 2222): +15,000 x humans. Boom chops a 2: black +2,000, red +4,000; pair 2,2: black+black +3,000, mixed +4,000, red+red +5,000. Only 1 bot at the table (50,000 coins); other seats wait for real players. Joining mid-game: spectate, then take the bot seat next game.";
+                tableText.text = "10K room: win +30,000, lose -10,000. Instant win at deal (6 pairs or 2222): +15,000 x humans. Boom chops a 2: black +2,000, red +4,000; pair 2,2: black+black +3,000, mixed +4,000, red+red +5,000. Only 1 bot at the table (50,000 coins); other seats wait for real players. Joining mid-game: enter at once replacing the bot; if no bot seat, spectate visibly and exit any time.";
             }
             else
             {
