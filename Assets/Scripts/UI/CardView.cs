@@ -198,9 +198,13 @@ namespace TienLen.UI
             Sprite sp;
             if (faceCache.TryGetValue(key, out sp)) return sp;
             var tex = Resources.Load<Texture2D>(key);
+            // Fallback to the other deck if one face is ever missing
+            // (10 of Spades meta was empty, lobby PRO card + online
+            // hand showed no picture, Neang 2026-12-27).
+            if (tex == null)
+                tex = Resources.Load<Texture2D>((folder == "Cards" ? "Cards2/" : "Cards/") + name);
             sp = tex != null ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f) : null;
-            if (sp != null) sp.name = name;
-            faceCache[key] = sp;
+            if (sp != null) { sp.name = name; faceCache[key] = sp; }
             return sp;
         }
 
