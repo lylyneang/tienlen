@@ -393,6 +393,15 @@ namespace TienLen.Core
         InputField codeInput;
         Button createBtn, joinBtn, startBtn, settingsBtn, exitBtn, playBtn, passBtn, matchBtn;
         GameObject playTrim, passTrim, exitPanel;
+        // Spectator strip (Neang 2026-12-27 "ដាក់អោយឃើញមក"):
+        // queued humans must be VISIBLE on the table to seated
+        // players, not just a centre text line. Up to 4 chips
+        // (avatar + flag + name) top-right under Settings/Exit.
+        GameObject spectatorPanel;
+        Text spectatorHeader;
+        readonly GameObject[] spectatorChips = new GameObject[4];
+        readonly Image[] spectatorAvatar = new Image[4], spectatorFlag = new Image[4];
+        readonly Text[] spectatorName = new Text[4];
         bool exitAfterLeave = false;
         bool exitRequested = false; // Exit tapped mid-game: leave when it ends
         bool exitLeaving = false;
@@ -2201,6 +2210,7 @@ namespace TienLen.Core
             passBtn.interactable = myTurn && !busy && room.Table.Count > 0;
 
             RefreshSeatCards();
+            RefreshSpectators();
             if (!inRoom)
             {
                 playersText.text = "";
@@ -2240,6 +2250,45 @@ namespace TienLen.Core
             return tex == null ? null : Sprite.Create(tex,
                 new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
         }
+        void RefreshSpectators()
+        {
+            if (spectatorPanel == null) return;
+            int n = room == null ? 0 : room.QueueUids.Count;
+            spectatorPanel.SetActive(n > 0);
+            if (n == 0) return;
+            spectatorPanel.transform.SetAsLastSibling();
+            spectatorHeader.text = "Spectators (" + n + ") - next game";
+            // Panel hugs the spectator count (no big empty box).
+            int shown = Mathf.Min(n, spectatorChips.Length);
+            float totalH = 0.040f + shown * 0.050f;
+            Place(spectatorPanel.transform, new Vector2(0.688f, 0.875f - totalH),
+                new Vector2(0.988f, 0.875f));
+            float headerFrac = 0.040f / totalH, chipFrac = 0.050f / totalH;
+            Place(spectatorHeader.transform, new Vector2(0.03f, 1f - headerFrac),
+                new Vector2(0.97f, 1f));
+            for (int i = 0; i < spectatorChips.Length; i++)
+            {
+                spectatorChips[i].SetActive(i < n);
+                if (i < shown)
+                {
+                    float top = 1f - headerFrac - i * chipFrac;
+                    Place(spectatorChips[i].transform, new Vector2(0.03f, top - chipFrac),
+                        new Vector2(0.97f, top));
+                }
+                if (i >= n) continue;
+                string prof = i < room.QueueProfiles.Count ? room.QueueProfiles[i] : "";
+                var f = prof.Split(',');
+                string avatar = f.Length > 0 && f[0] != "" ? f[0] : "you";
+                string cc = f.Length > 3 && f[3].Length == 2 ? f[3].ToUpperInvariant() : "KH";
+                spectatorAvatar[i].sprite = LoadSprite("Avatars/" + avatar);
+                spectatorFlag[i].sprite = LoadSprite("Flags/flag_" + cc)
+                    ?? LoadSprite("Flags/flag_KH");
+                string nm = i < room.QueueNames.Count ? room.QueueNames[i] : "Player";
+                if (room.QueueUids[i] == MyUid) nm += " (You)";
+                spectatorName[i].text = nm;
+            }
+        }
+
         // Every seat shows its profile on the table: avatar picture,
         // name, win/loss history and a small country flag.
         void RefreshSeatCards()
@@ -2647,6 +2696,46 @@ namespace TienLen.Core
                 LayoutSeatCard(seat, seat);
                 card.SetActive(false); trimGo.SetActive(false);
             }
+            // Spectator panel: top-right under Settings/Exit, clear
+            // of the right seat (y 0.38..0.64) and timer pill.
+            spectatorPanel = new GameObject("SpectatorPanel");
+            spectatorPanel.transform.SetParent(panel.transform, false);
+            var specTrim = spectatorPanel.AddComponent<Image>();
+            specTrim.sprite = rounded; specTrim.type = Image.Type.Sliced;
+            specTrim.color = new Color(0.72f, 0.55f, 0.18f, 0.98f);
+            specTrim.raycastTarget = false;
+            Place(spectatorPanel.transform, new Vector2(0.688f, 0.668f), new Vector2(0.988f, 0.875f));
+            var specInner = new GameObject("Inner");
+            specInner.transform.SetParent(spectatorPanel.transform, false);
+            var specBg = specInner.AddComponent<Image>();
+            specBg.sprite = rounded; specBg.type = Image.Type.Sliced;
+            specBg.color = new Color(0.05f, 0.08f, 0.12f, 0.94f);
+            specBg.raycastTarget = false;
+            Place(specInner.transform, new Vector2(0.008f, 0.03f), new Vector2(0.992f, 0.97f));
+            spectatorHeader = MakeText(spectatorPanel.transform, "Spectators", 26,
+                new Vector2(0.03f, 0.82f), new Vector2(0.97f, 0.98f),
+                new Color(0.95f, 0.76f, 0.22f));
+            spectatorHeader.alignment = TextAnchor.MiddleLeft;
+            for (int i = 0; i < spectatorChips.Length; i++)
+            {
+                float top = 0.80f - i * 0.20f;
+                var chip = new GameObject("Spectator" + i);
+                chip.transform.SetParent(spectatorPanel.transform, false);
+                Place(chip.transform, new Vector2(0.03f, top - 0.19f), new Vector2(0.97f, top));
+                var avGo = new GameObject("Avatar"); avGo.transform.SetParent(chip.transform, false);
+                spectatorAvatar[i] = avGo.AddComponent<Image>();
+                spectatorAvatar[i].preserveAspect = true; spectatorAvatar[i].raycastTarget = false;
+                Place(avGo.transform, new Vector2(0f, 0.05f), new Vector2(0.16f, 0.95f));
+                var flGo = new GameObject("Flag"); flGo.transform.SetParent(chip.transform, false);
+                spectatorFlag[i] = flGo.AddComponent<Image>();
+                spectatorFlag[i].preserveAspect = true; spectatorFlag[i].raycastTarget = false;
+                Place(flGo.transform, new Vector2(0.17f, 0.28f), new Vector2(0.27f, 0.72f));
+                spectatorName[i] = MakeText(chip.transform, "", 28,
+                    new Vector2(0.29f, 0f), new Vector2(1f, 1f), Color.white);
+                spectatorName[i].alignment = TextAnchor.MiddleLeft;
+                spectatorChips[i] = chip;
+            }
+            spectatorPanel.SetActive(false);
             playersText = MakeText(panel.transform, "", 28,
                 new Vector2(0.20f, 0.560f), new Vector2(0.80f, 0.605f),
                 new Color(0.90f, 0.93f, 1f));
