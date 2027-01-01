@@ -27,3 +27,13 @@
 # Unity meta files are kept (they carry GUIDs); only system files are ignored
 .DS_Store
 Thumbs.db
+
+# Secrets / signing - never commit
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+.env
+.env.*
+!/.env.example

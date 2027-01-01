@@ -28,10 +28,10 @@ namespace TienLen.Core
         public static FirebaseServer Instance { get; private set; }
         public static bool LoggedIn { get { return Instance != null && !string.IsNullOrEmpty(Instance.uid); } }
         // Coin sync / account features unlock for any logged-in account.
-        public static bool CanSync { get { return LoggedIn; } }
+        public static bool CanSync { get { return LoggedIn && !Instance.banned; } }
         // Gate: only a logged-in account enters the game. The session is
         // cached, so a returning user enters offline.
-        public static bool CanEnter { get { return LoggedIn; } }
+        public static bool CanEnter { get { return LoggedIn && !Instance.banned; } }
         public static string Email { get { return Instance != null ? Instance.email : ""; } }
         // For OnlineRoom (Firestore rooms/{code} REST calls).
         public static string Uid { get { return Instance != null ? Instance.uid : ""; } }
@@ -50,6 +50,10 @@ namespace TienLen.Core
         string uid = "", email = "", idToken = "", refreshToken = "";
         float tokenExpiry = 0f, syncAt = -1f;
         bool busy = false, applyingServer = false;
+        // Ban enforcement (2027-01-01): 'banned' on users/{uid} is set
+        // only by owner/Admin (Firestore rules stop players changing
+        // it). Cached so a banned account stays blocked offline too.
+        bool banned = false;
 
         GameObject panel, gateBlocker, accountBtnGo, accountCanvasGo, cardTrim; Text statusText, accountBtnText; InputField emailInput, passInput, nameInput;
         // Login card: FIXED size in 1920x1080 reference units (like the
@@ -68,6 +72,7 @@ namespace TienLen.Core
             email = PlayerPrefs.GetString("tl_fb_email", "");
             refreshToken = PlayerPrefs.GetString("tl_fb_refresh", "");
             uid = PlayerPrefs.GetString("tl_fb_uid", "");
+            banned = PlayerPrefs.GetInt("tl_banned", 0) == 1;
             PlayerPrefs.DeleteKey("tl_fb_verified"); // legacy, no longer used
             CoinWallet.OnCoinsChanged += QueueSync;
             try { BuildUI(); } catch (System.Exception ex) { Debug.LogError("[Firebase] BuildUI failed: " + ex); }
@@ -129,7 +134,8 @@ namespace TienLen.Core
         public void Register() { HideKeyboard(); StartCoroutine(Auth("signUp")); }
         public void Logout()
         {
-            uid = ""; idToken = ""; refreshToken = ""; syncAt = -1f;
+            uid = ""; idToken = ""; refreshToken = ""; syncAt = -1f; banned = false;
+            PlayerPrefs.DeleteKey("tl_banned");
             PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
             PlayerPrefs.DeleteKey("tl_fb_verified"); PlayerPrefs.Save();
             if (passInput != null) passInput.text = "";
@@ -315,7 +321,7 @@ namespace TienLen.Core
         // ---------------- Firestore coins ----------------
         IEnumerator PullCoins(bool serverWins)
         {
-            if (!CanSync) yield break; // locked until logged in
+            if (!LoggedIn) yield break; // locked until logged in (banned still checks unban)
             busy = true;
             using (var req = UnityWebRequest.Get(FsBase + uid))
             {
@@ -328,6 +334,15 @@ namespace TienLen.Core
                 if (req.result != UnityWebRequest.Result.Success)
                 { SetStatus("Coins kept on this phone"); yield break; }
                 var j = req.downloadHandler.text;
+                banned = JsonBoolField(j, "banned");
+                PlayerPrefs.SetInt("tl_banned", banned ? 1 : 0);
+                PlayerPrefs.Save();
+                if (banned)
+                {
+                    UpdateUI();
+                    SetStatus("This account is banned. Contact the owner.");
+                    yield break;
+                }
                 long coins = JsonIntField(j, "coins", -1);
                 if (coins >= 0 && serverWins)
                 {
@@ -405,6 +420,13 @@ namespace TienLen.Core
         {
             int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return "";
             return JsonGet(j.Substring(i), "stringValue");
+        }
+        static bool JsonBoolField(string j, string field)
+        {
+            int i = j.IndexOf("\"" + field + "\"", FieldsAt(j)); if (i < 0) return false;
+            int b = j.IndexOf("booleanValue", i); if (b < 0) return false;
+            int t = j.IndexOf("true", b); int fl = j.IndexOf("false", b);
+            return t >= 0 && (fl < 0 || t < fl);
         }
         static long JsonIntField(string j, string field, long def)
         {

@@ -17,10 +17,12 @@ jobs:
       TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
       TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Download APK from release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download ${{ inputs.release_tag }} -p '*.apk' -D apkdir
+          gh release download "$RELEASE_TAG" -p '*.apk' -D apkdir
           ls -lh apkdir
           cp apkdir/*.apk TienLen.apk
       - name: Enable KVM
@@ -30,7 +32,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
       - name: Run emulator test
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 30
           target: google_apis
