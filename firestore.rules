@@ -1,6 +1,7 @@
 rules_version = '2';
 // Tien Len (project tien-len-5d6eb). No email verification:
 // any signed-in account may play (users/rooms/tournament).
+// WARNING: compare with live rules + test in emulator before publishing.
 // Honest limit: the game is client-authoritative (no Cloud Functions),
 // so a modified client can still lie about its own coins/wins/moves
 // within the bounds below. These rules stop other players' data being
@@ -12,6 +13,13 @@ service cloud.firestore {
       return signedIn()
         && request.auth.token.email == 'samneang030508@gmail.com';
     }
+    // Ban enforcement (2027-01-01): banned players cannot write
+    // rooms/tournament even with an old/modified client.
+    function notBanned() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid))
+             .data.get('banned', false) != true;
+    }
 
     // Account + coins. Own doc only (owner/admin panel: full access).
     match /users/{uid} {
@@ -19,6 +27,7 @@ service cloud.firestore {
       // 'banned' is set by the owner/admin only; a player write must
       // leave it exactly as it was (or absent).
       allow create, update: if owner() || (signedIn()
+        && (resource == null || resource.data.get('banned', false) != true)
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(
              ['coins', 'checkinStreak', 'checkinLast', 'wins',
@@ -50,23 +59,31 @@ service cloud.firestore {
     // players is "uid:name;uid:name;..." (bots are bot_1.. / bot_seatN).
     match /rooms/{code} {
       function member(data) {
-        return data.players is string
-          && data.players.matches('.*' + request.auth.uid + ':.*');
+        return (data.players is string
+          && data.players.matches('(^|;)' + request.auth.uid + ':.*'))
+          || (data.get('queue', '') is string
+          && data.get('queue', '').matches('(^|;)' + request.auth.uid + ':.*'));
       }
       function roomFieldsOk(data) {
         return data.keys().hasOnly(
              ['host', 'status', 'players', 'turn', 'version',
-              'state', 'updatedAt'])
+              'state', 'updatedAt', 'queue', 'profiles', 'qprofiles'])
           && data.host is string
           && data.status in ['waiting', 'playing', 'finished']
           && data.players is string && data.players.size() <= 500
           && data.turn is int && data.turn >= 0 && data.turn <= 3
           && data.version is int && data.version >= 1
-          && data.state is string && data.state.size() <= 2000;
+          && data.state is string && data.state.size() <= 2000
+          && (!('queue' in data)
+              || (data.queue is string && data.queue.size() <= 500))
+          && (!('profiles' in data)
+              || (data.profiles is string && data.profiles.size() <= 2000))
+          && (!('qprofiles' in data)
+              || (data.qprofiles is string && data.qprofiles.size() <= 2000));
       }
       allow get: if signedIn() || owner();
       allow list: if owner();
-      allow create: if signedIn()
+      allow create: if signedIn() && notBanned()
         && roomFieldsOk(request.resource.data)
         && request.resource.data.host == request.auth.uid
         && request.resource.data.status == 'waiting'
@@ -75,9 +92,10 @@ service cloud.firestore {
       // Update: a member of the room before or after the write (join
       // adds the writer, leaving-waiting removes them). Host cannot
       // change; version must step by exactly 1 per write.
-      allow update: if signedIn()
+      allow update: if signedIn() && notBanned()
         && roomFieldsOk(request.resource.data)
-        && request.resource.data.host == resource.data.host
+        && (request.resource.data.host == resource.data.host
+            || member(request.resource.data))
         && request.resource.data.version == resource.data.version + 1
         && (member(resource.data) || member(request.resource.data));
       allow delete: if owner()
@@ -89,7 +107,7 @@ service cloud.firestore {
     // only their own doc. No email field (uid identifies the player).
     match /tournament/{uid} {
       allow get, list: if signedIn() || owner();
-      allow create, update: if signedIn()
+      allow create, update: if signedIn() && notBanned()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(
              ['name', 'uid', 'weekId', 'weekWins',
