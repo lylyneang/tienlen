@@ -106,6 +106,129 @@ namespace TienLen.Core
             }
         }
 
+        // ---- string secrets (session refresh token, FB fallback pw) ----
+        //
+        // On Android the value is AES-256-GCM encrypted with a key in
+        // the Android Keystore (SecureStoreBridge.java, alias
+        // tienlen_secure_v1, no user-auth requirement so the session
+        // survives reboot/lockscreen change). PlayerPrefs holds only
+        // "v1:<iv>:<ciphertext>" under tl_sec_<key>. Editor/non-Android
+        // uses a clearly marked dev encoding; that path never ships.
+        // Any crypto failure returns "" (clean re-login), never throws,
+        // and never falls back to storing plaintext.
+        //
+        // Migration: if no secure entry exists but the legacy plaintext
+        // key does, the value is encrypted, stored secure, and the
+        // plaintext key deleted, so existing players stay logged in.
+        // If encryption fails during migration the plaintext is kept
+        // (session preserved) and migration retries next launch.
+        public static string GetString(string key, string legacyKey = null)
+        {
+            try
+            {
+                string stored = PlayerPrefs.GetString("tl_sec_" + key, "");
+                if (!string.IsNullOrEmpty(stored))
+                {
+                    // Secure entry wins; a reappearing plaintext key is
+                    // leftover or tampering, remove it.
+                    if (legacyKey != null && PlayerPrefs.HasKey(legacyKey))
+                    {
+                        PlayerPrefs.DeleteKey(legacyKey);
+                        PlayerPrefs.Save();
+                    }
+                    return DecryptSecret(stored) ?? "";
+                }
+                if (legacyKey != null)
+                {
+                    string legacy = PlayerPrefs.GetString(legacyKey, "");
+                    if (!string.IsNullOrEmpty(legacy))
+                    {
+                        if (SetString(key, legacy))
+                        {
+                            PlayerPrefs.DeleteKey(legacyKey);
+                            PlayerPrefs.Save();
+                            Debug.Log("[SecureStore] Migrated '" + key + "' to Keystore storage.");
+                        }
+                        return legacy;
+                    }
+                }
+                return "";
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SecureStore] GetString failed for '" + key + "': " + e.Message);
+                return "";
+            }
+        }
+
+        // Returns false if encryption failed; the previously stored
+        // value (if any) is left untouched in that case.
+        public static bool SetString(string key, string value)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    PlayerPrefs.DeleteKey("tl_sec_" + key);
+                    PlayerPrefs.Save();
+                    return true;
+                }
+                string enc = EncryptSecret(value);
+                if (string.IsNullOrEmpty(enc))
+                {
+                    Debug.LogWarning("[SecureStore] Encrypt failed for '" + key + "', not stored.");
+                    return false;
+                }
+                PlayerPrefs.SetString("tl_sec_" + key, enc);
+                PlayerPrefs.Save();
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SecureStore] SetString failed for '" + key + "': " + e.Message);
+                return false;
+            }
+        }
+
+        public static void DeleteString(string key, string legacyKey = null)
+        {
+            try
+            {
+                PlayerPrefs.DeleteKey("tl_sec_" + key);
+                if (legacyKey != null) PlayerPrefs.DeleteKey(legacyKey);
+                PlayerPrefs.Save();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SecureStore] DeleteString failed for '" + key + "': " + e.Message);
+            }
+        }
+
+        static string EncryptSecret(string plain)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var bridge = new AndroidJavaClass("com.samneang.tienlen.SecureStoreBridge"))
+                return bridge.CallStatic<string>("encrypt", plain);
+#else
+            return "dev:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(plain));
+#endif
+        }
+
+        static string DecryptSecret(string stored)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Only Keystore ciphertext is accepted on device; a "dev:"
+            // or plaintext value here is tampering, reject it.
+            if (!stored.StartsWith("v1:")) return null;
+            using (var bridge = new AndroidJavaClass("com.samneang.tienlen.SecureStoreBridge"))
+                return bridge.CallStatic<string>("decrypt", stored);
+#else
+            if (!stored.StartsWith("dev:")) return null;
+            try { return Encoding.UTF8.GetString(Convert.FromBase64String(stored.Substring(4))); }
+            catch { return null; }
+#endif
+        }
+
         // ---- internals ---------------------------------------------------
 
         static bool TryRead(string dataKey, string macKey, out int value)

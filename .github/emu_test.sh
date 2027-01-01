@@ -44,6 +44,16 @@ adb shell "mkdir -p /data/data/com.samneang.tienlen/shared_prefs && cp /data/loc
 adb shell am start -n com.samneang.tienlen/com.unity3d.player.UnityPlayerActivity
 sleep 25; shot 06_after_login
 sleep 8; shot 08_lobby
+# SecureStore migration proof: seeded plaintext tl_fb_refresh must be
+# gone, Keystore ciphertext tl_sec_tl_fb_refresh must exist. Key NAMES
+# only in the log, never values (refresh token is a secret).
+echo "=== prefs keys (names only) ==="
+adb shell "grep -o 'name=\"[^\"]*\"' /data/data/com.samneang.tienlen/shared_prefs/com.samneang.tienlen.v2.playerprefs.xml" | sort
+# Relaunch: session must survive via Keystore decrypt (still lobby,
+# no login gate).
+adb shell am force-stop com.samneang.tienlen; sleep 2
+adb shell am start -n com.samneang.tienlen/com.unity3d.player.UnityPlayerActivity
+sleep 25; shot 08b_relaunch_lobby
 # Profile open/close (top-left avatar, X top-right of panel)
 tap_frac 0.088 0.058; sleep 4; shot 09_profile
 tap_frac 0.925 0.130; sleep 3; shot 10_lobby_after_profile

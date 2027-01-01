@@ -70,7 +70,7 @@ namespace TienLen.Core
             Instance = this;
             DontDestroyOnLoad(gameObject);
             email = PlayerPrefs.GetString("tl_fb_email", "");
-            refreshToken = PlayerPrefs.GetString("tl_fb_refresh", "");
+            refreshToken = SecureStore.GetString("tl_fb_refresh", "tl_fb_refresh"); // Keystore, migrates legacy plaintext
             uid = PlayerPrefs.GetString("tl_fb_uid", "");
             banned = PlayerPrefs.GetInt("tl_banned", 0) == 1;
             PlayerPrefs.DeleteKey("tl_fb_verified"); // legacy, no longer used
@@ -136,7 +136,7 @@ namespace TienLen.Core
         {
             uid = ""; idToken = ""; refreshToken = ""; syncAt = -1f; banned = false;
             PlayerPrefs.DeleteKey("tl_banned");
-            PlayerPrefs.DeleteKey("tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
+            SecureStore.DeleteString("tl_fb_refresh", "tl_fb_refresh"); PlayerPrefs.DeleteKey("tl_fb_uid");
             PlayerPrefs.DeleteKey("tl_fb_verified"); PlayerPrefs.Save();
             if (passInput != null) passInput.text = "";
             SetStatus(GateMsgEn); UpdateUI(); // back to gate
@@ -195,8 +195,15 @@ namespace TienLen.Core
             PlayerPrefs.SetString("tl_fb_email", email);
             if (rememberMe)
             {
-                PlayerPrefs.SetString("tl_fb_refresh", refreshToken);
+                SecureStore.SetString("tl_fb_refresh", refreshToken);
                 PlayerPrefs.SetString("tl_fb_uid", uid);
+            }
+            else
+            {
+                // Remember Me off: no saved session may survive, not
+                // even one from an earlier login.
+                SecureStore.DeleteString("tl_fb_refresh", "tl_fb_refresh");
+                PlayerPrefs.DeleteKey("tl_fb_uid");
             }
             PlayerPrefs.Save();
         }
@@ -271,9 +278,9 @@ namespace TienLen.Core
             // Firebase Console: device-bound Firebase account keyed
             // by verified FB id, random password stored on device.
             string em = "tienlen.fb." + fbId + "@gmail.com";
-            string pw = PlayerPrefs.GetString("tl_fb_pw_" + fbId, "");
+            string pw = SecureStore.GetString("tl_fb_pw_" + fbId, "tl_fb_pw_" + fbId); // Keystore, migrates legacy; never delete/rotate, fallback account depends on it
             if (string.IsNullOrEmpty(pw))
-            { pw = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"); PlayerPrefs.SetString("tl_fb_pw_" + fbId, pw); PlayerPrefs.Save(); }
+            { pw = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"); SecureStore.SetString("tl_fb_pw_" + fbId, pw); }
             busy = false;
             yield return AuthDirect("signInWithPassword", em, pw, fbEmail);
             if (!LoggedIn) yield return AuthDirect("signUp", em, pw, fbEmail);
